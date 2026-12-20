@@ -235,6 +235,55 @@ test("upload and fallback chat", async (t) => {
   assert.equal((await call(chat, { body })).statusCode, 422);
 });
 import { limited } from "../src/lib/http.mjs";
+test("HTML file requests receive a 4000-token budget and complete a downloadable artifact", async (t) => {
+  process.env.ARENA_API_KEY = "fixture";
+  t.after(() => delete process.env.ARENA_API_KEY);
+  const sent = [];
+  t.mock.method(globalThis, "fetch", async (_, options) => {
+    const payload = JSON.parse(options.body);
+    sent.push(payload);
+    if (sent.length === 1)
+      return Response.json({
+        model: "mock",
+        choices: [
+          {
+            message: {
+              tool_calls: [
+                {
+                  id: "file-1",
+                  type: "function",
+                  function: {
+                    name: "create_file",
+                    arguments: JSON.stringify({
+                      name: "index.html",
+                      content: "<!doctype html><h1>Sample</h1>",
+                    }),
+                  },
+                },
+              ],
+            },
+          },
+        ],
+      });
+    return Response.json({
+      model: "mock",
+      choices: [{ message: { content: "Created index.html." } }],
+    });
+  });
+  const result = await call(chat, {
+    body: {
+      model: "html-budget-mock",
+      messages: [
+        { role: "user", content: "Create me a sample website html" },
+      ],
+      max_tokens: 128,
+    },
+  });
+  assert.equal(result.statusCode, 200);
+  assert.equal(sent[0].max_tokens, 4000);
+  assert.ok(result.data.text.includes("Files panel: index.html"));
+  assert.ok(result.data.text.includes("Created index.html."));
+});
 test("rate limit groups requests by socket IP, not client headers", () => {
   const r = response();
   for (let i = 0; i < 31; i++)

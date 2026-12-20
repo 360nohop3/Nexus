@@ -184,48 +184,40 @@ window.nexusChat = async (id, update, body) => {
       }
       throw Error("Chat API returned an unexpected response.");
     }
-    let text = "",
-      buf = "";
-    const reader = r.body.pipeThrough(new TextDecoderStream()).getReader();
-    for (;;) {
-      const { value, done } = await reader.read();
-      if (done) throw Error("Chat interrupted. Please retry.");
-      buf += value;
-      const lines = buf.split("\n");
-      buf = lines.pop();
-      for (const line of lines) {
-        const e = JSON.parse(line);
-        if (e.error) throw Error(text ? text + "\n" + e.error : e.error);
-        if (e.done) {
-          remember(text, prompt, state);
-          return { ...e, text };
+    let text = "";
+    const { consumeNdjson } = await import("./chat-stream.mjs");
+    const result = await consumeNdjson(r.body, (e) => {
+      if (e.error) throw Error(text ? text + "\n" + e.error : e.error);
+      if (e.done) {
+        remember(text, prompt, state);
+        return true;
+      }
+      if (e.mode) setMode(e.mode);
+      if (e.notice) modeLabel.textContent = e.notice;
+      if (e.job) window.nexusPoll(e.job);
+      if (e.artifact) {
+        const { name, data } = e.artifact;
+        if (data && data.length <= 2666668 && !name.endsWith(".zip")) {
+          state.outputs.delete(name);
+          state.outputs.set(name, data);
+          if (state.outputs.size > 20)
+            state.outputs.delete(state.outputs.keys().next().value);
         }
-        if (e.mode) setMode(e.mode);
-        if (e.notice) modeLabel.textContent = e.notice;
-        if (e.job) window.nexusPoll(e.job);
-        if (e.artifact) {
-          const { name, data } = e.artifact;
-          if (data && data.length <= 2666668 && !name.endsWith(".zip")) {
-            state.outputs.delete(name);
-            state.outputs.set(name, data);
-            if (state.outputs.size > 20)
-              state.outputs.delete(state.outputs.keys().next().value);
-          }
-          window.nexusOutput({
-            ...e.artifact,
-            onRemove: () => {
-              if (state.outputs.get(name) === data) state.outputs.delete(name);
-            },
-          });
-        }
-        if (e.delta) text += e.delta;
-        update(id, {
-          text: e.step
-            ? text + "\n\n" + e.step.replaceAll("_", " ") + "…"
-            : text,
+        window.nexusOutput({
+          ...e.artifact,
+          onRemove: () => {
+            if (state.outputs.get(name) === data) state.outputs.delete(name);
+          },
         });
       }
-    }
+      if (e.delta) text += e.delta;
+      update(id, {
+        text: e.step
+          ? text + "\n\n" + e.step.replaceAll("_", " ") + "…"
+          : text,
+      });
+    });
+    return { ...result, text };
   } finally {
     nexusRuns.delete(id);
   }

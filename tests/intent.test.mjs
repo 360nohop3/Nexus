@@ -26,6 +26,12 @@ const cases = {
     "genera una imagen de nieve",
     "dessine une image de chat",
   ],
+  create_file: [
+    "Create me a sample website html",
+    "Create a sample website html",
+    "make a simple web page",
+    "build a landing page in HTML",
+  ],
   text_to_speech: ["read this aloud", "text to speech: test", "read it aloud"],
   fetch_url: [
     "read https://example.org",

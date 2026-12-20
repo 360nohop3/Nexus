@@ -74,6 +74,14 @@ export async function measured(name, fn) {
     );
   }
 }
+function streamFailure(code, message, status) {
+  return Object.assign(Error(message), {
+    code,
+    ...(Number.isInteger(status) && status >= 400 && status <= 599
+      ? { status }
+      : {}),
+  });
+}
 export async function complete(auth, payload, emit) {
   const send = (usage = false) =>
     request(
@@ -117,8 +125,27 @@ export async function complete(auth, payload, emit) {
     response = await send();
   }
   if (response.headers.get("content-type")?.includes("application/json")) {
-    const v = await response.json(),
-      m = v.choices[0].message;
+    const v = await response.json();
+    if (v?.error)
+      throw streamFailure(
+        "PROVIDER_RESPONSE_ERROR",
+        "Arena returned an error response. Check model access and try again.",
+        Number(v.error.status),
+      );
+    const choice = v?.choices?.[0],
+      m = choice?.message;
+    if (!m || typeof m !== "object")
+      throw streamFailure(
+        "INVALID_PROVIDER_RESPONSE",
+        "Arena returned an incomplete response. Please retry.",
+      );
+    if (choice.finish_reason === "length")
+      throw Object.assign(
+        Error(
+          "The model reached its output limit before finishing. Try a shorter request or a model with a larger output limit.",
+        ),
+        { code: "OUTPUT_TRUNCATED", safe: true },
+      );
     if (m.content) emit({ delta: m.content });
     return { ...m, usage: v.usage, resolved: v.model };
   }
@@ -126,6 +153,7 @@ export async function complete(auth, payload, emit) {
     content = "",
     usage,
     resolved,
+    finishReason,
     finished = false;
   const calls = [];
   const processLine = (line) => {
@@ -136,12 +164,21 @@ export async function complete(auth, payload, emit) {
       return;
     }
     if (!raw) return;
-    const event = JSON.parse(raw),
-      choice = event.choices?.[0],
+    const event = JSON.parse(raw);
+    if (event?.error)
+      throw streamFailure(
+        "PROVIDER_STREAM_ERROR",
+        "Arena returned an error while generating the response. Check model access and try again.",
+        Number(event.error.status),
+      );
+    const choice = event.choices?.[0],
       d = choice?.delta;
     resolved = event.model || resolved;
     usage = event.usage || usage;
-    if (choice?.finish_reason) finished = true;
+    if (choice?.finish_reason) {
+      finishReason = choice.finish_reason;
+      finished = true;
+    }
     if (d?.content) {
       content += d.content;
       emit({ delta: d.content });
@@ -174,7 +211,23 @@ export async function complete(auth, payload, emit) {
   // Some OpenAI-compatible streams end the final SSE record without a newline.
   // Process it before deciding that the provider interrupted the response.
   if (buf) processLine(buf);
-  if (!finished) throw Error("Interrupted stream");
+  if (!finished)
+    throw streamFailure(
+      "INTERRUPTED_PROVIDER_STREAM",
+      "Arena closed the response before it finished. Please retry.",
+    );
+  if (finishReason === "length")
+    throw Object.assign(
+      Error(
+        "The model reached its output limit before finishing. Try a shorter request or a model with a larger output limit.",
+      ),
+      { code: "OUTPUT_TRUNCATED", safe: true },
+    );
+  if (!content.trim() && calls.length === 0)
+    throw streamFailure(
+      "EMPTY_PROVIDER_RESPONSE",
+      "Arena returned an empty response. Please retry.",
+    );
   return { content, usage, resolved, tool_calls: calls };
 }
 export async function turn(payload, tools, model, emit, available = new Map()) {
@@ -192,13 +245,20 @@ export async function turn(payload, tools, model, emit, available = new Map()) {
         : last.content
       : "";
   const target = intent(query);
+  if (
+    target === "create_file" &&
+    /\b(?:html|website|web\s?page|web\s?site|landing\s?page)\b/i.test(query)
+  )
+    messages[0].content +=
+      "\nFor a website request, create one concise, self-contained index.html with inline CSS and JavaScript. Keep the design polished but the source compact, and put the complete file in the create_file tool call.";
   const find = (name) => tools.find((t) => t.spec.function.name === name);
   const specs = tools.map((t) => t.spec);
   let mode = modeFor(payload.model),
     announced = false,
     nudged = false,
     force = false,
-    invalid = 0;
+    invalid = 0,
+    generationRetries = 0;
   const announce = () => {
     if (announced) return;
     announced = true;
@@ -231,7 +291,15 @@ export async function turn(payload, tools, model, emit, available = new Map()) {
     const compat = mode === "emulated";
     const eligible =
       target && find(target) && !count && !nudged && mode !== "none";
-    const output = gate(emit, compat, eligible || (nudged && !count));
+    let visibleText = false;
+    const output = gate(
+      (event) => {
+        if (event.delta) visibleText = true;
+        emit(event);
+      },
+      compat,
+      eligible || (nudged && !count),
+    );
     const requestPayload = { ...payload, messages: messages.slice() };
     Object.defineProperty(requestPayload, managed, { value: true });
     delete requestPayload.tools;
@@ -251,6 +319,20 @@ export async function turn(payload, tools, model, emit, available = new Map()) {
     try {
       m = await measured("llm", () => model(requestPayload, output.send));
     } catch (e) {
+      if (
+        e.code === "OUTPUT_TRUNCATED" &&
+        target === "create_file" &&
+        !visibleText &&
+        generationRetries < 1
+      ) {
+        generationRetries++;
+        messages.push({
+          role: "system",
+          content:
+            "The previous file-generation attempt reached the output limit. Retry once with a shorter, complete file. Do not omit required closing tags or truncate the tool arguments.",
+        });
+        continue;
+      }
       if (
         ![400, 422].includes(e.status) ||
         !requestPayload.tools ||

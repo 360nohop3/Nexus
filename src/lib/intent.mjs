@@ -36,4 +36,9 @@ export function intent(text) {
     )
   )
     return "create_file";
+  if (
+    /^(?:make|create|build|write|generate)\b/.test(q) &&
+    /\b(?:html|website|web\s?page|web\s?site|landing\s?page)\b/.test(q)
+  )
+    return "create_file";
 }

@@ -52,10 +52,11 @@ export default async function handler(req, res) {
     if (streaming) res.write(JSON.stringify(event) + "\n");
   }
   try {
+    const fileTask = intent(checked.text) === "create_file";
     const payload = {
       model,
       messages: checked.messages,
-      max_tokens: max_tokens || 2000,
+      max_tokens: fileTask ? 4000 : max_tokens || 2000,
       ...(temperature == null ? {} : { temperature }),
       ...(top_p == null ? {} : { top_p }),
     };
@@ -75,6 +76,23 @@ export default async function handler(req, res) {
     } else res.json({ text, usage, model });
   } catch (e) {
     if (res.destroyed) return;
+    const code =
+      typeof e.code === "string" && /^[A-Z0-9_]{1,48}$/.test(e.code)
+        ? e.code
+        : Number.isInteger(e.status)
+          ? `HTTP_${e.status}`
+          : e.name === "SyntaxError"
+            ? "INVALID_PROVIDER_JSON"
+            : "UNEXPECTED_CHAT_FAILURE";
+    console.error(
+      JSON.stringify({
+        event: "chat_failure",
+        model,
+        code,
+        ...(Number.isInteger(e.status) ? { status: e.status } : {}),
+        responseStarted: !!res.headersSent,
+      }),
+    );
     if (!res.headersSent && checked.images && [400, 422].includes(e.status))
       return res.status(422).json({
         error:

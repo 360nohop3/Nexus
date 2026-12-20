@@ -47,6 +47,84 @@ test("Arena SSE processes a final record without a trailing newline", async (t) 
   assert.equal(result.content, "A sample SaaS page");
   assert.equal(result.resolved, "gemini-3.8-flash");
 });
+test("provider output-limit finish is classified instead of accepted as complete", async (t) => {
+  t.mock.method(
+    globalThis,
+    "fetch",
+    async () =>
+      new Response(
+        'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"x","function":{"name":"create_file","arguments":"{\\"name\\":\\"index.html\\""}}]},"finish_reason":"length"}]}',
+      ),
+  );
+  await assert.rejects(complete({}, {}, () => {}), (error) => {
+    assert.equal(error.code, "OUTPUT_TRUNCATED");
+    assert.equal(error.safe, true);
+    return true;
+  });
+});
+test("provider SSE errors are sanitized", async (t) => {
+  t.mock.method(
+    globalThis,
+    "fetch",
+    async () =>
+      new Response(
+        'data: {"error":{"message":"private provider detail","status":503}}\n',
+      ),
+  );
+  await assert.rejects(complete({}, {}, () => {}), (error) => {
+    assert.equal(error.code, "PROVIDER_STREAM_ERROR");
+    assert.equal(error.status, 503);
+    assert.doesNotMatch(error.message, /private provider detail/);
+    return true;
+  });
+});
+test("file-generation output truncation gets one compact retry", async () => {
+  let attempts = 0;
+  const events = [];
+  const fileTool = tool(
+    "create_file",
+    "Create a file",
+    { name: string(), content: string() },
+    ["name", "content"],
+    ({ name }) => ({ name, downloaded: true }),
+  );
+  const result = await turn(
+    {
+      model: "mock",
+      messages: [{ role: "user", content: "Create a sample website html" }],
+    },
+    [fileTool],
+    async (payload) => {
+      attempts++;
+      assert.match(payload.messages[0].content, /self-contained index.html/);
+      if (attempts === 1)
+        throw Object.assign(Error("truncated"), {
+          code: "OUTPUT_TRUNCATED",
+          safe: true,
+        });
+      if (attempts === 2) {
+        assert.match(payload.messages.at(-1).content, /reached the output limit/);
+        return {
+          tool_calls: [
+            {
+              id: "file",
+              function: {
+                name: "create_file",
+                arguments: JSON.stringify({ name: "index.html", content: "<h1>Hi</h1>" }),
+              },
+            },
+          ],
+        };
+      }
+      return { content: "Created index.html" };
+    },
+    (event) => events.push(event),
+  );
+  assert.equal(attempts, 3);
+  assert.ok(events.some((event) => event.delta === "Files panel: index.html\n\n"));
+  assert.ok(events.some((event) => event.delta === "Created index.html"));
+  assert.equal(result, undefined);
+});
 test("streamed tool fragments feed the following model request", async (t) => {
   let n = 0;
   const args = [];
