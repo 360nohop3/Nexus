@@ -1,39 +1,66 @@
-import { Worker } from "node:worker_threads";
+import { pythonMode, notice } from "./packages.mjs";
+import { fork } from "node:child_process";
+import { resolve as pathTo } from "node:path";
 import { tool, string } from "./core.mjs";
 import { MAX_ARTIFACT_BYTES } from "./sections.mjs";
 
 const MAX_CODE_CHARS = 12_000;
 const MAX_RUNTIME_MS = 20_000;
 const MAX_OUTPUT_BYTES = MAX_ARTIFACT_BYTES;
-const SAFE_FILE = /^[a-zA-Z0-9 _.-]{1,100}\.(png|csv|xlsx|pdf|txt|md|json|zip)$/i;
+const SAFE_FILE =
+  /^[a-zA-Z0-9 _.-]{1,100}\.(png|csv|xlsx|pdf|txt|md|json|zip)$/i;
 
-export function runPyodide({ code, input = "" }, { emit = () => {}, timeoutMs = MAX_RUNTIME_MS } = {}) {
+export function runPyodide(
+  { code, input = "" },
+  { emit = () => {}, stdlib = false, timeoutMs = MAX_RUNTIME_MS } = {},
+) {
   if (typeof code !== "string" || !code.trim() || code.length > MAX_CODE_CHARS)
-    throw Object.assign(Error("Provide Python code up to 12,000 characters."), { safe: true });
+    throw Object.assign(Error("Provide Python code up to 12,000 characters."), {
+      safe: true,
+    });
   if (typeof input !== "string" || input.length > 12_000)
-    throw Object.assign(Error("Optional Python input is limited to 12,000 characters."), { safe: true });
-  const timeout = Math.min(MAX_RUNTIME_MS, Math.max(1000, Number(timeoutMs) || MAX_RUNTIME_MS));
+    throw Object.assign(
+      Error("Optional Python input is limited to 12,000 characters."),
+      { safe: true },
+    );
+  const timeout = Math.min(
+    MAX_RUNTIME_MS,
+    Math.max(1000, Number(timeoutMs) || MAX_RUNTIME_MS),
+  );
   return new Promise((resolve, reject) => {
     let finished = false;
-    const worker = new Worker(new URL("./pyodide-worker.mjs", import.meta.url), {
-      type: "module",
-      workerData: { code, input },
+    const worker = fork(pathTo("src/lib/pyodide-host.mjs"), [], {
       env: {},
-      execArgv: [],
-      resourceLimits: { maxOldGenerationSizeMb: 384, maxYoungGenerationSizeMb: 64, stackSizeMb: 4 },
+      serialization: "advanced",
+      stdio: ["ignore", "ignore", "ignore", "ipc"],
+      execArgv: ["--wasm-max-mem-pages=4096", "--max-old-space-size=384"],
     });
+    worker.send({ code, input, stdlib });
     const timer = setTimeout(() => {
       if (finished) return;
       finished = true;
-      worker.terminate();
-      reject(Object.assign(Error(`Python run exceeded the ${timeout / 1000}-second limit.`), { safe: true }));
+      worker.kill("SIGKILL");
+      reject(
+        Object.assign(
+          Error(`Python run exceeded the ${timeout / 1000}-second limit.`),
+          { safe: true },
+        ),
+      );
     }, timeout);
     worker.once("message", (result) => {
       if (finished) return;
       finished = true;
       clearTimeout(timer);
-      worker.terminate();
-      if (!result?.ok) return reject(Object.assign(Error(`Python execution failed: ${String(result?.error || "Unknown error").slice(0, 900)}`), { safe: true }));
+      worker.kill("SIGKILL");
+      if (!result?.ok)
+        return reject(
+          Object.assign(
+            Error(
+              `Python execution failed: ${String(result?.error || "Unknown error").slice(0, 900)}`,
+            ),
+            { safe: true },
+          ),
+        );
       const files = [];
       let total = 0;
       for (const file of result.files || []) {
@@ -44,28 +71,61 @@ export function runPyodide({ code, input = "" }, { emit = () => {}, timeoutMs = 
         emit({ artifact: { name: file.name, data: bytes.toString("base64") } });
         files.push(file.name);
       }
-      resolve({ stdout: String(result.stdout || "").slice(0, 7000), files, memoryLimitMB: 384, timeLimitMs: timeout });
+      resolve({
+        stdout: String(result.stdout || "").slice(0, 7000),
+        downloaded: files.length > 0,
+        files,
+        memoryLimitMB: 384,
+        timeLimitMs: timeout,
+      });
     });
     worker.once("error", (error) => {
       if (finished) return;
       finished = true;
       clearTimeout(timer);
-      worker.terminate();
-      reject(Object.assign(Error("Python worker failed. Retry with a smaller script."), { safe: true, cause: error }));
+      worker.kill("SIGKILL");
+      reject(
+        Object.assign(
+          Error("Python worker failed. Retry with a smaller script."),
+          { safe: true, cause: error },
+        ),
+      );
     });
     worker.once("exit", (code) => {
       if (finished || code === 0) return;
       finished = true;
       clearTimeout(timer);
-      reject(Object.assign(Error("Python worker exited unexpectedly; memory or runtime limits may have been reached."), { safe: true }));
+      reject(
+        Object.assign(
+          Error(
+            "Python worker exited unexpectedly; memory or runtime limits may have been reached.",
+          ),
+          { safe: true },
+        ),
+      );
     });
   });
 }
 
 export const pythonTool = tool(
   "run_code",
-  "Run untrusted Python in an isolated WebAssembly worker for math, data analysis, and tests. No network, no Node APIs or application secrets. Limits: 20 seconds, 384 MB worker memory, 12,000 code/input characters, five output files and 2 MB combined. Save supported outputs under /home/pyodide/out. Use only when useful to answer the user's request.",
-  { language: { type: "string", enum: ["python"] }, code: string(MAX_CODE_CHARS), input: { type: "string", maxLength: 12000 }, timeout_seconds: { type: "integer", minimum: 1, maximum: 20 } },
+  (pythonMode === "full"
+    ? "Run Python with NumPy, Pandas, Matplotlib (Agg), and OpenPyXL"
+    : notice + " Run Python") +
+    " in an isolated WebAssembly worker for math, data analysis, and tests. No network, no Node APIs or application secrets. Limits: 20 seconds, 384 MB worker memory, 12,000 code/input characters, five output files and 2 MB combined. Save supported outputs under /home/pyodide/out. Use only when useful to answer the user's request.",
+  {
+    language: { type: "string", enum: ["python"] },
+    code: string(MAX_CODE_CHARS),
+    input: { type: "string", maxLength: 12000 },
+    timeout_seconds: { type: "integer", minimum: 1, maximum: 20 },
+  },
   ["language", "code"],
-  ({ code, input, timeout_seconds }, emit) => runPyodide({ code, input }, { emit, timeoutMs: timeout_seconds ? timeout_seconds * 1000 : MAX_RUNTIME_MS }),
+  ({ code, input, timeout_seconds }, emit) =>
+    runPyodide(
+      { code, input },
+      {
+        emit,
+        timeoutMs: timeout_seconds ? timeout_seconds * 1000 : MAX_RUNTIME_MS,
+      },
+    ),
 );

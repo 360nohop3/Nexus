@@ -1,9 +1,12 @@
+import { modeFor } from "../../../lib/capabilities.mjs";
+import { invalid } from "../../../lib/http.mjs";
 import { allowed } from "../../../lib/access.mjs";
 import { request } from "../../../lib/core.mjs";
 import { credentials, failure } from "../../../lib/arena.js";
 
 export default async function handler(req, res) {
   if (!allowed(req, res)) return;
+  if (invalid(req, res)) return;
   res.setHeader("Cache-Control", "no-store");
   if (req.method !== "POST")
     return res.status(405).json({ error: "Method not allowed" });
@@ -31,13 +34,17 @@ export default async function handler(req, res) {
       (models.includes("arena-auto") ? "arena-auto" : null) ||
       models[0] ||
       null;
-    return res.status(200).json({ models, auto });
+    return res
+      .status(200)
+      .json({
+        models,
+        auto,
+        modes: Object.fromEntries(models.map((id) => [id, modeFor(id)])),
+      });
   } catch (err) {
     if (err.status) return failure(res, err.status);
-    return res
-      .status(502)
-      .json({
-        error: "Could not reach Arena. Check ARENA_BASE_URL and try again.",
-      });
+    return res.status(502).json({
+      error: "Could not reach Arena. Check ARENA_BASE_URL and try again.",
+    });
   }
 }

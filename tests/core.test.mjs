@@ -88,3 +88,38 @@ test("plain chat fallback", async (t) => {
     "ok",
   );
 });
+test("usage negotiation and multi-round sum", async (t) => {
+  const seen = [];
+  t.mock.method(globalThis, "fetch", async (_, o) => {
+    seen.push(JSON.parse(o.body));
+    return seen.length === 1
+      ? new Response("", { status: 422 })
+      : Response.json({ choices: [{ message: { content: "ok" } }] });
+  });
+  await complete({}, {}, () => {});
+  assert.equal(seen[0].stream_options.include_usage, true);
+  assert.equal(seen[1].stream_options, undefined);
+  let i = 0;
+  const total = await turn(
+    { messages: [] },
+    [],
+    async () => ({
+      ...(i++ ? { content: "done" } : call({})),
+      usage: { total_tokens: 4 },
+    }),
+    () => {},
+  );
+  assert.equal(total.total_tokens, 8);
+});
+test("cap prompts final answer without tools", async () => {
+  let count = 0;
+  const result = await turn(
+    { messages: [] },
+    [tool("echo", "test", {}, [], () => ++count)],
+    async (p) =>
+      p.tools ? call({}) : { content: "finished", usage: { total_tokens: 7 } },
+    () => {},
+  );
+  assert.equal(count, 8);
+  assert.equal(result.total_tokens, 7);
+});

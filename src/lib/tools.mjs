@@ -1,3 +1,5 @@
+import { pythonMode } from "./packages.mjs";
+import { documentTool } from "./create-document.mjs";
 import { media } from "./media.mjs";
 import { pythonTool } from "./python.mjs";
 import { fileTool } from "./files.mjs";
@@ -9,6 +11,7 @@ export function registry(query) {
     ...web,
     fileTool(query),
     ...artifactTools,
-    pythonTool,
+    ...(process.env.NEXUS_DOCUMENTS === "1" ? [documentTool] : []),
+    ...(pythonMode === "unavailable" ? [] : [pythonTool]),
   ];
 }

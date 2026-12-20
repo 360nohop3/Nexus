@@ -1,8 +1,12 @@
+import { invalid } from "../../../lib/http.mjs";
+import { limited } from "../../../lib/http.mjs";
 import { allowed } from "../../../lib/access.mjs";
-import { extract } from "../../../lib/files.mjs";
+import { extract, retrieve } from "../../../lib/files.mjs";
 export const config = { api: { bodyParser: false } };
 export default async function upload(req, res) {
   if (!allowed(req, res)) return;
+  if (invalid(req, res)) return;
+  if (limited(req, res, "upload")) return;
   res.setHeader("Cache-Control", "no-store");
   if (
     req.method !== "POST" ||
@@ -26,14 +30,20 @@ export default async function upload(req, res) {
       },
       decodeURIComponent(req.headers["x-question"] || ""),
     );
-    res.json({ text });
+    res.json({
+      text:
+        text.length > 12000
+          ? await retrieve(
+              text,
+              decodeURIComponent(req.headers["x-question"] || ""),
+            )
+          : text,
+    });
   } catch (e) {
-    res
-      .status(422)
-      .json({
-        error: e.safe
-          ? e.message
-          : "Cannot read this file. Check its format and provider configuration.",
-      });
+    res.status(422).json({
+      error: e.safe
+        ? e.message
+        : "Cannot read this file. Check its format and provider configuration.",
+    });
   }
 }

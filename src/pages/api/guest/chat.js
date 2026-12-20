@@ -1,3 +1,7 @@
+import { previousFiles } from "../../../lib/artifacts.mjs";
+import { intent } from "../../../lib/intent.mjs";
+import { invalid } from "../../../lib/http.mjs";
+import { limited } from "../../../lib/http.mjs";
 // Image data URLs make requests larger than the 1 MB default; Vercel allows 4.5 MB.
 export const config = {
   maxDuration: 240,
@@ -17,6 +21,8 @@ const validNumber = (value, min, max) =>
 
 export default async function handler(req, res) {
   if (!allowed(req, res)) return;
+  if (invalid(req, res)) return;
+  if (limited(req, res, "chat")) return;
   res.setHeader("Cache-Control", "no-store");
   if (req.method !== "POST")
     return res.status(405).json({ error: "Method not allowed" });
@@ -59,6 +65,9 @@ export default async function handler(req, res) {
       registry(checked.text),
       (p, e) => complete(auth, p, e),
       emit,
+      intent(checked.text) === "create_zip"
+        ? previousFiles(body.outputs)
+        : new Map(),
     );
     if (streaming) {
       emit({ done: true, usage, model });

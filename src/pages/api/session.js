@@ -1,4 +1,25 @@
-export default function handler(req,res) {
-  res.setHeader('Cache-Control','no-store');
-  return res.status(200).json({keys:[],sw:false});
+import { capabilities } from "../../lib/capabilities.mjs";
+import { pythonMode } from "../../lib/packages.mjs";
+import { sw, processor } from "../../lib/shell.mjs";
+import { allowed } from "../../lib/access.mjs";
+import { invalid, handle } from "../../lib/http.mjs";
+import { providers } from "../../lib/proxy.mjs";
+export const config = { api: { bodyParser: false } };
+export default async function handler(req, res) {
+  if (!allowed(req, res)) return;
+  if (invalid(req, res, "GET")) return;
+  return handle(req, res, 0, () =>
+    res.json({
+      keys: [...providers.values()]
+        .filter((p) => process.env[p.env]?.trim())
+        .map((p) => p.name),
+      capabilities: capabilities(
+        req.query?.model || process.env.ARENA_DEFAULT_MODEL,
+        pythonMode,
+      ),
+      processor: processor(),
+      sw,
+      metrics: process.env.NEXUS_METRICS === "1",
+    }),
+  );
 }

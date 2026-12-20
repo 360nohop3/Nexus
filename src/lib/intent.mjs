@@ -1,0 +1,39 @@
+export function intent(text) {
+  if (typeof text !== "string") return;
+  const q = text
+    .trim()
+    .toLowerCase()
+    .replace(/^please\s+/, "");
+  if (
+    /\?|\b(?:how to|how do|commands?|tutorial|explain|format|example of|instructions for)\b/.test(
+      q,
+    )
+  )
+    return;
+  if (
+    /^(?:(?:make|create|build|give me|package|bundle|export|put|crea|crée|haz)(?: me)? (?:an? |un |the |this |these |my )?(?:zip|archive)\b|zip (?:these|those|the|my|all) files\b|(?:put|bundle|package|export) .{1,160} (?:in|into|as) (?:a |an )?(?:zip|archive)\b)/.test(
+      q,
+    )
+  )
+    return "create_zip";
+  if (
+    /^(?:(?:generate|make|create|draw)(?: me)? (?:an? |the )?(?:image|picture|logo|illustration) (?:of|for|showing|depicting|with) |(?:crea|genera) (?:una imagen|un logo) de |dessine une image de )\S/.test(
+      q,
+    )
+  )
+    return "generate_image";
+  if (/^(?:read (?:this|it) aloud|text[- ]to[- ]speech)\b/.test(q))
+    return "text_to_speech";
+  if (
+    /^(?:read|summari[sz]e|resume|résume) (?:this (?:link |url )?:?\s*)?https?:\/\/\S+/.test(
+      q,
+    )
+  )
+    return "fetch_url";
+  if (
+    /^(?:make|create|draw|generate|yes[, ]+make)(?: me)? (?:an? |the )?svg\b/.test(
+      q,
+    )
+  )
+    return "create_file";
+}

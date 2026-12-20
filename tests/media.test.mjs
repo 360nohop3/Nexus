@@ -12,7 +12,10 @@ test("fal image/video, status, max duration and speech", async (t) => {
           request_id: id,
           status: "COMPLETED",
           video: { url: "https://example.org/out.mp4" },
-          images: [{ url: "https://example.org/out.png" }, { url: "https://example.org/out-2.png" }],
+          images: [
+            { url: "https://example.org/out.png" },
+            { url: "https://example.org/out-2.png" },
+          ],
         }),
   );
   for (const kind of ["image", "video"]) {
@@ -25,4 +28,17 @@ test("fal image/video, status, max duration and speech", async (t) => {
   );
   await speak({ text: "hi" }, (e) => assert.equal(e.artifact.kind, "audio"));
   await assert.rejects(poll("image", "../"), /Invalid/);
+});
+test("fal polls only app-level URLs", async (t) => {
+  const urls = [];
+  t.mock.method(globalThis, "fetch", async (url) => {
+    urls.push(url);
+    return Response.json({
+      status: "COMPLETED",
+      video: { url: "https://example.org/video" },
+    });
+  });
+  await poll("video", "abcdef123");
+  const base = "https://queue.fal.run/fal-ai/wan-25-preview/requests/abcdef123";
+  assert.deepEqual(urls, [base + "/status", base]);
 });
