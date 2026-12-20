@@ -12,6 +12,7 @@ test("fal image/video, status, max duration and speech", async (t) => {
           request_id: id,
           status: "COMPLETED",
           video: { url: "https://example.org/out.mp4" },
+          images: [{ url: "https://example.org/out.png" }, { url: "https://example.org/out-2.png" }],
         }),
   );
   for (const kind of ["image", "video"]) {

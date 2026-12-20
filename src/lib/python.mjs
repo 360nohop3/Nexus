@@ -1,71 +1,71 @@
-import { tool, string, retry } from "./core.mjs";
-export async function python({ code }, emit, provider) {
-  const sandbox = provider || (await import("@e2b/code-interpreter")).Sandbox;
-  const box = await retry(() =>
-    sandbox.create({
-      allowInternetAccess: false,
-      network: { allowPublicTraffic: false },
-      timeoutMs: 40000,
-      requestTimeoutMs: 9000,
-    }),
-  );
-  try {
-    const execution = await box.runCode(code, {
-      timeoutMs: 20000,
-      requestTimeoutMs: 22000,
+import { Worker } from "node:worker_threads";
+import { tool, string } from "./core.mjs";
+import { MAX_ARTIFACT_BYTES } from "./sections.mjs";
+
+const MAX_CODE_CHARS = 12_000;
+const MAX_RUNTIME_MS = 20_000;
+const MAX_OUTPUT_BYTES = MAX_ARTIFACT_BYTES;
+const SAFE_FILE = /^[a-zA-Z0-9 _.-]{1,100}\.(png|csv|xlsx|pdf|txt|md|json|zip)$/i;
+
+export function runPyodide({ code, input = "" }, { emit = () => {}, timeoutMs = MAX_RUNTIME_MS } = {}) {
+  if (typeof code !== "string" || !code.trim() || code.length > MAX_CODE_CHARS)
+    throw Object.assign(Error("Provide Python code up to 12,000 characters."), { safe: true });
+  if (typeof input !== "string" || input.length > 12_000)
+    throw Object.assign(Error("Optional Python input is limited to 12,000 characters."), { safe: true });
+  const timeout = Math.min(MAX_RUNTIME_MS, Math.max(1000, Number(timeoutMs) || MAX_RUNTIME_MS));
+  return new Promise((resolve, reject) => {
+    let finished = false;
+    const worker = new Worker(new URL("./pyodide-worker.mjs", import.meta.url), {
+      type: "module",
+      workerData: { code, input },
+      env: {},
+      execArgv: [],
+      resourceLimits: { maxOldGenerationSizeMb: 384, maxYoungGenerationSizeMb: 64, stackSizeMb: 4 },
     });
-    const files = [];
-    let total = 0;
-    function artifact(name, bytes) {
-      if (files.length >= 5 || bytes.length + total > 2000000) return;
-      total += bytes.length;
-      emit({ artifact: { name, data: bytes.toString("base64") } });
-      files.push(name);
-    }
-    for (const r of execution.results || [])
-      if (r.png)
-        artifact(
-          "chart-" + files.length + ".png",
-          Buffer.from(r.png, "base64"),
-        );
-    const items = await retry(() =>
-      box.files.list("/home/user", { requestTimeoutMs: 4000 }),
-    );
-    for (const item of items) {
-      if (files.length >= 5) break;
-      if (
-        !/^[a-zA-Z0-9 _.-]{1,100}\.(png|csv|xlsx|pdf)$/i.test(item.name) ||
-        item.size > 2000000 - total ||
-        item.type !== "file"
-      )
-        continue;
-      const bytes = await retry(() =>
-        box.files.read("/home/user/" + item.name, {
-          format: "bytes",
-          requestTimeoutMs: 4000,
-        }),
-      );
-      artifact(item.name, Buffer.from(bytes));
-    }
-    return {
-      stdout: execution.logs.stdout.join("").slice(0, 7000),
-      stderr: (
-        execution.logs.stderr.join("") + (execution.error?.traceback || "")
-      ).slice(0, 6000),
-      results: execution.results
-        ?.map((r) => r.text)
-        .join("\n")
-        .slice(0, 2000),
-      files,
-    };
-  } finally {
-    await retry(() => box.kill({ requestTimeoutMs: 3000 })).catch(() => {});
-  }
+    const timer = setTimeout(() => {
+      if (finished) return;
+      finished = true;
+      worker.terminate();
+      reject(Object.assign(Error(`Python run exceeded the ${timeout / 1000}-second limit.`), { safe: true }));
+    }, timeout);
+    worker.once("message", (result) => {
+      if (finished) return;
+      finished = true;
+      clearTimeout(timer);
+      worker.terminate();
+      if (!result?.ok) return reject(Object.assign(Error(`Python execution failed: ${String(result?.error || "Unknown error").slice(0, 900)}`), { safe: true }));
+      const files = [];
+      let total = 0;
+      for (const file of result.files || []) {
+        if (!SAFE_FILE.test(file.name) || files.length >= 5) continue;
+        const bytes = Buffer.from(file.bytes);
+        if (total + bytes.length > MAX_OUTPUT_BYTES) break;
+        total += bytes.length;
+        emit({ artifact: { name: file.name, data: bytes.toString("base64") } });
+        files.push(file.name);
+      }
+      resolve({ stdout: String(result.stdout || "").slice(0, 7000), files, memoryLimitMB: 384, timeLimitMs: timeout });
+    });
+    worker.once("error", (error) => {
+      if (finished) return;
+      finished = true;
+      clearTimeout(timer);
+      worker.terminate();
+      reject(Object.assign(Error("Python worker failed. Retry with a smaller script."), { safe: true, cause: error }));
+    });
+    worker.once("exit", (code) => {
+      if (finished || code === 0) return;
+      finished = true;
+      clearTimeout(timer);
+      reject(Object.assign(Error("Python worker exited unexpectedly; memory or runtime limits may have been reached."), { safe: true }));
+    });
+  });
 }
+
 export const pythonTool = tool(
   "run_code",
-  "Run isolated Python for math or analysis. No network. Save CSV, PDF, XLSX, PNG under /home/user. UI supplies downloads.",
-  { language: { type: "string", enum: ["python"] }, code: string(12000) },
+  "Run untrusted Python in an isolated WebAssembly worker for math, data analysis, and tests. No network, no Node APIs or application secrets. Limits: 20 seconds, 384 MB worker memory, 12,000 code/input characters, five output files and 2 MB combined. Save supported outputs under /home/pyodide/out. Use only when useful to answer the user's request.",
+  { language: { type: "string", enum: ["python"] }, code: string(MAX_CODE_CHARS), input: { type: "string", maxLength: 12000 }, timeout_seconds: { type: "integer", minimum: 1, maximum: 20 } },
   ["language", "code"],
-  python,
+  ({ code, input, timeout_seconds }, emit) => runPyodide({ code, input }, { emit, timeoutMs: timeout_seconds ? timeout_seconds * 1000 : MAX_RUNTIME_MS }),
 );

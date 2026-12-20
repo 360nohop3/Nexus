@@ -123,11 +123,13 @@ window.nexusFiles = async (files, get, query) => {
         throw Error("Images are too large together. Attach fewer or smaller images.");
       urls.set(f.id, url);
     }
+    const localModule = await import("/zip-browser.mjs");
+    const needsLocal = (f) => !f.image && (f.size > 5000000 || /\.(txt|md|csv|json|html?|js|jsx|ts|tsx|py|sql|java|css|log|cpp|rs|go|xml|ya?ml|pdf|docx|zip)$/i.test(f.name));
     const needs = (f) => !f.image && (!f.text || f.text.length > 12000);
     if (
-      files.some(needs) &&
+      files.some((f) => needs(f) && !needsLocal(f)) &&
       !confirm(
-        "Process these attachments on the server? Large documents and audio/video are read on the server and may be sent to OpenAI and temporary vector storage if configured.",
+        "Process these attachments on the server? Files up to 5 MB are read there and may be sent to OpenAI and temporary vector storage if configured. Text and ZIP files up to 50 MB are processed locally in your browser.",
       )
     )
       throw Error("File processing cancelled.");
@@ -139,6 +141,12 @@ window.nexusFiles = async (files, get, query) => {
             text: 'Image "' + f.name + '" is attached to the user\'s message.',
             image: false,
           };
+        if (needsLocal(f)) {
+          const blob = await get(f.id);
+          if (!blob) throw Error("Please reattach " + f.name);
+          const local = await localModule.processLocalFile(blob, query);
+          return { ...f, text: local.text, image: false };
+        }
         if (!needs(f)) return f;
         const blob = await get(f.id);
         if (!blob) throw Error("Please reattach " + f.name);
@@ -153,7 +161,7 @@ window.nexusFiles = async (files, get, query) => {
           signal: AbortSignal.timeout(120000),
         });
         if (r.status === 413)
-          throw Error("Attachment exceeds hosting upload limit.");
+          throw Error("Server upload exceeds 5 MB. Text and ZIP files up to 50 MB are handled locally; other file types need a public direct URL or a smaller upload.");
         const data = await r.json();
         if (!r.ok) throw Error(data.error);
         return { ...f, text: data.text, image: false };
@@ -166,7 +174,7 @@ window.nexusFiles = async (files, get, query) => {
     throw e;
   }
 };
-window.nexusOutput = ({ name, data, url, kind, status }) => {
+window.nexusOutput = ({ name, data, url, kind, status, mime }) => {
   const tray =
     document.getElementById("nexus-results") ||
     document.body.appendChild(document.createElement("section"));
@@ -184,11 +192,15 @@ window.nexusOutput = ({ name, data, url, kind, status }) => {
     url = URL.createObjectURL(
       new Blob([Uint8Array.from(atob(data), (c) => c.charCodeAt(0))], {
         type:
-          kind === "audio"
+          mime || (kind === "audio"
             ? "audio/mpeg"
             : name.endsWith(".png")
               ? "image/png"
-              : "application/octet-stream",
+              : name.endsWith(".jpg") || name.endsWith(".jpeg")
+                ? "image/jpeg"
+                : name.endsWith(".webp")
+                  ? "image/webp"
+                  : "application/octet-stream"),
       }),
     );
   if (status) {
@@ -226,13 +238,14 @@ window.nexusPoll = async ({ kind, id }) => {
       if (r.status >= 500) continue;
       const data = await r.json();
       if (data.error) throw Error(data.error);
-      if (data.url) {
+      if (data.url || data.urls?.length) {
         msg.parentElement.remove();
-        window.nexusOutput({
+        const urls = data.urls || [data.url];
+        urls.forEach((mediaUrl, index) => window.nexusOutput({
           kind,
-          name: kind === "image" ? "Generated image" : "Generated video",
-          url: data.url,
-        });
+          name: kind === "image" ? `Generated image ${index + 1}.png` : "Generated video",
+          url: mediaUrl,
+        }));
         return;
       }
       msg.textContent =
