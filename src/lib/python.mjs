@@ -11,7 +11,7 @@ const SAFE_FILE =
   /^[a-zA-Z0-9 _.-]{1,100}\.(png|csv|xlsx|pdf|txt|md|json|zip)$/i;
 
 export function runPyodide(
-  { code, input = "" },
+  { code, input = "", archiveFiles = [] },
   { emit = () => {}, stdlib = false, timeoutMs = MAX_RUNTIME_MS } = {},
 ) {
   if (typeof code !== "string" || !code.trim() || code.length > MAX_CODE_CHARS)
@@ -23,6 +23,20 @@ export function runPyodide(
       Error("Optional Python input is limited to 12,000 characters."),
       { safe: true },
     );
+  if (!Array.isArray(archiveFiles) || archiveFiles.length > 200)
+    throw Object.assign(Error("Python archive mount allows up to 200 files."), { safe: true });
+  let archiveBytes = 0;
+  for (const file of archiveFiles) {
+    if (
+      !file || typeof file.name !== "string" || typeof file.content !== "string" ||
+      !file.name || file.name.length > 2000 || file.name.startsWith("/") || /^[a-z]:/i.test(file.name) ||
+      file.name.split(/[\\/]/).some((part) => !part || part === "." || part === "..") || /[\x00-\x1f]/.test(file.name)
+    )
+      throw Object.assign(Error("Python archive mount contains an invalid or unsafe path."), { safe: true });
+    archiveBytes += Buffer.byteLength(file.content, "utf8") + Buffer.byteLength(file.name, "utf8");
+    if (archiveBytes > 100_000)
+      throw Object.assign(Error(`Python archive mount is ${archiveBytes} bytes; limit is 100000 bytes.`), { safe: true });
+  }
   const timeout = Math.min(
     MAX_RUNTIME_MS,
     Math.max(1000, Number(timeoutMs) || MAX_RUNTIME_MS),
@@ -35,7 +49,7 @@ export function runPyodide(
       stdio: ["ignore", "ignore", "ignore", "ipc"],
       execArgv: ["--wasm-max-mem-pages=4096", "--max-old-space-size=384"],
     });
-    worker.send({ code, input, stdlib });
+    worker.send({ code, input, archiveFiles, stdlib });
     const timer = setTimeout(() => {
       if (finished) return;
       finished = true;
@@ -107,25 +121,32 @@ export function runPyodide(
   });
 }
 
-export const pythonTool = tool(
-  "run_code",
-  (pythonMode === "full"
-    ? "Run Python with NumPy, Pandas, Matplotlib (Agg), and OpenPyXL"
-    : notice + " Run Python") +
-    " in an isolated WebAssembly worker for math, data analysis, and tests. No network, no Node APIs or application secrets. Limits: 20 seconds, 384 MB worker memory, 12,000 code/input characters, five output files and 2 MB combined. Save supported outputs under /home/pyodide/out. Use only when useful to answer the user's request.",
-  {
-    language: { type: "string", enum: ["python"] },
-    code: string(MAX_CODE_CHARS),
-    input: { type: "string", maxLength: 12000 },
-    timeout_seconds: { type: "integer", minimum: 1, maximum: 20 },
-  },
-  ["language", "code"],
-  ({ code, input, timeout_seconds }, emit) =>
-    runPyodide(
-      { code, input },
-      {
-        emit,
-        timeoutMs: timeout_seconds ? timeout_seconds * 1000 : MAX_RUNTIME_MS,
-      },
-    ),
-);
+function makePythonTool(archiveFiles = []) {
+  const mount = archiveFiles.length
+    ? ` The user's attached ZIP has a read-only text-file mount at /home/pyodide/archive (${archiveFiles.length} files, up to 100,000 bytes combined). Use pathlib/open/glob to inspect, search, or diff files there; do not write to that mount. A JSON manifest is at /home/pyodide/archive_manifest.json.`
+    : "";
+  return tool(
+    "run_code",
+    (pythonMode === "full"
+      ? "Run Python with NumPy, Pandas, Matplotlib (Agg), and OpenPyXL"
+      : notice + " Run Python") +
+      " in an isolated WebAssembly worker for math, data analysis, and tests. No network, no Node APIs or application secrets. Limits: 20 seconds, 384 MB worker memory, 12,000 code/input characters, five output files and 2 MB combined. Save supported outputs under /home/pyodide/out. Use only when useful to answer the user's request." + mount,
+    {
+      language: { type: "string", enum: ["python"] },
+      code: string(MAX_CODE_CHARS),
+      input: { type: "string", maxLength: 12000 },
+      timeout_seconds: { type: "integer", minimum: 1, maximum: 20 },
+    },
+    ["language", "code"],
+    ({ code, input, timeout_seconds }, emit) =>
+      runPyodide(
+        { code, input, archiveFiles },
+        {
+          emit,
+          timeoutMs: timeout_seconds ? timeout_seconds * 1000 : MAX_RUNTIME_MS,
+        },
+      ),
+  );
+}
+export const pythonTool = makePythonTool();
+export const pythonToolWithArchive = (files) => makePythonTool(files);

@@ -3,7 +3,7 @@ import { unzipSync } from "fflate";
 import { pythonMode } from "../src/lib/packages.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { runPyodide, pythonTool } from "../src/lib/python.mjs";
+import { runPyodide, pythonTool, pythonToolWithArchive } from "../src/lib/python.mjs";
 
 test("Pyodide worker runs standard Python and caps captured output", async () => {
   const result = await runPyodide({
@@ -13,6 +13,31 @@ test("Pyodide worker runs standard Python and caps captured output", async () =>
   assert.match(result.stdout, /3/);
   assert.match(result.stdout, /safe input/);
   assert.equal(result.memoryLimitMB, 384);
+});
+
+test("Pyodide can inspect attached ZIP text through a read-only mount", async () => {
+  const result = await runPyodide(
+    {
+      code: `from pathlib import Path
+p = Path('/home/pyodide/archive/src/readme.txt')
+print(p.read_text())
+print(Path('/home/pyodide/archive_manifest.json').read_text())
+try:
+ p.write_text('changed')
+ print('write unexpectedly succeeded')
+except OSError:
+ print('read-only')`,
+      archiveFiles: [{ name: "src/readme.txt", content: "archive content" }],
+    },
+    { stdlib: true },
+  );
+  assert.match(result.stdout, /archive content/);
+  assert.match(result.stdout, /src\/readme.txt/);
+  assert.match(result.stdout, /read-only/);
+  assert.throws(
+    () => runPyodide({ code: "print('x')", archiveFiles: [{ name: "../escape.txt", content: "bad" }] }),
+    /invalid or unsafe path/,
+  );
 });
 
 test("Pyodide worker does not inherit server environment secrets", async (t) => {

@@ -64,7 +64,9 @@ export default async function handler(req, res) {
     if (streaming) res.setHeader("Content-Type", "application/x-ndjson");
     const usage = await turn(
       payload,
-      registry(checked.text),
+      registry(checked.text, {
+        archiveFiles: Array.isArray(body.archiveFiles) ? body.archiveFiles : [],
+      }),
       (p, e) => complete(auth, p, e),
       emit,
       intent(checked.text) === "create_zip"

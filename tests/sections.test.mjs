@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { inspectZip, makeZip, openZipEntry, redactHtmlImages, selectLines, hasZipSignature } from "../src/lib/sections.mjs";
+import { zipSync } from "fflate";
+import { inspectZip, makeZip, openZipEntry, redactHtmlImages, selectLines, hasZipSignature, searchZipEntries } from "../src/lib/sections.mjs";
 import { artifactTools } from "../src/lib/artifacts.mjs";
 
 test("line sections report loaded range and total", () => {
@@ -23,13 +24,44 @@ test("ZIP sniffing works when a share link omits the filename and MIME type", ()
 });
 
 test("ZIP listing, safe entry open and traversal rejection", () => {
-  const zip = makeZip([{ name: "docs/readme.txt", content: "hello" }, { name: "inner.zip", content: "nested" }]);
+  const nested = makeZip([{ name: "inner/readme.txt", content: "nested hello" }]);
+  const zip = makeZip([{ name: "docs/readme.txt", content: "hello" }, { name: "inner.zip", content: nested }]);
   const listing = inspectZip(zip);
   assert.equal(listing.count, 2);
   assert.equal(listing.items[0].type, "file");
   assert.equal(openZipEntry(zip, "docs/readme.txt").toString(), "hello");
+  assert.equal(openZipEntry(zip, "inner.zip!/inner/readme.txt").toString(), "nested hello");
+  assert.throws(() => openZipEntry(zip, "inner.zip!/../escape.txt"), /not found|unsafe|traverse/i);
+  assert.throws(() => openZipEntry(zip, "inner.zip!/nested.zip!/x.txt"), /one level/);
   assert.throws(() => makeZip([{ name: "../evil.txt", content: "bad" }]), /unsafe path/);
-  assert.throws(() => openZipEntry(zip, "inner.zip"), /Nested ZIP/);
+});
+
+test("ZIP search finds paths and text content across entries", () => {
+  const zip = makeZip([
+    { name: "src/main.py", content: "# todo: check this\nprint('ready')" },
+    { name: "docs/notes.txt", content: "another TODO item" },
+    { name: "assets/image.bin", content: Buffer.from([0, 1, 2]) },
+  ]);
+  const result = searchZipEntries(zip, "todo");
+  assert.equal(result.entryCount, 3);
+  assert.equal(result.pathMatches.length, 0);
+  assert.equal(result.contentMatches.length, 2);
+  assert.deepEqual(result.contentMatches.map((item) => item.name), ["src/main.py", "docs/notes.txt"]);
+  assert.throws(() => searchZipEntries(zip, ""), /search term/);
+});
+
+test("ZIP limit errors report actual and allowed entry and expansion sizes", () => {
+  const overCount = zipSync(Object.fromEntries(Array.from({ length: 501 }, (_, i) => [`f${i}.txt`, new Uint8Array([1])])));
+  assert.throws(() => inspectZip(Buffer.from(overCount)), /501 entries; the limit is 500/);
+
+  const oversized = Buffer.from(zipSync({ "big.txt": new Uint8Array([1]) }));
+  let central = -1;
+  for (let p = oversized.length - 22; p >= 0; p--) {
+    if (oversized.readUInt32LE(p) === 0x02014b50) { central = p; break; }
+  }
+  assert.notEqual(central, -1);
+  oversized.writeUInt32LE(200_000_001, central + 24);
+  assert.throws(() => inspectZip(oversized), /200000001 bytes; the expanded-size limit is 200000000 bytes/);
 });
 
 test("file artifact tools return downloads and reject ambiguous edits", () => {

@@ -30,6 +30,36 @@ try {
       { extractDir: "/home/pyodide" },
     );
   py.FS.mkdirTree("/home/pyodide/out");
+  const archiveFiles = Array.isArray(workerData.archiveFiles)
+    ? workerData.archiveFiles
+    : [];
+  const archiveRoot = "/home/pyodide/archive";
+  py.FS.mkdirTree(archiveRoot);
+  const archiveDirectories = new Set([archiveRoot]);
+  const archiveManifest = [];
+  for (const entry of archiveFiles) {
+    if (
+      !entry || typeof entry.name !== "string" || typeof entry.content !== "string" ||
+      !entry.name || entry.name.startsWith("/") || /^[a-z]:/i.test(entry.name) ||
+      entry.name.split(/[\\/]/).some((part) => !part || part === "." || part === "..")
+    ) throw Error("Invalid read-only archive mount path");
+    const parts = entry.name.split("/");
+    const filename = parts.pop();
+    let directory = archiveRoot;
+    for (const part of parts) {
+      directory += `/${part}`;
+      py.FS.mkdirTree(directory);
+      archiveDirectories.add(directory);
+    }
+    const path = `${directory}/${filename}`;
+    py.FS.writeFile(path, new TextEncoder().encode(entry.content));
+    py.FS.chmod(path, 0o444);
+    archiveManifest.push({ path: entry.name, bytes: new TextEncoder().encode(entry.content).length });
+  }
+  const manifestPath = "/home/pyodide/archive_manifest.json";
+  py.FS.writeFile(manifestPath, new TextEncoder().encode(JSON.stringify(archiveManifest, null, 2)));
+  py.FS.chmod(manifestPath, 0o444);
+  for (const directory of archiveDirectories) py.FS.chmod(directory, 0o555);
   py.FS.chdir("/home/pyodide");
   py.globals.set("nexus_input", String(workerData.input || ""));
   // Pyodide's JS bridge is only used during bootstrap to close host capabilities.

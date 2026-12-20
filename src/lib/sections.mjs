@@ -86,7 +86,7 @@ function findDirectory(buffer) {
       throw safeError("Multi-disk ZIP files are not supported.");
     if (count === 0xffff || size === 0xffffffff || offset === 0xffffffff)
       throw safeError(
-        "ZIP64 archives are not supported; use a standard ZIP under 50 MB.",
+        `ZIP64 is unsupported; this archive is ${buffer.length} bytes (standard ZIP limit: ${MAX_FILE_BYTES} bytes).`,
       );
     if (offset + size > p || offset + size > buffer.length)
       throw safeError("The ZIP file is corrupted.");
@@ -98,10 +98,14 @@ function findDirectory(buffer) {
 export function inspectZip(buffer) {
   if (!Buffer.isBuffer(buffer)) buffer = Buffer.from(buffer);
   if (!buffer.length || buffer.length > MAX_FILE_BYTES)
-    throw safeError("ZIP must be between 1 byte and 50 MB.");
+    throw safeError(
+      `ZIP size is ${buffer.length} bytes; allowed range is 1-${MAX_FILE_BYTES} bytes.`,
+    );
   const dir = findDirectory(buffer);
   if (dir.count > MAX_ZIP_ENTRIES)
-    throw safeError(`ZIP contains more than ${MAX_ZIP_ENTRIES} entries.`);
+    throw safeError(
+      `ZIP contains ${dir.count} entries; the limit is ${MAX_ZIP_ENTRIES}.`,
+    );
   const items = [];
   let cursor = dir.offset;
   let expanded = 0;
@@ -127,6 +131,8 @@ export function inspectZip(buffer) {
       .subarray(cursor + 46, cursor + 46 + nameLength)
       .toString("utf8");
     const name = rawName.replaceAll("\\", "/");
+    if (name.length > 2000)
+      throw safeError(`ZIP entry path is ${name.length} characters; maximum is 2,000.`);
     if (
       !name ||
       name.startsWith("/") ||
@@ -139,10 +145,6 @@ export function inspectZip(buffer) {
       throw safeError("The ZIP contains a symbolic link and was blocked.");
     const directory = name.endsWith("/");
     expanded += uncompressedSize;
-    if (expanded > MAX_ZIP_EXPANDED_BYTES)
-      throw safeError(
-        `ZIP expands beyond the ${MAX_ZIP_EXPANDED_BYTES / 1_000_000} MB safety limit.`,
-      );
     items.push({
       name,
       type: directory ? "directory" : "file",
@@ -152,39 +154,121 @@ export function inspectZip(buffer) {
   }
   if (cursor > dir.offset + dir.size)
     throw safeError("The ZIP central directory is corrupted.");
+  if (expanded > MAX_ZIP_EXPANDED_BYTES)
+    throw safeError(
+      `ZIP expands to ${expanded} bytes; the expanded-size limit is ${MAX_ZIP_EXPANDED_BYTES} bytes.`,
+    );
   return { items, expandedBytes: expanded, count: items.length };
 }
 
 export function openZipEntry(buffer, name) {
-  const { items } = inspectZip(buffer);
-  const item = items.find(
-    (entry) => entry.name === name && entry.type === "file",
-  );
-  if (!item)
-    throw safeError(
-      "That file is not in the ZIP. Use an exact listed entry name.",
+  if (typeof name !== "string" || !name || name.length > 2000)
+    throw safeError("Provide an exact ZIP entry path (up to 2,000 characters).");
+  const rawParts = name.split("!");
+  if (rawParts.length > 2)
+    throw safeError("Nested ZIP access is limited to one level.");
+  const parts = rawParts.map((part, index) => {
+    const normalized = part.replaceAll("\\", "/");
+    return index === 1 && normalized.startsWith("/")
+      ? normalized.slice(1)
+      : normalized;
+  });
+  if (
+    parts.some(
+      (part) =>
+        !part || part.startsWith("/") || /^[a-zA-Z]:/.test(part) ||
+        part.split("/").some((segment) => segment === ".." || segment === "."),
+    )
+  )
+    throw safeError("ZIP entry paths must be relative and cannot traverse directories.");
+  const read = (archive, entryName) => {
+    const { items } = inspectZip(archive);
+    const item = items.find(
+      (entry) => entry.name === entryName && entry.type === "file",
     );
-  if (/\.zip$/i.test(item.name))
-    throw safeError(
-      "Nested ZIP files are listed but are not auto-extracted. Open them separately.",
-    );
-  try {
-    const entries = unzipSync(buffer, {
-      filter: (entry) => entry.name === item.name,
-    });
-    const data = entries[item.name];
-    if (!data) throw safeError("The ZIP entry could not be opened.");
-    if (data.byteLength !== item.size)
+    if (!item)
       throw safeError(
-        "The ZIP entry is corrupted or has an inconsistent size.",
+        `Entry ${entryName} was not found. Use an exact path from the manifest.`,
       );
-    return Buffer.from(data);
-  } catch (error) {
-    if (error.safe) throw error;
+    try {
+      const entries = unzipSync(archive, {
+        filter: (entry) => entry.name === item.name,
+      });
+      const data = entries[item.name];
+      if (!data) throw safeError("The ZIP entry could not be opened.");
+      if (data.byteLength !== item.size)
+        throw safeError(
+          "The ZIP entry is corrupted or has an inconsistent size.",
+        );
+      return Buffer.from(data);
+    } catch (error) {
+      if (error.safe) throw error;
+      throw safeError(
+        "The ZIP entry is corrupted or uses unsupported compression.",
+      );
+    }
+  };
+  const outerInfo = inspectZip(buffer);
+  const first = read(buffer, parts[0]);
+  if (parts.length === 1) return first;
+  if (!/\.zip$/i.test(parts[0]))
+    throw safeError("The first path component must name a nested .zip entry.");
+  if (!hasZipSignature(first))
+    throw safeError("The nested entry is not a valid ZIP archive.");
+  const nestedInfo = inspectZip(first);
+  const totalExpanded = outerInfo.expandedBytes + nestedInfo.expandedBytes;
+  if (totalExpanded > MAX_ZIP_EXPANDED_BYTES)
     throw safeError(
-      "The ZIP entry is corrupted or uses unsupported compression.",
+      `Outer and nested ZIPs expand to ${totalExpanded} bytes combined; the limit is ${MAX_ZIP_EXPANDED_BYTES} bytes.`,
     );
+  return read(first, parts[1]);
+}
+
+export function searchZipEntries(buffer, query) {
+  const term = String(query || "").trim();
+  if (!term || term.length > 200)
+    throw safeError("Provide a ZIP search term from 1 to 200 characters.");
+  const info = inspectZip(buffer);
+  const lower = term.toLocaleLowerCase();
+  const pathMatches = info.items.filter((item) => item.name.toLocaleLowerCase().includes(lower));
+  const textItems = info.items.filter(
+    (item) =>
+      item.type === "file" &&
+      TEXT_EXTENSIONS.includes(item.name.toLowerCase().split(".").pop()) &&
+      item.size <= 2_000_000,
+  );
+  const eligible = new Set(textItems.map((item) => item.name));
+  let extracted;
+  try {
+    extracted = unzipSync(buffer, { filter: (entry) => eligible.has(entry.name) });
+  } catch {
+    throw safeError("ZIP search failed because an entry is corrupted or uses unsupported compression.");
   }
+  const contentMatches = [];
+  for (const item of textItems) {
+    const data = extracted[item.name];
+    if (!data || data.byteLength !== item.size) continue;
+    const text = Buffer.from(data).toString("utf8");
+    const index = text.toLocaleLowerCase().indexOf(lower);
+    if (index < 0) continue;
+    const line = text.slice(0, index).split(/\r?\n/).length;
+    const snippet = text
+      .slice(Math.max(0, index - 100), Math.min(text.length, index + term.length + 160))
+      .replace(/\s+/g, " ");
+    contentMatches.push({ name: item.name, line, snippet });
+  }
+  return {
+    term,
+    entryCount: info.count,
+    pathMatches,
+    contentMatches,
+    skippedTextEntries: info.items.filter(
+      (item) =>
+        item.type === "file" &&
+        TEXT_EXTENSIONS.includes(item.name.toLowerCase().split(".").pop()) &&
+        item.size > 2_000_000,
+    ).length,
+  };
 }
 
 export function makeZip(files) {
@@ -211,12 +295,14 @@ export function makeZip(files) {
     total += bytes.length;
     if (total > MAX_ARTIFACT_BYTES)
       throw safeError(
-        "ZIP output exceeds the 2 MB tool-output limit. Create smaller files or fewer files.",
+        `ZIP input contents total ${total} bytes; tool-output limit is ${MAX_ARTIFACT_BYTES} bytes. Create smaller files or fewer files.`,
       );
     data[name] = new Uint8Array(bytes);
   }
   const zip = Buffer.from(zipSync(data, { level: 6 }));
   if (zip.length > MAX_ARTIFACT_BYTES)
-    throw safeError("ZIP output exceeds the 2 MB tool-output limit.");
+    throw safeError(
+      `ZIP output is ${zip.length} bytes; tool-output limit is ${MAX_ARTIFACT_BYTES} bytes.`,
+    );
   return zip;
 }

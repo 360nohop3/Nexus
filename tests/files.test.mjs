@@ -6,6 +6,7 @@ import {
   retrieve,
   vision,
   transcribe,
+  fileTool,
 } from "../src/lib/files.mjs";
 test("allowlist and link conversion", async () => {
   assert.match(direct("https://drive.google.com/file/d/abc/view"), /id=abc/);
@@ -18,6 +19,18 @@ test("allowlist and link conversion", async () => {
     /Unsupported/,
   );
 });
+test("fetch_file supports exact ZIP paging, nested paths and bounded search arguments", () => {
+  const fetchFile = fileTool("search a public ZIP");
+  assert.equal(
+    fetchFile.validate({ url: "https://example.org/archive.zip", entry_start: 51, search: "needle" }),
+    true,
+  );
+  assert.equal(
+    fetchFile.validate({ url: "https://example.org/archive.zip", search: "x".repeat(201) }),
+    false,
+  );
+});
+
 test("ZIP image entries remain available without OPENAI_API_KEY", async () => {
   const previous = process.env.OPENAI_API_KEY;
   delete process.env.OPENAI_API_KEY;

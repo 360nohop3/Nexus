@@ -117,7 +117,7 @@ export async function download(
     if (Number.isFinite(announcedSize) && announcedSize > maxBytes) {
       r.destroy();
       fail(
-        `Download exceeds the ${Math.floor(maxBytes / 1_000_000)} MB limit.`,
+        `Download is ${announcedSize} bytes; the limit is ${maxBytes} bytes.`,
       );
     }
     const chunks = [];
@@ -127,7 +127,7 @@ export async function download(
       if (bytes > maxBytes) {
         r.destroy();
         fail(
-          `Download exceeds the ${Math.floor(maxBytes / 1_000_000)} MB limit.`,
+          `Download has reached ${bytes} bytes; the limit is ${maxBytes} bytes.`,
         );
       }
       chunks.push(chunk);
