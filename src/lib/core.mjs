@@ -128,48 +128,52 @@ export async function complete(auth, payload, emit) {
     resolved,
     finished = false;
   const calls = [];
+  const processLine = (line) => {
+    if (!line.startsWith("data:")) return;
+    const raw = line.slice(5).trim();
+    if (raw === "[DONE]") {
+      finished = true;
+      return;
+    }
+    if (!raw) return;
+    const event = JSON.parse(raw),
+      choice = event.choices?.[0],
+      d = choice?.delta;
+    resolved = event.model || resolved;
+    usage = event.usage || usage;
+    if (choice?.finish_reason) finished = true;
+    if (d?.content) {
+      content += d.content;
+      emit({ delta: d.content });
+    }
+    for (const part of d?.tool_calls || []) {
+      if (!Number.isInteger(part.index) || part.index < 0)
+        throw Error("Invalid call index");
+      if (part.index >= 8) {
+        calls.length = 9;
+        continue;
+      }
+      const c = (calls[part.index] ??= {
+        id: "",
+        type: "function",
+        function: { name: "", arguments: "" },
+      });
+      c.id += part.id || "";
+      c.function.name += part.function?.name || "";
+      c.function.arguments += part.function?.arguments || "";
+    }
+  };
   for await (const chunk of response.body.pipeThrough(
     new TextDecoderStream(),
   )) {
     buf += chunk;
-    let lines = buf.split("\n");
+    const lines = buf.split("\n");
     buf = lines.pop();
-    for (const line of lines) {
-      if (!line.startsWith("data:")) continue;
-      const raw = line.slice(5).trim();
-      if (raw === "[DONE]") {
-        finished = true;
-        continue;
-      }
-      if (!raw) continue;
-      const event = JSON.parse(raw),
-        choice = event.choices?.[0],
-        d = choice?.delta;
-      resolved = event.model || resolved;
-      usage = event.usage || usage;
-      if (choice?.finish_reason) finished = true;
-      if (d?.content) {
-        content += d.content;
-        emit({ delta: d.content });
-      }
-      for (const part of d?.tool_calls || []) {
-        if (!Number.isInteger(part.index) || part.index < 0)
-          throw Error("Invalid call index");
-        if (part.index >= 8) {
-          calls.length = 9;
-          continue;
-        }
-        const c = (calls[part.index] ??= {
-          id: "",
-          type: "function",
-          function: { name: "", arguments: "" },
-        });
-        c.id += part.id || "";
-        c.function.name += part.function?.name || "";
-        c.function.arguments += part.function?.arguments || "";
-      }
-    }
+    for (const line of lines) processLine(line);
   }
+  // Some OpenAI-compatible streams end the final SSE record without a newline.
+  // Process it before deciding that the provider interrupted the response.
+  if (buf) processLine(buf);
   if (!finished) throw Error("Interrupted stream");
   return { content, usage, resolved, tool_calls: calls };
 }

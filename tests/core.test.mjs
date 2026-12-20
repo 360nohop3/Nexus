@@ -32,6 +32,21 @@ test("Arena SSE", async (t) => {
   await complete({}, {}, (e) => (text += e.delta));
   assert.equal(text, "ok");
 });
+test("Arena SSE processes a final record without a trailing newline", async (t) => {
+  t.mock.method(
+    globalThis,
+    "fetch",
+    async () =>
+      new Response(
+        'data: {"model":"gemini-3.8-flash","choices":[{"delta":{"content":"A sample SaaS page"},"finish_reason":"stop"}]}',
+      ),
+  );
+  let text = "";
+  const result = await complete({}, {}, (event) => (text += event.delta || ""));
+  assert.equal(text, "A sample SaaS page");
+  assert.equal(result.content, "A sample SaaS page");
+  assert.equal(result.resolved, "gemini-3.8-flash");
+});
 test("streamed tool fragments feed the following model request", async (t) => {
   let n = 0;
   const args = [];
