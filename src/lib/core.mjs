@@ -328,7 +328,7 @@ export async function turn(payload, tools, model, emit, available = new Map()) {
     if (!payload.messages.some((x) => x.role === "assistant"))
       emit({ delta: notice + "\n\n" });
   };
-  if (["none", "emulated"].includes(mode)) announce();
+  if (mode === "emulated") announce();
   if (target === "generate_image" && !find(target)) {
     emit({
       delta:
@@ -367,7 +367,13 @@ export async function turn(payload, tools, model, emit, available = new Map()) {
         role: "system",
         content: messages[0].content + protocol(specs),
       };
-    else if (mode !== "none" && specs.length) requestPayload.tools = specs;
+    // Always include registered schemas, even for models previously observed as
+    // tool-incompatible. A cached observation must never silently remove tools.
+    else if (specs.length) requestPayload.tools = specs;
+    if (!specs.length)
+      console.warn(JSON.stringify({ event: "chat_tools_missing", model: payload.model || "unknown" }));
+    else
+      console.info(JSON.stringify({ event: "chat_tools_sent", model: payload.model || "unknown", mode, count: specs.length }));
     if (force)
       requestPayload.tool_choice = {
         type: "function",

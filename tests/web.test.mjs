@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { publicAddress, download, readable, search, sharingCandidates, loginProtectedPage } from "../src/lib/web.mjs";
+import { publicAddress, download, readable, search, sharingCandidates, loginProtectedPage, driveConfirmationCandidates, resolveSharedFile } from "../src/lib/web.mjs";
 test("private addresses and mixed DNS", async () => {
   for (const a of [
     "127.0.0.1",
@@ -30,6 +30,33 @@ test("public sharing pages with sign-in navigation are not mistaken for private 
   assert.ok(candidates.includes("https://cdn.example.org/files/archive.zip?token=1"));
   assert.equal(loginProtectedPage(`<form><input type="password"></form>`), true);
   assert.equal(loginProtectedPage("This file is password protected"), true);
+});
+test("Google Drive confirmation token is followed and a fetched archive is cached", async () => {
+  const html = `<form action="https://drive.usercontent.google.com/download"><input name="export" value="download"><input name="id" value="abc"><input name="confirm" value="t-confirm"></form>`;
+  const candidates = driveConfirmationCandidates(html, "https://drive.google.com/uc?export=download&id=abc");
+  assert.equal(candidates.length, 1);
+  assert.match(candidates[0], /confirm=t-confirm/);
+  let calls = 0;
+  const fetchFile = async (url) => {
+    calls++;
+    if (calls === 1) return { url, type: "text/html", name: "", buffer: Buffer.from(html) };
+    return { url, type: "application/zip", name: "archive.zip", buffer: Buffer.from("PK\\x03\\x04") };
+  };
+  const raw = "https://drive.google.com/file/d/cache-fixture/view";
+  const first = await resolveSharedFile(raw, fetchFile);
+  const second = await resolveSharedFile(raw, async () => { throw Error("cache miss"); });
+  assert.deepEqual(second.buffer, first.buffer);
+  assert.equal(calls, 2);
+});
+test("Google Drive ZIP reports rate limits and download failures distinctly", async () => {
+  await assert.rejects(
+    resolveSharedFile("https://drive.google.com/file/d/rate-fixture/view", async () => { throw Object.assign(Error("Busy"), { statusCode: 429 }); }),
+    /rate limit/i,
+  );
+  await assert.rejects(
+    resolveSharedFile("https://drive.google.com/file/d/timeout-fixture/view", async () => { throw Error("Download timed out."); }),
+    /timed out/i,
+  );
 });
 test("extract", () =>
   assert.equal(

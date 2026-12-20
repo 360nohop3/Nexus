@@ -90,7 +90,7 @@ export async function download(
             (res) => {
               if (res.statusCode >= 500 || res.statusCode === 429) {
                 res.destroy();
-                bad(Error("Busy"));
+                bad(Object.assign(Error("Busy"), { statusCode: res.statusCode }));
               } else ok(res);
             },
           );
@@ -110,7 +110,9 @@ export async function download(
           "This file is private or login-protected. Upload it or share a public link instead.",
         );
       fail(
-        "Page unavailable. Supply a public direct download URL or upload the file.",
+        status === 404
+          ? "Shared file not found (HTTP 404). Check that the public link still points to an existing file."
+          : `Download failed (HTTP ${status}). Supply a public direct download URL or upload the file.`,
       );
     }
     const announcedSize = Number(r.headers["content-length"]);
@@ -210,30 +212,79 @@ export function loginProtectedPage(html) {
     )
   );
 }
-export async function resolveSharedFile(raw) {
+const archiveCache = new Map();
+const archiveLike = (file) => String(file.name || file.url || "").toLowerCase().split(/[?#]/, 1)[0].endsWith(".zip") || String(file.type || "").toLowerCase().includes("application/zip") || (file.buffer?.[0] === 0x50 && file.buffer?.[1] === 0x4b);
+function zipFailure(error) {
+  if (error?.safe && /private|password|blocked|requires a login/i.test(error.message || "")) return error;
+  if (error?.statusCode === 429 || error?.status === 429 || /rate limit|busy/i.test(error?.message || ""))
+    return Object.assign(Error("Google Drive rate limit reached while downloading this ZIP. Wait before retrying or provide another public link."), { safe: true, stop: true });
+  if (error?.name === "TimeoutError" || error?.name === "AbortError" || /timed out/i.test(error?.message || ""))
+    return Object.assign(Error("Google Drive ZIP download timed out. Try again or use a direct public download link."), { safe: true, stop: true });
+  return Object.assign(Error("Could not download the public ZIP from Google Drive. Check the link's sharing permissions or provide another direct download URL."), { safe: true, stop: true });
+}
+export function driveConfirmationCandidates(html, baseUrl) {
+  const $ = load(html);
+  const output = [];
+  $("form").each((_, form) => {
+    const action = $(form).attr("action");
+    if (!action) return;
+    try {
+      const url = new URL(action, baseUrl);
+      if (!["drive.google.com", "drive.usercontent.google.com"].includes(url.hostname)) return;
+      $(form).find("input[name]").each((__, input) => {
+        const name = $(input).attr("name"), value = $(input).attr("value");
+        if (name && value) url.searchParams.set(name, value);
+      });
+      if (url.searchParams.has("confirm")) output.push(url.href);
+    } catch { /* ignore malformed untrusted forms */ }
+  });
+  return [...new Set(output)].slice(0, 3);
+}
+export async function resolveSharedFile(raw, fetchFile = download) {
   const start = new URL(direct(raw));
-  let result = await download(start.href);
+  const cacheKey = start.href;
+  const cached = archiveCache.get(cacheKey);
+  if (cached?.until > Date.now()) return cached.file;
+  archiveCache.delete(cacheKey);
+  let result;
+  try { result = await fetchFile(start.href); }
+  catch (error) { if (start.hostname === "drive.google.com") throw zipFailure(error); throw error; }
   if (
     !/^(text\/html|application\/xhtml\+xml)/i.test(result.type) ||
     !sharingHost(start.hostname)
-  )
+  ) {
+    if (archiveLike(result)) {
+      archiveCache.set(cacheKey, { file: result, until: Date.now() + 5 * 60_000 });
+      while (archiveCache.size > 3) archiveCache.delete(archiveCache.keys().next().value);
+    }
     return result;
+  }
   const html = result.buffer.toString("utf8");
   if (loginProtectedPage(html))
     fail(
       "This sharing link requires a login or password. Upload the file or share a public link instead.",
     );
-  const candidates = sharingCandidates(html, result.url);
-  for (const candidate of candidates) {
+  const candidates = [
+    ...(start.hostname === "drive.google.com" ? driveConfirmationCandidates(html, result.url) : []),
+    ...sharingCandidates(html, result.url),
+  ];
+  let lastError;
+  for (const candidate of [...new Set(candidates)]) {
     try {
-      const file = await download(candidate);
-      if (!/^(text\/html|application\/xhtml\+xml)/i.test(file.type))
+      const file = await fetchFile(candidate);
+      if (!/^(text\/html|application\/xhtml\+xml)/i.test(file.type)) {
+        if (archiveLike(file)) {
+          archiveCache.set(cacheKey, { file, until: Date.now() + 5 * 60_000 });
+          while (archiveCache.size > 3) archiveCache.delete(archiveCache.keys().next().value);
+        }
         return file;
+      }
     } catch (error) {
-      if (error.safe && /private address|Blocked address/.test(error.message))
-        throw error;
+      lastError = error;
+      if (error.safe && /private address|Blocked address/.test(error.message)) throw error;
     }
   }
+  if (start.hostname === "drive.google.com" && lastError) throw zipFailure(lastError);
   fail(
     "Could not resolve this sharing page to a direct public file URL. Provide a direct download link or upload the file.",
   );

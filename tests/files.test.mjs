@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { zipSync } from "fflate";
 import {
   extract,
   direct,
@@ -31,6 +32,14 @@ test("fetch_file supports exact ZIP paging, nested paths and bounded search argu
   );
 });
 
+test("server ZIP entry reads require exact paths and report missing entries specifically", async () => {
+  const archive = Buffer.from(zipSync({ "README.txt": new TextEncoder().encode("line one\\nline two") }));
+  const fakeResolve = async (url) => ({ url, name: "project.zip", type: "application/zip", buffer: archive });
+  const read = fileTool("read ZIP entry", fakeResolve);
+  await assert.rejects(read.run({ url: "https://drive.google.com/file/d/fixture/view", entry: "readme.txt" }, () => {}), /ZIP entry not found: readme.txt/);
+  const result = await read.run({ url: "https://drive.google.com/file/d/fixture/view", entry: "README.txt" }, () => {});
+  assert.match(result.text, /line one/);
+});
 test("ZIP image entries remain available without OPENAI_API_KEY", async () => {
   const previous = process.env.OPENAI_API_KEY;
   delete process.env.OPENAI_API_KEY;

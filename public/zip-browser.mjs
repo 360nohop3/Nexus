@@ -131,6 +131,7 @@ export async function editLocalZip(file, operations) {
       touched.add(path);
     } else {
       const to = safeEntryName(operation.to);
+      if (!textExt.test(path) || !textExt.test(to)) fail(`Only supported text entries can be renamed: ${path}`);
       if (!before.has(path) || !Object.hasOwn(entries, path)) fail(`Cannot rename missing ZIP entry: ${path}`);
       if (before.has(to) || Object.hasOwn(entries, to)) fail(`Cannot rename to ${to}; that ZIP path already exists.`);
       entries[to] = entries[path];
@@ -333,6 +334,16 @@ function listing(info,start=1,last=start+49,label='ZIP manifest'){
   const next=end<items.length?`list entries ${end+1}-${Math.min(items.length,end+50)}`:null;
   return {local:true,next,text:`${label}: ${items.length} entries (${items.filter(x=>x.type==='file').length} files); ${info.expanded} expanded bytes. Entries ${items.length?start:0}-${end}. Open by full path or entry number.${next?' Next: '+next:''}\n${rows.join('\n')}`};
 }
+export async function fullArchiveManifest(file, maxChars = 18000) {
+  if (!file || file.size > MAX_FILE) fail(`File is ${file?.size || 0} bytes; maximum is ${MAX_FILE} bytes.`);
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  const info = manifest(bytes);
+  const rows = info.items.map((item, index) => `${index + 1}. ${item.type} · ${item.size} B · ${item.name}${generated.test(item.name) ? ' [generated]' : ''}`);
+  const text = `Complete ZIP manifest: ${info.items.length} entries (${info.items.filter(item => item.type === 'file').length} files); ${info.expanded} expanded bytes. Full entry list follows; use exact paths to read text files.\n${rows.join("\n")}`;
+  if (text.length > maxChars) fail(`The complete ZIP manifest is ${text.length} characters; chat context limit is ${maxChars}. Narrow the archive or request local pages/search instead.`);
+  return text;
+}
+
 export async function processLocalFile(file, query='', cursor=null) {
   if(!file)return {local:true,text:'ZIP not attached or unavailable. Re-attach the ZIP to this chat.'};
   if(/^(?:please )?(?:continue|next(?: page| chunk| range)?)[.! ]*$/i.test(query.trim())){

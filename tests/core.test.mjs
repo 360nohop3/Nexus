@@ -1,10 +1,22 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { turn, tool, string, complete } from "../src/lib/core.mjs";
+import { observe } from "../src/lib/capabilities.mjs";
 const call = (args) => ({
   tool_calls: [
     { id: "a", function: { name: "echo", arguments: JSON.stringify(args) } },
   ],
+});
+test("registered schemas are still sent for models cached as chat-only", async () => {
+  observe("known-chat-only", "none");
+  let seen;
+  await turn(
+    { model: "known-chat-only", messages: [{ role: "user", content: "hello" }] },
+    [tool("echo", "test", { x: string() }, ["x"], () => true)],
+    async (payload) => { seen = payload; return { content: "plain reply" }; },
+    () => {},
+  );
+  assert.deepEqual(seen.tools.map((item) => item.function.name), ["echo"]);
 });
 test("validate and cap", async () => {
   let n = 0;

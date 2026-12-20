@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {tmpdir} from 'node:os';
-import {zipSync} from 'fflate';
-import {processLocalFile,saveLocalArchive,loadLocalArchive} from '../public/zip-browser.mjs';
+import {zipSync,unzipSync} from 'fflate';
+import {processLocalFile,fullArchiveManifest,editLocalZip,saveLocalArchive,loadLocalArchive} from '../public/zip-browser.mjs';
 import {turn,tool} from '../src/lib/core.mjs';
 import {runPyodide} from '../src/lib/python.mjs';
 import {credentials} from '../src/lib/arena.js';
@@ -25,6 +25,30 @@ test('attach exposes manifest; UI and CSS prefer source, not generated contents'
   const css=await processLocalFile(fixture,'load CSS');
   assert.match(css.text,/Omitted from automatic previews: app\/public\/assets/);
   assert.doesNotMatch(css.text,/aaaaa/);
+});
+test('each active ZIP turn can carry the complete manifest and open exact-named text files',async()=>{
+  const complete=await fullArchiveManifest(fixture);
+  assert.match(complete,/Complete ZIP manifest: 6 entries/);
+  assert.ok(complete.includes('app/public/workspace.html'));
+  assert.ok(complete.includes('app/private.bin'));
+  const file=await processLocalFile(fixture,'read app/public/workspace.html');
+  assert.ok(file.text.includes('app/public/workspace.html · complete'));
+  assert.match(file.text,/<main>Workspace/);
+  await assert.rejects(fullArchiveManifest(fixture,20),/chat context limit/);
+});
+test('edited ZIP validates paths and preserves untouched entry bytes',async()=>{
+  const original=new Map(Object.entries(unzipSync(new Uint8Array(await fixture.arrayBuffer()))));
+  const result=await editLocalZip(fixture,[
+    {type:'replace',path:'app/public/nexus.css',content:'body{color:teal}'},
+    {type:'add',path:'app/public/new.txt',content:'new file'},
+  ]);
+  const changed=unzipSync(new Uint8Array(await result.blob.arrayBuffer()));
+  assert.equal(new TextDecoder().decode(changed['app/public/nexus.css']),'body{color:teal}');
+  assert.equal(new TextDecoder().decode(changed['app/public/new.txt']),'new file');
+  for(const name of ['app/public/workspace.html','app/public/assets/index-BNwWW2Gw.css','app/private.bin','app/bad.txt','app/.env'])
+    assert.deepEqual(changed[name],original.get(name),name);
+  await assert.rejects(editLocalZip(fixture,[{type:'add',path:'../escape.txt',content:'x'}]),/unsafe/);
+  await assert.rejects(editLocalZip(fixture,[{type:'replace',path:'app/private.bin',content:'x'}]),/text entries/);
 });
 test('full path and manifest number isolate exact entry, missing and binary are distinct',async()=>{
   for(const q of ['read entry 2','read app/public/nexus.css','open public/nexus.css']){
