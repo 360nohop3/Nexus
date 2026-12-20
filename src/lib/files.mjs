@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { request, tool, string, measured } from "./core.mjs";
 import { resolveSharedFile, fail } from "./web.mjs";
-import { inspectZip, openZipEntry, selectLines, redactHtmlImages, hasZipSignature, MAX_FILE_BYTES } from "./sections.mjs";
+import { inspectZip, openZipEntry, selectLines, redactHtmlImages, hasZipSignature, MAX_FILE_BYTES, MAX_ARTIFACT_BYTES } from "./sections.mjs";
 export { direct } from "./web.mjs";
 const exec = promisify(execFile);
 export function openai(path, data) {
@@ -219,8 +219,17 @@ export async function extract({ buffer, name }, query = "", { entry, emit } = {}
   } else if (ext === "docx" && buffer.subarray(0, 2).toString() === "PK") {
     const mammoth = await import("mammoth");
     text = (await mammoth.default.extractRawText({ buffer })).value;
-  } else if (/^(png|jpe?g|webp|gif)$/.test(ext))
-    text = await vision([`data:image/${ext === "jpg" ? "jpeg" : ext};base64,${buffer.toString("base64")}`], query);
+  } else if (/^(png|jpe?g|webp|gif)$/.test(ext)) {
+    if (process.env.OPENAI_API_KEY) {
+      const mime = ext === "jpg" || ext === "jpeg" ? "image/jpeg" : `image/${ext}`;
+      text = await vision([`data:${mime};base64,${buffer.toString("base64")}`], query);
+    } else {
+      const mime = ext === "jpg" || ext === "jpeg" ? "image/jpeg" : `image/${ext}`;
+      if (emit && buffer.length <= MAX_ARTIFACT_BYTES)
+        emit({ artifact: { kind: "image", name, data: buffer.toString("base64"), mime } });
+      text = `Extracted image ${name} (${buffer.length} bytes). ${emit && buffer.length <= MAX_ARTIFACT_BYTES ? "It is shown inline and available to download." : "It is too large to send inline; use the source link or a smaller image."} Image analysis is not configured because OPENAI_API_KEY is not set. You can attach the extracted image directly to an image-capable chat.`;
+    }
+  }
   else if (/^(wav|mp3|m4a|ogg|flac)$/.test(ext)) text = await transcribe(buffer, `audio.${ext}`);
   else if (/^(mp4|webm|mov)$/.test(ext)) text = await video(buffer, query);
   else fail("Unsupported file type. Use a public direct link, or open an individual supported file from the ZIP.");

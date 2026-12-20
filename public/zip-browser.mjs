@@ -75,8 +75,15 @@ export async function processLocalFile(file, query) {
       const entries = unzipSync(bytes, { filter: (entry) => entry.name === exact.name });
       const content = entries[exact.name];
       if (!content || content.length !== exact.size) fail("ZIP entry is corrupt or uses unsupported compression.");
-      const entryFile = new File([content], exact.name.split("/").at(-1), { type: "application/octet-stream" });
-      const text = textExt.test(exact.name) ? await entryFile.text() : fail("Selected ZIP entry is not a supported text file.");
+      const basename = exact.name.split("/").at(-1);
+      if (/\.(png|jpe?g|webp|gif)$/i.test(exact.name)) {
+        const ext = exact.name.split(".").pop().toLowerCase();
+        const mime = ext === "jpg" || ext === "jpeg" ? "image/jpeg" : `image/${ext}`;
+        window.nexusOutput({ name: basename, blob: new Blob([content], { type: mime }), kind: "image", mime });
+        return { text: `Extracted image ${exact.name} (${exact.size} bytes). It is shown inline and available to download. To analyze its visual contents, attach the extracted image directly to an image-capable chat.`, local: true };
+      }
+      if (!textExt.test(exact.name)) fail("This ZIP entry is not text or a supported image. It remains listed and was not sent to an analysis service.");
+      const text = await new File([content], basename, { type: "text/plain" }).text();
       return { text: `${exact.name} (${exact.size} bytes)\n${loadedSection(text, query)}`, local: true };
     }
     const shown = info.items.slice(0, 50).map((item, i) => `${i + 1}. ${item.type} · ${item.size} bytes · ${item.name}`).join("\n");

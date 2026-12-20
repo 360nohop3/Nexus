@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { zipSync } from "fflate";
 import { makeZip } from "../src/lib/sections.mjs";
 import { processLocalFile } from "../public/zip-browser.mjs";
 
@@ -11,6 +12,24 @@ test("browser-local ZIP flow lists and opens a named text entry", async () => {
   const opened = await processLocalFile(file, "read docs\/readme.txt");
   assert.match(opened.text, /line one/);
   assert.match(opened.text, /2 loaded/);
+});
+
+test("browser-local ZIP image entry previews and downloads without server vision", async () => {
+  const previous = globalThis.window;
+  let output;
+  globalThis.window = { nexusOutput: (event) => { output = event; } };
+  try {
+    const archive = zipSync({ "assets/logo.png": new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a]) });
+    const file = new File([archive], "images.zip", { type: "application/zip" });
+    const result = await processLocalFile(file, "read assets/logo.png");
+    assert.match(result.text, /shown inline and available to download/);
+    assert.equal(output.kind, "image");
+    assert.equal(output.mime, "image/png");
+    assert.equal(output.blob.type, "image/png");
+  } finally {
+    if (previous === undefined) delete globalThis.window;
+    else globalThis.window = previous;
+  }
 });
 
 test("browser-local plain text reports exact line section", async () => {

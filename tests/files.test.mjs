@@ -18,6 +18,25 @@ test("allowlist and link conversion", async () => {
     /Unsupported/,
   );
 });
+test("ZIP image entries remain available without OPENAI_API_KEY", async () => {
+  const previous = process.env.OPENAI_API_KEY;
+  delete process.env.OPENAI_API_KEY;
+  try {
+    let output;
+    const message = await extract(
+      { name: "logo.png", buffer: Buffer.from([0x89, 0x50, 0x4e, 0x47]) },
+      "Describe the image",
+      { emit: (event) => { output = event.artifact; } },
+    );
+    assert.match(message, /Image analysis is not configured/);
+    assert.equal(output.kind, "image");
+    assert.equal(output.mime, "image/png");
+  } finally {
+    if (previous === undefined) delete process.env.OPENAI_API_KEY;
+    else process.env.OPENAI_API_KEY = previous;
+  }
+});
+
 test("vision, speech and retrieval", async (t) => {
   process.env.OPENAI_API_KEY = "mock";
   process.env.QDRANT_URL = "https://example.org";

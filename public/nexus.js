@@ -174,7 +174,7 @@ window.nexusFiles = async (files, get, query) => {
     throw e;
   }
 };
-window.nexusOutput = ({ name, data, url, kind, status, mime }) => {
+window.nexusOutput = ({ name, data, url, blob, kind, status, mime }) => {
   const tray =
     document.getElementById("nexus-results") ||
     document.body.appendChild(document.createElement("section"));
@@ -186,9 +186,10 @@ window.nexusOutput = ({ name, data, url, kind, status, mime }) => {
   close.title = "Dismiss";
   close.onclick = () => {
     item.remove();
-    if (data) URL.revokeObjectURL(url);
+    if (data || blob) URL.revokeObjectURL(url);
   };
-  if (data)
+  if (blob) url = URL.createObjectURL(blob);
+  else if (data)
     url = URL.createObjectURL(
       new Blob([Uint8Array.from(atob(data), (c) => c.charCodeAt(0))], {
         type:
