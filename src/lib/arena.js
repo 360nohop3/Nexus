@@ -5,7 +5,7 @@ export function credentials(res) {
   const key = clean(clean(process.env.ARENA_API_KEY).replace(/^Bearer\s+/i, ''));
   const target = process.env.VERCEL_ENV === 'preview' ? 'Preview' : process.env.VERCEL_ENV === 'production' ? 'Production' : 'the active environment';
   if (!key || /[^\x21-\x7e]|["'<>]/.test(key) || /^(ARENA_API_KEY=|Bearer$)/i.test(key)) {
-    res.status(503).json({error: `${key ? 'Invalid' : 'Missing'} ARENA_API_KEY. Save the raw Arena API key in Vercel for ${target}, then redeploy.`});
+    res.status(503).json({error: `${key ? 'Invalid' : 'Missing'} ARENA_API_KEY. In Vercel → Project → Settings → Environment Variables, set ARENA_API_KEY (server only) for ${target}. Save, then redeploy that environment. Preview and Production are separate. For local development use .env.local and restart.`});
     return null;
   }
   const host = clean(process.env.ARENA_BASE_URL).replace(/\/+$/, '') || 'https://api.arena.ai/v1';

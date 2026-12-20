@@ -1,4 +1,5 @@
 import { pythonMode, notice } from "./packages.mjs";
+import { existsSync } from "node:fs";
 import { fork } from "node:child_process";
 import { resolve as pathTo } from "node:path";
 import { tool, string } from "./core.mjs";
@@ -43,7 +44,10 @@ export function runPyodide(
   );
   return new Promise((resolve, reject) => {
     let finished = false;
-    const worker = fork(pathTo("src/lib/pyodide-host.mjs"), [], {
+    const host = pathTo("src/lib/pyodide-host.mjs");
+    const entry = existsSync(host) ? host : pathTo(import.meta.dirname, "pyodide-host.mjs");
+    if (!existsSync(entry)) return reject(Object.assign(Error("Python host not installed. Include src/lib/pyodide-*.mjs in the server build and redeploy."), {safe:true}));
+    const worker = fork(entry, [], {
       env: {},
       serialization: "advanced",
       stdio: ["ignore", "ignore", "ignore", "ipc"],
@@ -100,19 +104,19 @@ export function runPyodide(
       worker.kill("SIGKILL");
       reject(
         Object.assign(
-          Error("Python worker failed. Retry with a smaller script."),
+          Error("Python host could not start. Verify Node child-process support and server runtime files."),
           { safe: true, cause: error },
         ),
       );
     });
-    worker.once("exit", (code) => {
-      if (finished || code === 0) return;
+    worker.once("exit", (code, signal) => {
+      if (finished) return;
       finished = true;
       clearTimeout(timer);
       reject(
         Object.assign(
           Error(
-            "Python worker exited unexpectedly; memory or runtime limits may have been reached.",
+            `Python host exited before returning a result (${signal || "exit " + code}). Check server process limits, worker packaging and Pyodide installation.`,
           ),
           { safe: true },
         ),
@@ -130,7 +134,7 @@ function makePythonTool(archiveFiles = []) {
     (pythonMode === "full"
       ? "Run Python with NumPy, Pandas, Matplotlib (Agg), and OpenPyXL"
       : notice + " Run Python") +
-      " in an isolated WebAssembly worker for math, data analysis, and tests. No network, no Node APIs or application secrets. Limits: 20 seconds, 384 MB worker memory, 12,000 code/input characters, five output files and 2 MB combined. Save supported outputs under /home/pyodide/out. Use only when useful to answer the user's request." + mount,
+      " in an isolated WebAssembly worker for math, data analysis, and tests. No network, no Node APIs or application secrets. Limits: 20 seconds, 384 MB worker memory, 12,000 code/input characters, five output files and 2 MB combined. Save supported outputs under /home/pyodide/out. Only for calculations, data analysis or explicit Python execution. Never for UI design, source generation or local ZIP discovery." + mount,
     {
       language: { type: "string", enum: ["python"] },
       code: string(MAX_CODE_CHARS),

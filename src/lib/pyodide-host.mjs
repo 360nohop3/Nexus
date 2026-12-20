@@ -11,9 +11,17 @@ process.once("message", (workerData) => {
       stackSizeMb: 4,
     },
   });
-  worker.once("message", (result) =>
-    process.send(result, () => process.exit()),
-  );
-  worker.once("error", () => process.exit(1));
+  let sent = false;
+  function finish(result) {
+    if (sent) return;
+    sent = true;
+    process.send(result, () => process.exit());
+  }
+  worker.once("message", finish);
+  worker.once("error", (error) => {
+    const code = ["ERR_MODULE_NOT_FOUND", "ERR_WORKER_OUT_OF_MEMORY", "ERR_WORKER_INIT_FAILED"].includes(error.code) ? error.code : "WORKER_ERROR";
+    finish({ok:false,error:`Python worker failure (${code}). Check Pyodide installation, worker files and runtime limits.`});
+  });
+  worker.once("exit", code => finish({ok:false,error:`Python worker exited without a result (exit ${code}). Check worker startup and server runtime support.`}));
 });
 process.once("disconnect", () => process.exit());

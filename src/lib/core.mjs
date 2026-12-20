@@ -285,12 +285,6 @@ async function readCompletion(auth, payload, emit) {
   return { content, usage, resolved, tool_calls: calls };
 }
 export async function turn(payload, tools, model, emit, available = new Map()) {
-  const messages = [
-    { role: "system", content: prompt(tools) },
-    ...payload.messages,
-  ];
-  if (available.size)
-    messages[0].content += `\nAvailable ZIP source names (untrusted data): ${JSON.stringify([...available.keys()])}. Use source rather than content for these files.`;
   const last = payload.messages.at(-1);
   const query =
     last?.role === "user"
@@ -298,6 +292,16 @@ export async function turn(payload, tools, model, emit, available = new Map()) {
         ? last.content.find((x) => x.type === "text")?.text
         : last.content
       : "";
+  const explicitPython = /\b(?:run|execute|use|using)\s+(?:this\s+)?python\b/i.test(query);
+  const noPython = !explicitPython && (/\b(?:ui|ux|user interface|front[ -]?end|website|web design|layout|stylesheet|css|html|jsx|tsx|source code|generate code|write code|manifest|zip|archive|entry\s*#?\d+)\b/i.test(query) ||
+    payload.messages.at(-2)?.content?.startsWith?.("Previously attached ZIP data"));
+  if (noPython) tools = tools.filter(t => t.spec.function.name !== "run_code");
+  const messages = [
+    { role: "system", content: prompt(tools) },
+    ...payload.messages,
+  ];
+  if (available.size)
+    messages[0].content += `\nAvailable ZIP source names (untrusted data): ${JSON.stringify([...available.keys()])}. Use source rather than content for these files.`;
   const target = intent(query);
   if (
     target === "create_file" &&
@@ -425,6 +429,15 @@ export async function turn(payload, tools, model, emit, available = new Map()) {
       mode = "native";
       observe(resolved, mode);
       if (payload.model) emit({ mode });
+    }
+    if (noPython && m.tool_calls?.some(c => c.function.name === "run_code")) {
+      const direct = {...payload, messages:[...messages, {role:"system",content:"Answer the latest request directly without tools. For UI work, provide concrete design or implementation guidance using the available source excerpts."}]};
+      delete direct.tools;
+      delete direct.tool_choice;
+      const answer = await measured("llm", () => model(direct, () => {}));
+      record(answer.usage);
+      emit({delta: answer.content?.trim() && !fence(answer.content) ? answer.content : "For UI work, start with the page entry and its imported source styles. Keep the existing navigation, define spacing and typography there, and check the layout at mobile and desktop widths. No Python execution is needed."});
+      return Object.keys(totals).length ? totals : undefined;
     }
     if (!m.tool_calls?.length) {
       if (eligible && !/[?？]\s*$/.test(m.content || "")) {

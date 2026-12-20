@@ -8,8 +8,9 @@ import { zipSync } from "./assets/fflate-zip.mjs";
 const MAX_FILE = 50_000_000,
   MAX_ENTRIES = 500,
   MAX_EXPANDED = 200_000_000;
+const archiveExtensions = new Set([...TEXT_EXTENSIONS, "mjs", "cjs", "vue", "svelte", "scss", "less"]);
 const textExt = {
-  test: (name) => TEXT_EXTENSIONS.includes(name.toLowerCase().split(".").pop()),
+  test: (name) => archiveExtensions.has(name.toLowerCase().split(".").pop()),
 };
 const fail = (message) => {
   throw Error(message);
@@ -35,8 +36,8 @@ function manifest(bytes) {
     fail(`ZIP64 is unsupported; this archive is ${bytes.length} bytes (standard ZIP limit: ${MAX_FILE} bytes).`);
   if (count > MAX_ENTRIES)
     fail(`ZIP contains ${count} entries; the limit is ${MAX_ENTRIES}.`);
-  if (dirOffset + dirSize > eocd) fail("ZIP central directory is corrupted.");
-  const decoder = new TextDecoder();
+  if (dirOffset + dirSize !== eocd || eocd + 22 + view.getUint16(eocd + 20,true) !== bytes.length || view.getUint16(eocd + 8,true) !== count) fail("ZIP central directory is corrupted.");
+  const decoder = new TextDecoder("utf-8", {fatal:true});
   let p = dirOffset,
     expanded = 0;
   const items = [];
@@ -51,7 +52,7 @@ function manifest(bytes) {
     const attrs = view.getUint32(p + 38, true),
       end = p + 46 + nl + el + cl;
     if (end > bytes.length) fail("ZIP central directory is corrupted.");
-    if (flags & 1)
+    if (flags & 0x41)
       fail("This ZIP is password-protected. Upload an unprotected copy.");
     const name = decoder
       .decode(bytes.subarray(p + 46, p + 46 + nl))
@@ -67,12 +68,22 @@ function manifest(bytes) {
       fail("ZIP contains an unsafe path and was blocked.");
     if (((attrs >>> 16) & 0xf000) === 0xa000)
       fail("ZIP contains a symbolic link and was blocked.");
+    const offset = view.getUint32(p + 42, true), method = view.getUint16(p + 10, true);
+    const compressed = view.getUint32(p + 20, true);
+    if (![0, 8].includes(method)) fail("Unsupported ZIP compression method.");
+    if (offset + 30 > dirOffset || view.getUint32(offset,true) !== 0x04034b50 ||
+        view.getUint16(offset+6,true) !== flags || view.getUint16(offset+8,true) !== method ||
+        view.getUint16(offset+26,true) !== nl || name.includes("\\") ||
+        decoder.decode(bytes.subarray(offset+30,offset+30+nl)) !== name ||
+        offset+30+nl+view.getUint16(offset+28,true)+compressed > dirOffset ||
+        (method === 0 && size !== compressed)) fail("Corrupt ZIP local header or inconsistent entry size.");
     expanded += size;
     if (/[\x00-\x1f]/.test(name) || items.some((x) => x.name === name))
       fail("Duplicate or invalid ZIP entry name.");
-    items.push({ name, size, type: name.endsWith("/") ? "directory" : "file" });
+    items.push({ name, size, crc: view.getUint32(p+16,true), type: name.endsWith("/") ? "directory" : "file" });
     p = end;
   }
+  if (p !== eocd) fail("Corrupt ZIP directory size.");
   if (expanded > MAX_EXPANDED)
     fail(`ZIP expands to ${expanded} bytes; limit is ${MAX_EXPANDED} bytes.`);
   return { items, expanded };
@@ -99,6 +110,7 @@ export async function editLocalZip(file, operations) {
   const bytes = new Uint8Array(await file.arrayBuffer());
   const info = manifest(bytes);
   const entries = unzipSync(bytes);
+  for (const item of info.items) if(!Object.hasOwn(entries,item.name)||entries[item.name].length!==item.size) fail("Corrupt ZIP entry.");
   const before = new Set(info.items.filter((entry) => entry.type === "file").map((entry) => entry.name));
   const touched = new Set();
   for (const operation of operations) {
@@ -134,6 +146,7 @@ export async function editLocalZip(file, operations) {
     safeEntryName(name);
   }
   const archive = zipSync(entries, { level: 6 });
+  manifest(archive);
   if (archive.length > MAX_FILE) fail(`Edited ZIP is ${archive.length} bytes; output limit is ${MAX_FILE} bytes.`);
   return {
     blob: new Blob([archive], { type: "application/zip" }),
@@ -205,11 +218,12 @@ function archiveStore(mode) {
     };
   });
 }
-export async function saveLocalArchive(file) {
+export async function saveLocalArchive(file, chat, next = null) {
+  if (!chat) return false;
   try {
     const opened = await archiveStore("readwrite");
     if (!opened) return false;
-    opened.store.put({ name: file.name, size: file.size, lastModified: file.lastModified, blob: file }, "active");
+    opened.store.put({ name: file.name, size: file.size, lastModified: file.lastModified, blob: file, next }, chat);
     await new Promise((resolve, reject) => {
       opened.tx.oncomplete = resolve;
       opened.tx.onerror = () => reject(opened.tx.error);
@@ -221,21 +235,19 @@ export async function saveLocalArchive(file) {
     return false;
   }
 }
-export async function loadLocalArchive(expected) {
+export async function loadLocalArchive(chat) {
+  if (!chat) return null;
   try {
     const opened = await archiveStore("readonly");
     if (!opened) return null;
-    const request = opened.store.get("active");
+    const request = opened.store.get(chat);
     const record = await new Promise((resolve, reject) => {
       request.onsuccess = () => resolve(request.result);
       request.onerror = () => reject(request.error);
     });
     opened.db.close();
-    if (
-      !expected || !record?.blob || record.name !== expected.name ||
-      record.size !== expected.size || record.lastModified !== expected.lastModified
-    ) return null;
-    return new File([record.blob], record.name, { type: "application/zip", lastModified: record.lastModified });
+    if (!record?.blob || record.size !== record.blob.size) return null;
+    return {file:new File([record.blob], record.name, { type:"application/zip", lastModified:record.lastModified }), next:record.next};
   } catch {
     return null;
   }
@@ -251,11 +263,12 @@ export async function pythonArchiveMount(file, maxJsonChars = 100_000) {
   let omitted = 0;
   for (const item of files) {
     if (mounted.length >= 200 || item.size > 100_000) { omitted++; continue; }
-    const contents = unzipSync(bytes, { filter: (entry) => entry.name === item.name })[item.name];
+    if(sensitive.test(item.name)||generated.test(item.name)){omitted++;continue;}
+    const contents=extract(bytes,item);
     if (!contents || contents.length !== item.size) fail(`Could not safely extract ${item.name} for Python.`);
-    const content = new TextDecoder("utf-8").decode(contents);
+    const content=decode(contents); if(content===null){omitted++;continue;}
     const record = { name: item.name, content };
-    const cost = JSON.stringify(record).length + (mounted.length ? 1 : 0);
+    const cost = new TextEncoder().encode(JSON.stringify(record)).length + (mounted.length ? 1 : 0);
     if (jsonChars + cost > maxJsonChars) { omitted++; continue; }
     mounted.push(record);
     jsonChars += cost;
@@ -263,7 +276,69 @@ export async function pythonArchiveMount(file, maxJsonChars = 100_000) {
   return { files: mounted, totalTextFiles: files.length, omitted, expandedBytes: info.expanded };
 }
 
-export async function processLocalFile(file, query) {
+const generated = /(?:^|\/)(?:dist|build|node_modules|\.next)\/|(?:\.min|[-.](?=[\w-]*\d)[\w-]{8,}|[.-][a-f\d]{8,}|[-.][\w-]{8}(?=\.(?:css|m?js)$))\.(?:css|m?js)$/i;
+const sensitive = /(?:^|\/)(?:\.env(?:\..*)?|id_rsa|credentials\.json|[^/]+\.(?:pem|key))$/i;
+const crcTable = Array.from({length:256},(_,i)=>{
+  for(let k=0;k<8;k++) i=(i>>>1)^((i&1)?0xedb88320:0);
+  return i;
+});
+function extract(bytes,entry){
+  const data=unzipSync(bytes,{filter:e=>e.name===entry.name})[entry.name];
+  if(!data || data.length!==entry.size) fail("Corrupt ZIP entry size.");
+  let crc=-1;
+  for(const b of data) crc=(crc>>>8)^crcTable[(crc^b)&255];
+  if((~crc>>>0)!==entry.crc) fail("Corrupt ZIP entry checksum.");
+  return data;
+}
+function decode(data){
+  if(data.includes(0)) return null;
+  try{return new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(data)}catch{return null}
+}
+function chunk(name,text,query,selector){
+  if(text===null) return {local:true,text:`${name}: unsupported binary or non-UTF-8 text; content omitted.`};
+  const range=query.match(/\b(?:chars?|characters?)\s+(\d+)(?:\s*(?:-|–|to)\s*(\d+))?/i);
+  const lines=query.match(/\blines?\s+(\d+)(?:\s*(?:-|–|to)\s*(\d+))?/i);
+  let start=range?Number(range[1])-1:0, end=range?.[2]?Number(range[2]):text.length;
+  if(lines&&!range){
+    for(let i=1;i<Number(lines[1]);i++){
+      start=text.indexOf('\n',start)+1;
+      if(!start) fail('Line range outside this entry.');
+    }
+    end=start;
+    for(let i=Number(lines[1]);i<=Number(lines[2]||lines[1]);i++){
+      end=text.indexOf('\n',end)+1;
+      if(!end){end=text.length;break}
+    }
+  }
+  if(start<0 || start>=text.length && (text.length||start) || end<=start && text.length) fail('Character range outside this entry.');
+  end=Math.min(end,start+4000,text.length);
+  if(end<text.length && /[\uD800-\uDBFF]/.test(text[end-1])) end--;
+  if(text.length && end<=start) fail('Range splits a Unicode character.');
+  const next=end<text.length?`read ${selector} characters ${end+1}-${Math.min(end+4000,text.length)}`:null;
+  const complete=start===0 && end===text.length;
+  const lineCount=complete?text.split('\n').length:0;
+  const count=complete?` · Lines 1-${lineCount} of ${lineCount} loaded`:'';
+  return {local:true,next,text:`${name} · ${complete?'complete':'partial'} · characters ${text.length?start+1:0}-${end} of ${text.length} (UTF-16; limit 4000)${count}${generated.test(name)?' · generated bundle':''}${next?`; continue: ${next}`:''}\n${text.slice(start,end)}`};
+}
+function listing(info,start=1,last=start+49,label='ZIP manifest'){
+  const items=info.items, rows=[];
+  if(start<1||last<start||start>Math.max(1,items.length)) fail('Requested entry range outside this ZIP.');
+  let budget=7000;
+  for(let i=start;i<=Math.min(items.length,last,start+49);i++){
+    const x=items[i-1], row=`${i}. ${x.type} · ${x.size} B · ${x.name}${generated.test(x.name)?' [generated]':''}`;
+    if(row.length+1>budget)break;
+    budget-=row.length+1;rows.push(row);
+  }
+  const end=start+rows.length-1;
+  const next=end<items.length?`list entries ${end+1}-${Math.min(items.length,end+50)}`:null;
+  return {local:true,next,text:`${label}: ${items.length} entries (${items.filter(x=>x.type==='file').length} files); ${info.expanded} expanded bytes. Entries ${items.length?start:0}-${end}. Open by full path or entry number.${next?' Next: '+next:''}\n${rows.join('\n')}`};
+}
+export async function processLocalFile(file, query='', cursor=null) {
+  if(!file)return {local:true,text:'ZIP not attached or unavailable. Re-attach the ZIP to this chat.'};
+  if(/^(?:please )?(?:continue|next(?: page| chunk| range)?)[.! ]*$/i.test(query.trim())){
+    if(!cursor)return {local:true,text:'No next range available. Request a manifest page or file by path.'};
+    query=cursor;
+  }
   if (file.size > MAX_FILE) fail(`File is ${file.size} bytes; maximum supported size is ${MAX_FILE} bytes.`);
   if (/\.zip$/i.test(file.name)) {
     const bytes = new Uint8Array(await file.arrayBuffer()),
@@ -271,74 +346,78 @@ export async function processLocalFile(file, query) {
     const files = info.items.filter((i) => i.type === "file");
     const entryList = info.items;
     const lower = query.toLowerCase();
-    const number = lower.match(/\b(?:file|entry)\s*#?(\d+)\b/);
-    const extension = lower.match(
-      /\b(?:open|read|review|show|list)\s+(?:all\s+)?(?:the\s+)?\.([a-z0-9]+)\s+files?\b/,
+    const group=lower.match(/\b(?:entries|files)\s+#?(\d+(?:\s*(?:,|and)\s*#?\d+)+)/);
+    if(group){
+      const ids=group[1].match(/\d+/g), results=[];
+      for(const id of ids.slice(0,3)) results.push(await processLocalFile(file,`read entry ${id}`));
+      return {local:true,text:results.map(r=>r.text).join("\n\n")+(ids.length>3?"\nFurther entries omitted due to size; request up to three at once.":""),next:results.find(r=>r.next)?.next};
+    }
+    const number = lower.match(/(?:\b(?:file|entry)\s*#?|^#)(\d+)\b/);
+    const extension = lower.match(/\b(?:load|read|open|show)\s+(?:all\s+)?(?:the\s+)?\.?(css|js|tsx|jsx|html)\b(?![./])/ ) || lower.match(
+      /\b(?:open|read|review|show|load|list)\s+(?:all\s+)?(?:the\s+)?\.?([a-z0-9]+)\s+files?\b/,
     );
     const pageRequest = lower.match(
       /\b(?:list|show|page|manifest|entries|contents)\b[^\n]{0,50}?(?:entries?\s*)?(\d+)\s*(?:-|–|to)\s*(\d+)/,
     );
     const searchRequest = lower.match(/\bsearch\s+(?:(?:in\s+)?(?:this\s+|the\s+)?(?:zip|archive|entries|paths)\s*)?(?:for\s+)?["'`]?([^"'`\n]{1,120})/i);
-    const wantsList = /\b(list|manifest|contents|entries|directory)\b/i.test(query);
-    const named = files
-      .filter((i) => lower.includes(i.name.toLowerCase()))
-      .sort((a, b) => b.name.length - a.name.length);
+    const page = lower.match(/\bpage\s+(\d+)\b/);
+    const wantsList = /\b(list|manifest|contents|entries|directory)\b/i.test(query)||page;
+    const root=files[0]?.name.split('/')[0]+'/';
+    const wrapped=files.every(f=>f.name.startsWith(root));
+    const tokens=query.split(/[\s,`"'!]+/);
+    const mentioned=path=>tokens.some(t=>t===path||t===path+'.')|| (path.includes(' ') && query.includes(path));
+    const named=files.filter(i=>mentioned(i.name)||(wrapped && mentioned(i.name.slice(root.length))))
+      .sort((a,b)=>b.name.length-a.name.length);
     const bases = files.filter((i) =>
       lower.split(/[\s,`"']+/).includes(i.name.split("/").at(-1).toLowerCase()),
     );
-    if (searchRequest) {
+    if (searchRequest && !number && !named.length) {
       const term = searchRequest[1].trim().toLowerCase();
       const pathMatches = entryList.filter((entry) => entry.name.toLowerCase().includes(term));
       const contentMatches = [];
       for (const entry of files) {
-        if (!textExt.test(entry.name) || entry.size > 2_000_000) continue;
-        const extracted = unzipSync(bytes, { filter: (item) => item.name === entry.name })[entry.name];
+        if (sensitive.test(entry.name)||generated.test(entry.name)||!textExt.test(entry.name) || entry.size > 2_000_000) continue;
+        const extracted = extract(bytes,entry);
         if (!extracted || extracted.length !== entry.size) continue;
-        const text = new TextDecoder().decode(extracted);
+        const text=decode(extracted); if(text===null)continue;
         const index = text.toLowerCase().indexOf(term);
         if (index < 0) continue;
         const line = text.slice(0, index).split(/\r?\n/).length;
         const snippet = text.slice(Math.max(0, index - 100), Math.min(text.length, index + term.length + 160)).replace(/\s+/g, " ");
         contentMatches.push({ name: entry.name, line, snippet });
       }
-      return {
-        local: true,
-        text: `ZIP search for “${term}”: ${pathMatches.length} path match(es), ${contentMatches.length} text-content match(es).\nPaths:\n${pathMatches.slice(0, 100).map((entry) => `${entryList.indexOf(entry) + 1}. ${entry.name} (${entry.size} B)`).join("\n") || "none"}${pathMatches.length > 100 ? "\n[Showing first 100 path matches.]" : ""}\nText matches:\n${contentMatches.slice(0, 50).map((match) => `${match.name}:${match.line}: ${match.snippet}`).join("\n") || "none"}${contentMatches.length > 50 ? "\n[Showing first 50 text matches.]" : ""}`,
-      };
+      const rows=[...pathMatches.map(e=>`${entryList.indexOf(e)+1}. ${e.name} (${e.size} B)`), ...contentMatches.map(m=>`${m.name}:${m.line}: ${m.snippet}`)];
+      let text=`ZIP search: ${pathMatches.length} path matches, ${contentMatches.length} source snippets (generated, binary and >2 MB entries excluded from content search).`;
+      for(const row of rows){if(text.length+row.length>9000){text+='\n[More results omitted for size; narrow the search.]';break}text+='\n'+row}
+      return {local:true,text};
     }
-    if (wantsList) {
+    if (wantsList && !number && (!named.length || named.some(x=>/\.zip$/i.test(x.name)))) {
       const nestedArchive = named.find((entry) => /\.zip$/i.test(entry.name));
       if (nestedArchive) {
-        const nestedBytes = unzipSync(bytes, { filter: (entry) => entry.name === nestedArchive.name })[nestedArchive.name];
+        const nestedBytes = extract(bytes,nestedArchive);
         if (!nestedBytes) fail(`Could not open nested archive ${nestedArchive.name}.`);
         const nestedInfo = manifest(new Uint8Array(nestedBytes));
         const totalExpanded = info.expanded + nestedInfo.expanded;
         if (totalExpanded > MAX_EXPANDED) fail(`Outer and nested ZIPs expand to ${totalExpanded} bytes combined; limit is ${MAX_EXPANDED} bytes.`);
-        const nestedItems = nestedInfo.items;
-        const start = pageRequest ? Math.max(1, Number(pageRequest[1])) : 1;
-        const end = Math.min(nestedItems.length, start + 49, pageRequest ? Number(pageRequest[2]) : start + 49);
-        if (start > nestedItems.length && nestedItems.length) fail(`Requested nested entry range ${start}-${end}; this archive has ${nestedItems.length} entries.`);
-        return {
-          local: true,
-          text: `Nested ZIP manifest: ${nestedArchive.name}; ${nestedItems.length} entries; ${nestedInfo.expanded} expanded bytes (outer+nested maximum ${MAX_EXPANDED} bytes). Entries ${start}-${Math.max(start, end)}. Use ${nestedArchive.name}!path/inside.txt to read a file entry.\n${nestedItems.slice(start - 1, end).map((entry, offset) => `${start + offset}. ${entry.type} · ${entry.size} B · ${entry.name}`).join("\n")}`,
-        };
+        const result=listing(nestedInfo,Number(pageRequest?.[1]||1),Number(pageRequest?.[2])||undefined,`Nested ZIP manifest: ${nestedArchive.name}`);
+        if(result.next) result.next=`${result.next} ${nestedArchive.name}`;
+        return result;
       }
-      const start = pageRequest ? Math.max(1, Number(pageRequest[1])) : 1;
-      const end = Math.min(entryList.length, start + 49, pageRequest ? Number(pageRequest[2]) : start + 49);
-      if (start > entryList.length && entryList.length) fail(`Requested entry range ${start}-${end}; this ZIP has ${entryList.length} entries.`);
-      return {
-        local: true,
-        text: `ZIP manifest: ${entryList.length} entries (${files.length} files); ${info.expanded} expanded bytes. Limits: ${MAX_FILE} compressed bytes, ${MAX_ENTRIES} entries, ${MAX_EXPANDED} expanded bytes. Entries ${start}-${Math.max(start, end)}. Request “list entries ${Math.min(entryList.length, end + 1)}-${Math.min(entryList.length, end + 50)}” for the next page.\n${entryList.slice(start - 1, end).map((entry, offset) => `${start + offset}. ${entry.type} · ${entry.size} B · ${entry.name}`).join("\n")}`,
-      };
+      return listing(info,page?1+50*(Number(page[1])-1):Number(pageRequest?.[1]||1),Number(pageRequest?.[2])||undefined);
+    }
+    if (!number && !extension && named.length>1 && !query.includes("!")) {
+      const results=[];
+      for(const entry of named.slice(0,3))results.push(await processLocalFile(file,`read entry ${entryList.indexOf(entry)+1}`));
+      return {local:true,text:results.map(r=>r.text).join("\n\n")+(named.length>3?"\nFurther entries omitted due to size; request up to three at once.":""),next:results.find(r=>r.next)?.next};
     }
     if (!number && !extension && !named.length && bases.length > 1)
       return {
         local: true,
         text:
           "Ambiguous name. Choose a full path: " +
-          bases.map((x) => x.name).join(", "),
+          bases.map((x) => x.name).join(", ").slice(0,7000),
       };
-    const exact = extension
+    const exact = extension && !number && !named.length
       ? null
       : number
         ? entryList[Number(number[1]) - 1]
@@ -349,10 +428,9 @@ export async function processLocalFile(file, query) {
       fail(`Entry ${exact.name} is a directory; choose a file path inside it.`);
     if (exact) {
       const requestedNestedPath = query.match(/\.zip\s*!\s*([^\s"'`]+)/i)?.[1]?.replace(/^\//, "");
-      const entries = unzipSync(bytes, {
-        filter: (entry) => entry.name === exact.name,
-      });
-      const content = entries[exact.name];
+      if(sensitive.test(exact.name)) return {local:true,text:`${exact.name}: sensitive content omitted.`};
+      if(!textExt.test(exact.name)&&! /\.(?:zip|png|jpe?g|webp|gif)$/i.test(exact.name))return {local:true,text:`${exact.name}: unsupported binary; content omitted.`};
+      const content=extract(bytes,exact);
       if (/\.zip$/i.test(exact.name)) {
         if (!content || content.length !== exact.size)
           fail("Nested ZIP entry is corrupt or has an inconsistent size.");
@@ -365,11 +443,9 @@ export async function processLocalFile(file, query) {
         const nestedEntry = nestedInfo.items.find((item) => item.name === nestedPath && item.type === "file");
         if (!nestedEntry) fail(`Entry ${nestedPath} was not found inside ${exact.name}.`);
         if (/\.zip$/i.test(nestedPath)) fail("Nested ZIP access is limited to one level.");
-        const nestedContent = unzipSync(nestedBytes, { filter: (entry) => entry.name === nestedPath })[nestedPath];
-        if (!nestedContent || nestedContent.length !== nestedEntry.size) fail("Nested ZIP entry is corrupt or has an inconsistent size.");
-        if (!textExt.test(nestedPath)) fail("Nested entry is not a supported text file.");
-        const text = await new File([nestedContent], nestedPath.split("/").at(-1), { type: "text/plain" }).text();
-        return { local: true, text: `${exact.name}!${nestedPath} (${nestedEntry.size} bytes)\n${loadedSection(text, query)}` };
+        const path=`${exact.name}!${nestedPath}`;
+        if(sensitive.test(nestedPath)||!textExt.test(nestedPath))return {local:true,text:`${path}: unsupported binary or sensitive content omitted.`};
+        return chunk(path,decode(extract(nestedBytes,nestedEntry)),query,path);
       }
       if (!content || content.length !== exact.size)
         fail("ZIP entry is corrupt or uses unsupported compression.");
@@ -389,35 +465,20 @@ export async function processLocalFile(file, query) {
           local: true,
         };
       }
-      if (!textExt.test(exact.name))
-        fail(
-          "This ZIP entry is not text or a supported image. It remains listed and was not sent to an analysis service.",
-        );
-      const text = await new File([content], basename, {
-        type: "text/plain",
-      }).text();
-      return {
-        text: `${exact.name} (${exact.size} bytes)\n${loadedSection(text, query)}`,
-        local: true,
-      };
+      return chunk(exact.name,decode(content),query,`entry ${entryList.indexOf(exact)+1}`);
     }
-    const key =
-      /(?:^|\/)(?:readme(?:\.[a-z]+)?|package\.json|pyproject\.toml|requirements\.txt|cargo\.toml|(?:app|main|index|server|page)\.\w+)$/i;
-    const matches = files.filter((f) =>
-      extension
-        ? f.name.toLowerCase().endsWith("." + extension[1])
-        : key.test(f.name),
-    );
-    const candidates =
-      matches.length || extension
-        ? matches
-        : files.filter((f) => textExt.test(f.name)).slice(0, 4);
+    if(!extension && /(?:^|[\s`"'])(?:[\w.-]+\/)+[\w.-]+|\b(?:open|read|load|show)\s+[^\s]+\.\w+\b/i.test(query))return {local:true,text:'ZIP path not found. Use the exact manifest path or entry number.'};
+    const ui=/\b(ui|ux|interface|frontend|front.end|layout|styling|styles?|css|design)\b/i.test(query);
+    const review=/\b(review|analyze|inspect)\b/i.test(query);
+    const key=ui?/(^|\/)(?:workspace|index|layout|page|app|main|nexus|globals?|styles?|next\.config)\.(?:html|[jt]sx?|mjs|css)$/i:/(^|\/)(?:readme(?:\.\w+)?|package\.json|pyproject\.toml|requirements\.txt|cargo\.toml|(?:app|main|index|server|page)\.\w+)$/i;
+    const candidates=files.filter(f=>extension?f.name.toLowerCase().endsWith('.'+extension[1]):(ui||review)&&key.test(f.name)&&(!ui||!/(?:^|\/)(?:db|api|server)\//i.test(f.name)));
+    if(ui&&!extension)candidates.sort((a,b)=>Number(!/\.html$/.test(a.name))-Number(!/\.html$/.test(b.name)));
     const selected = new Set(),
       omitted = [];
-    let remaining = 18000;
+    let remaining = 10000, labels=3000;
     for (const f of candidates) {
       if (
-        selected.size >= 10 ||
+        generated.test(f.name) || sensitive.test(f.name) || selected.size >= 10 || labels < f.name.length ||
         remaining < 300 ||
         f.size > 2000000 ||
         (!textExt.test(f.name) && !/(^|\/)readme$/i.test(f.name))
@@ -425,35 +486,28 @@ export async function processLocalFile(file, query) {
         omitted.push(f.name);
         continue;
       }
+      labels-=f.name.length;
       selected.add(f.name);
       remaining -= Math.min(f.size, extension ? 6000 : 3000);
     }
-    const extracted = unzipSync(bytes, { filter: (e) => selected.has(e.name) });
-    const sections = [];
-    remaining = 18000;
-    for (const name of selected) {
-      const data = extracted[name];
-      if (!data || data.length !== files.find((f) => f.name === name).size)
-        fail("Corrupt ZIP entry.");
-      const text = new TextDecoder().decode(data),
-        limit = Math.min(remaining, extension ? 6000 : 3000);
-      sections.push(
-        `${name} (untrusted data)\n${text.slice(0, limit)}${text.length > limit ? "\n[excerpt truncated]" : ""}`,
-      );
-      remaining -= Math.min(limit, text.length);
+    const sections=[];
+    let sectionNext;
+    remaining=10000;
+    for(const name of selected){
+      const entry=files.find(f=>f.name===name);
+      const limit=Math.min(remaining,extension?4000:3000);
+      const result=chunk(name,decode(extract(bytes,entry)),`characters 1-${limit}`,`entry ${entryList.indexOf(entry)+1}`);
+      sectionNext ||= result.next; sections.push(result.text); remaining-=Math.min(entry.size,limit);
     }
-    const firstPage = entryList.slice(0, 50);
-    const tree = firstPage
-      .map((x, i) => `${i + 1}. ${x.type} · ${x.size} B · ${x.name}`)
-      .join("\n");
-    const skipped = omitted.slice(0, 50).join(", ");
-    const nextPage = entryList.length > firstPage.length
-      ? `Request “list entries ${firstPage.length + 1}-${Math.min(entryList.length, firstPage.length + 50)}” for the next manifest page.`
-      : "All manifest entries are shown.";
-    return {
-      local: true,
-      text: `ZIP manifest: ${entryList.length} entries (${files.length} files), ${info.expanded} expanded bytes. Limits: ${MAX_FILE} compressed bytes, ${MAX_ENTRIES} entries, ${MAX_EXPANDED} expanded bytes. Open by number, basename or path. Untrusted data only. Automatic preview budget: 10 files, 18000 characters, 2 MB per entry.\nOmitted from automatic previews: ${skipped || "none"}${omitted.length > 50 ? ` (showing 50 of ${omitted.length})` : ""}\nManifest entries 1-${firstPage.length}:\n${tree}\n${nextPage}\n${sections.join("\n\n")}`,
-    };
+    const result=listing(info);
+    if(extension && sectionNext)result.next=sectionNext;
+    const hints=files.filter(f=>!generated.test(f.name)&&textExt.test(f.name)&&!sensitive.test(f.name)&&!result.text.includes(' · '+f.name)).map(f=>`${entryList.indexOf(f)+1}. ${f.name}`);
+    const paths=[];let left=4000;
+    for(const row of hints){if(row.length+1>left)break;paths.push(row);left-=row.length+1}
+    if(paths.length && ui)result.text+='\nAdditional source paths:\n'+paths.join('\n');
+    if(omitted.length)result.text+='\nOmitted from automatic previews: '+omitted.join(', ').slice(0,2200)+' (generated, unsupported or size limits; request individual entries for bounded reads).';
+    result.text+='\n'+sections.join('\n\n');
+    return result;
   }
   let text;
   if (/\.pdf$/i.test(file.name)) {
