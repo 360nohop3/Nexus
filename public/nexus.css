@@ -1,0 +1,46 @@
+#nexus-results {
+  position: fixed;
+  right: 18px;
+  bottom: 18px;
+  z-index: 1000;
+  width: min(330px, 90vw);
+  max-height: 60vh;
+  overflow: auto;
+  color: #f2faf7;
+  font-size: 14px;
+}
+#nexus-results > div {
+  background: #161c1b;
+  border: 1px solid #40504d;
+  border-radius: 15px;
+  padding: 14px;
+  margin-top: 8px;
+  overflow-wrap: anywhere;
+}
+#nexus-results button {
+  float: right;
+  font-size: 20px;
+  width: 28px;
+  cursor: pointer;
+}
+#nexus-results a {
+  color: #98e9cd;
+}
+#nexus-results :is(video, img, audio) {
+  display: block;
+  width: 100%;
+  max-height: 38vh;
+  object-fit: contain;
+  margin-bottom: 10px;
+  border-radius: 9px;
+}
+.app:not(.light) .landscape {
+  mix-blend-mode: screen;
+}
+.landscape img {
+  mask-image: radial-gradient(
+    ellipse 48% 66% at center,
+    black 65%,
+    transparent 100%
+  );
+}

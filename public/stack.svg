@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 520 310" fill="none">
+<defs>
+<linearGradient id="edge"><stop stop-color="#9876ff"/><stop offset=".075" stop-color="#dfd6ff"/><stop offset=".48" stop-color="#926afa"/><stop offset=".51" stop-color="#e7dfff"/><stop offset=".93" stop-color="#7745ef"/><stop offset="1" stop-color="#b7a2ff"/></linearGradient>
+<linearGradient id="glass" x2=".9" y2=".45"><stop stop-color="#fcfaff"/><stop offset=".3" stop-color="#cbb7ff"/><stop offset=".75" stop-color="#9d74ff"/><stop offset="1" stop-color="#f8f4ff"/></linearGradient>
+<linearGradient id="black"><stop stop-color="#131223"/><stop offset=".06" stop-color="#514d66"/><stop offset=".46" stop-color="#16141e"/><stop offset=".51" stop-color="#393746"/><stop offset=".56" stop-color="#11111a"/><stop offset=".96" stop-color="#050509"/><stop offset="1" stop-color="#322d48"/></linearGradient>
+<linearGradient id="top" x1=".2" y1="0" x2=".8" y2="1"><stop stop-color="#444352"/><stop offset=".6" stop-color="#18171f"/><stop offset="1" stop-color="#090910"/></linearGradient>
+<filter id="blur" x="-60%" y="-70%" width="220%" height="240%"><feGaussianBlur stdDeviation="14"/></filter>
+<path id="tile" d="M-115 -10L-18 -63Q0 -73 18 -63L115 -10Q133 0 115 10L18 63Q0 73 -18 63L-115 10Q-133 0 -115 -10Z"/>
+<path id="side" d="M-124 0v13q0 5 9 10l97 53q18 10 36 0l97 -53q9 -5 9 -10V0Z"/>
+<g id="layer"><use href="#tile" y="17" fill="#7546fa" filter="url(#blur)"/><use href="#side" fill="url(#edge)" stroke="#f2eaff"/><use href="#tile" fill="url(#glass)" stroke="white" stroke-width="2"/><use href="#tile" transform="scale(.94)" stroke="white" opacity=".54"/></g>
+</defs>
+<g stroke="#9f86e9" stroke-width="1.1" stroke-dasharray="4 5"><path d="M-10 277L480 9M56 322L528 64M23 51L514 319M79 3L521 245"/></g>
+<g fill="#8460e5" stroke="white" stroke-width="2"><circle cx="118" cy="207" r="5"/><circle cx="446" cy="109" r="5"/><circle cx="132" cy="76" r="5"/><circle cx="429" cy="273" r="5"/></g>
+<g transform="translate(276 0)"><use href="#layer" y="211" opacity=".78"/><use href="#layer" y="155"/><use href="#tile" y="137" fill="#4f1dce" filter="url(#blur)"/><g transform="translate(0 94)"><use href="#side" fill="url(#black)" stroke="#3c375a"/><use href="#tile" fill="url(#top)" stroke="#635f77"/><use href="#tile" transform="scale(.984)" stroke="#ffffff" opacity=".15"/><path d="M-43 19L0 -24L43 19Z" fill="white"/><path stroke="#ddd1ff" stroke-linecap="round" stroke-width="2.5" d="M74 38l21 -11"/></g></g></svg>

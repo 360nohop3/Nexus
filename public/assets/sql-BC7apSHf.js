@@ -1,0 +1,4 @@
+import{r as u,P as d}from"./index-BV9cpSEJ.js";async function w(r){const t=[];for(const o of r.files){const e=await o.text();t.push(u(e.trim().startsWith("[")?d.unparse(JSON.parse(e)):e))}return t.length||t.push(u(`month,revenue
+Jan,2400
+Feb,3500
+Mar,4100`)),new Promise((o,e)=>{const a=new Worker(new URL("/assets/sql.worker-wqmI_yW6.js",import.meta.url),{type:"module"}),n=()=>{i(),e(Error("SQL stopped or timed out"))},l=setTimeout(n,15e3);function i(){clearTimeout(l),r.signal.removeEventListener("abort",n),a.terminate()}r.signal.addEventListener("abort",n,{once:!0}),a.onerror=n,a.onmessage=s=>{if(i(),s.data.error)return e(Error(s.data.error));o({table:s.data,text:JSON.stringify(s.data,null,2),ext:"json",details:t.map((p,m)=>({name:"data"+(m?m+1:""),body:p.header.join(", ")}))})},a.postMessage({tables:t,query:r.v.input,wasm:new URL("/sql-wasm.wasm",location.href).href})})}export{w as run};

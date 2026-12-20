@@ -1,0 +1,81 @@
+// Image data URLs make requests larger than the 1 MB default; Vercel allows 4.5 MB.
+export const config = {
+  maxDuration: 240,
+  api: { bodyParser: { sizeLimit: "4mb" } },
+};
+import { allowed } from "../../../lib/access.mjs";
+import { complete, turn } from "../../../lib/core.mjs";
+import { registry } from "../../../lib/tools.mjs";
+import { validateMessages } from "../../../lib/messages.mjs";
+import { credentials, failure } from "../../../lib/arena.js";
+const validNumber = (value, min, max) =>
+  value == null ||
+  (typeof value === "number" &&
+    Number.isFinite(value) &&
+    value >= min &&
+    value <= max);
+
+export default async function handler(req, res) {
+  if (!allowed(req, res)) return;
+  res.setHeader("Cache-Control", "no-store");
+  if (req.method !== "POST")
+    return res.status(405).json({ error: "Method not allowed" });
+  const auth = credentials(res);
+  if (!auth) return;
+  const { key, base } = auth;
+  const body = req.body || {};
+  const { model, messages, temperature, top_p, max_tokens } = body;
+  if (typeof model !== "string" || !model.trim() || model.length > 200)
+    return res.status(400).json({ error: "Choose a valid model." });
+  const checked = validateMessages(messages);
+  if (checked.error) return res.status(400).json({ error: checked.error });
+  if (
+    !validNumber(temperature, 0, 2) ||
+    !validNumber(top_p, 0, 1) ||
+    (max_tokens != null &&
+      (!Number.isInteger(max_tokens) || max_tokens < 128 || max_tokens > 4000))
+  )
+    return res
+      .status(400)
+      .json({ error: "Invalid chat settings or request size." });
+  const streaming = body.stream === true;
+  let text = "";
+  function emit(event) {
+    if (res.destroyed) throw Error("Cancelled");
+    if (event.delta) text += event.delta;
+    if (streaming) res.write(JSON.stringify(event) + "\n");
+  }
+  try {
+    const payload = {
+      model,
+      messages: checked.messages,
+      max_tokens: max_tokens || 2000,
+      ...(temperature == null ? {} : { temperature }),
+      ...(top_p == null ? {} : { top_p }),
+    };
+    if (streaming) res.setHeader("Content-Type", "application/x-ndjson");
+    const usage = await turn(
+      payload,
+      registry(checked.text),
+      (p, e) => complete(auth, p, e),
+      emit,
+    );
+    if (streaming) {
+      emit({ done: true, usage, model });
+      res.end();
+    } else res.json({ text, usage, model });
+  } catch (e) {
+    if (res.destroyed) return;
+    if (!res.headersSent && checked.images && [400, 422].includes(e.status))
+      return res.status(422).json({
+        error:
+          "The model rejected the image. Choose a model that supports images, or remove the attachment.",
+      });
+    if (!res.headersSent && e.status) return failure(res, e.status);
+    const error = e.safe
+      ? e.message
+      : "Arena response interrupted. Check model tool support and retry.";
+    if (res.headersSent) res.end(JSON.stringify({ error }) + "\n");
+    else res.status(502).json({ error });
+  }
+}
