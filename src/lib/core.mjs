@@ -77,12 +77,48 @@ export async function measured(name, fn) {
 function streamFailure(code, message, status) {
   return Object.assign(Error(message), {
     code,
+    safe: true,
     ...(Number.isInteger(status) && status >= 400 && status <= 599
       ? { status }
       : {}),
   });
 }
+function providerStatus(error) {
+  const value = error?.status ?? error?.status_code ?? error?.code;
+  if (typeof value === "number" || /^\d{3}$/.test(String(value))) return Number(value);
+  if (["invalid_api_key", "authentication_error", "token_expired"].includes(value)) return 401;
+  if (value === "permission_denied") return 403;
+  if (value === "rate_limit_exceeded") return 429;
+}
+function invalidResponse() {
+  return streamFailure("INVALID_PROVIDER_RESPONSE", "Arena returned an invalid response. Please retry.");
+}
+function validateCalls(calls) {
+  if (!Array.isArray(calls)) throw invalidResponse();
+  if (calls.length > 8) return; // turn() handles the tool limit before execution.
+  for (const call of calls) {
+    if (!call?.function?.name || typeof call.function.arguments !== "string")
+      throw streamFailure("INVALID_TOOL_CALL", "Arena returned an incomplete tool call. Please retry.");
+    try {
+      JSON.parse(call.function.arguments);
+    } catch {
+      throw streamFailure("INVALID_TOOL_ARGUMENTS", "Arena returned incomplete tool arguments. Please retry with a smaller request.");
+    }
+  }
+}
 export async function complete(auth, payload, emit) {
+  try {
+    return await readCompletion(auth, payload, emit);
+  } catch (error) {
+    if (error.name === "TimeoutError" || error.name === "AbortError")
+      throw streamFailure("ARENA_TIMEOUT", "Arena timed out. Please retry.");
+    if (error instanceof SyntaxError) throw invalidResponse();
+    if (error instanceof TypeError && (error.cause || error.message === "terminated"))
+      throw streamFailure("ARENA_CONNECTION", "The connection to Arena was lost. Please retry.");
+    throw error;
+  }
+}
+async function readCompletion(auth, payload, emit) {
   const send = (usage = false) =>
     request(
       auth.base + "/chat/completions",
@@ -130,7 +166,7 @@ export async function complete(auth, payload, emit) {
       throw streamFailure(
         "PROVIDER_RESPONSE_ERROR",
         "Arena returned an error response. Check model access and try again.",
-        Number(v.error.status),
+        providerStatus(v.error),
       );
     const choice = v?.choices?.[0],
       m = choice?.message;
@@ -146,6 +182,10 @@ export async function complete(auth, payload, emit) {
         ),
         { code: "OUTPUT_TRUNCATED", safe: true },
       );
+    if (m.content != null && typeof m.content !== "string") throw invalidResponse();
+    validateCalls(m.tool_calls ?? []);
+    if (!m.content?.trim() && !m.tool_calls?.length)
+      throw streamFailure("EMPTY_PROVIDER_RESPONSE", "Arena returned an empty response. Please retry.");
     if (m.content) emit({ delta: m.content });
     return { ...m, usage: v.usage, resolved: v.model };
   }
@@ -156,20 +196,27 @@ export async function complete(auth, payload, emit) {
     finishReason,
     finished = false;
   const calls = [];
+  let terminal = false, errorEvent = false;
   const processLine = (line) => {
+    if (!line.trim()) { errorEvent = false; return; }
+    if (line.startsWith("event:")) {
+      errorEvent = line.slice(6).trim() === "error";
+      return;
+    }
     if (!line.startsWith("data:")) return;
     const raw = line.slice(5).trim();
     if (raw === "[DONE]") {
-      finished = true;
+      terminal = finished = true;
       return;
     }
     if (!raw) return;
     const event = JSON.parse(raw);
-    if (event?.error)
+    if (!event || typeof event !== "object" || Array.isArray(event)) throw invalidResponse();
+    if (errorEvent || event.error || event.type === "error" || event.choices?.[0]?.finish_reason === "error")
       throw streamFailure(
         "PROVIDER_STREAM_ERROR",
         "Arena returned an error while generating the response. Check model access and try again.",
-        Number(event.error.status),
+        providerStatus(event.error ?? event),
       );
     const choice = event.choices?.[0],
       d = choice?.delta;
@@ -179,13 +226,15 @@ export async function complete(auth, payload, emit) {
       finishReason = choice.finish_reason;
       finished = true;
     }
+    if (d?.content != null && typeof d.content !== "string") throw invalidResponse();
+    if (d?.tool_calls != null && !Array.isArray(d.tool_calls)) throw invalidResponse();
     if (d?.content) {
       content += d.content;
       emit({ delta: d.content });
     }
     for (const part of d?.tool_calls || []) {
-      if (!Number.isInteger(part.index) || part.index < 0)
-        throw Error("Invalid call index");
+      if (!Number.isInteger(part?.index) || part.index < 0)
+        throw streamFailure("INVALID_TOOL_CALL", "Arena returned an invalid tool call index. Please retry.");
       if (part.index >= 8) {
         calls.length = 9;
         continue;
@@ -200,17 +249,21 @@ export async function complete(auth, payload, emit) {
       c.function.arguments += part.function?.arguments || "";
     }
   };
-  for await (const chunk of response.body.pipeThrough(
+  if (!response.body) throw streamFailure("EMPTY_PROVIDER_RESPONSE", "Arena returned an empty response. Please retry.");
+  read: for await (const chunk of response.body.pipeThrough(
     new TextDecoderStream(),
   )) {
     buf += chunk;
     const lines = buf.split("\n");
     buf = lines.pop();
-    for (const line of lines) processLine(line);
+    for (const line of lines) {
+      processLine(line);
+      if (terminal) break read;
+    }
   }
   // Some OpenAI-compatible streams end the final SSE record without a newline.
   // Process it before deciding that the provider interrupted the response.
-  if (buf) processLine(buf);
+  if (!terminal && buf) processLine(buf);
   if (!finished)
     throw streamFailure(
       "INTERRUPTED_PROVIDER_STREAM",
@@ -228,6 +281,7 @@ export async function complete(auth, payload, emit) {
       "EMPTY_PROVIDER_RESPONSE",
       "Arena returned an empty response. Please retry.",
     );
+  validateCalls(calls);
   return { content, usage, resolved, tool_calls: calls };
 }
 export async function turn(payload, tools, model, emit, available = new Map()) {
@@ -319,6 +373,12 @@ export async function turn(payload, tools, model, emit, available = new Map()) {
     try {
       m = await measured("llm", () => model(requestPayload, output.send));
     } catch (e) {
+      // Discard the failed gate and retry at most once, before any tool side effects.
+      if (!visibleText && !count && !generationRetries &&
+          ["EMPTY_PROVIDER_RESPONSE", "INTERRUPTED_PROVIDER_STREAM", "ARENA_CONNECTION"].includes(e.code)) {
+        generationRetries++;
+        continue;
+      }
       if (
         e.code === "OUTPUT_TRUNCATED" &&
         target === "create_file" &&
@@ -334,6 +394,7 @@ export async function turn(payload, tools, model, emit, available = new Map()) {
         continue;
       }
       if (
+        visibleText ||
         ![400, 422].includes(e.status) ||
         !requestPayload.tools ||
         messages.some((x) => x.role === "tool")

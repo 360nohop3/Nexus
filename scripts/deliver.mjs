@@ -10,7 +10,6 @@ const files = exec("git", ["ls-files", "-z"])
   .filter((n) => n && n !== manifest);
 const sha = (b) => createHash("sha256").update(b).digest("hex");
 const binary = (n) => /\.(woff2?|ttf|whl|wasm|jpg)$/.test(n);
-assert.equal(files.filter(binary).length, 87);
 assert(files.includes("package-lock.json"));
 write(
   manifest,

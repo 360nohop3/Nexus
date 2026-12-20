@@ -11,7 +11,7 @@ import { allowed } from "../../../lib/access.mjs";
 import { complete, turn } from "../../../lib/core.mjs";
 import { registry } from "../../../lib/tools.mjs";
 import { validateMessages } from "../../../lib/messages.mjs";
-import { credentials, failure } from "../../../lib/arena.js";
+import { credentials, failure, arenaMessage } from "../../../lib/arena.js";
 const validNumber = (value, min, max) =>
   value == null ||
   (typeof value === "number" &&
@@ -28,7 +28,6 @@ export default async function handler(req, res) {
     return res.status(405).json({ error: "Method not allowed" });
   const auth = credentials(res);
   if (!auth) return;
-  const { key, base } = auth;
   const body = req.body || {};
   const { model, messages, temperature, top_p, max_tokens } = body;
   if (typeof model !== "string" || !model.trim() || model.length > 200)
@@ -87,7 +86,6 @@ export default async function handler(req, res) {
     console.error(
       JSON.stringify({
         event: "chat_failure",
-        model,
         code,
         ...(Number.isInteger(e.status) ? { status: e.status } : {}),
         responseStarted: !!res.headersSent,
@@ -98,11 +96,14 @@ export default async function handler(req, res) {
         error:
           "The model rejected the image. Choose a model that supports images, or remove the attachment.",
       });
-    if (!res.headersSent && e.status) return failure(res, e.status);
+    if (Number.isInteger(e.status) && e.status >= 400 && e.status <= 599) {
+      if (!res.headersSent) return failure(res, e.status);
+      return res.end(JSON.stringify({ error: arenaMessage(e.status), code }) + "\n");
+    }
     const error = e.safe
       ? e.message
-      : "Arena response interrupted. Check model tool support and retry.";
-    if (res.headersSent) res.end(JSON.stringify({ error }) + "\n");
-    else res.status(502).json({ error });
+      : "Nexus could not finish the chat. Please retry.";
+    if (res.headersSent) res.end(JSON.stringify({ error, code }) + "\n");
+    else res.status(502).json({ error, code });
   }
 }

@@ -15,12 +15,15 @@ export function credentials(res) {
   }
   return {key,base:'https://api.arena.ai/v1'};
 }
-export function failure(res,status) {
+export function arenaMessage(status) {
   const messages = {
     401:'Arena could not authenticate the key (401). Create a new API key at platform.arena.ai, replace ARENA_API_KEY in the matching Vercel environment and redeploy.',
     402:'Arena requires payment (402). Check billing and available credits.',
     403:'Arena denied access (403). Check account and model permissions. If the problem persists, contact Arena about access from Vercel.',
     429:'Arena request limit reached (429). Check your quota or retry later.'
   };
-  return res.status(messages[status] ? status : 502).json({error:messages[status] || `Arena request failed (HTTP ${status}). Check model availability and try again.`});
+  return messages[status] || `Arena request failed (HTTP ${status}). Check model availability and try again.`;
+}
+export function failure(res,status) {
+  return res.status([401,402,403,429].includes(status) ? status : 502).json({error:arenaMessage(status)});
 }
