@@ -1,8 +1,8 @@
-import { Sandbox } from "@e2b/code-interpreter";
 import { tool, string, retry } from "./core.mjs";
-export async function python({ code }, emit, provider = Sandbox) {
+export async function python({ code }, emit, provider) {
+  const sandbox = provider || (await import("@e2b/code-interpreter")).Sandbox;
   const box = await retry(() =>
-    provider.create({
+    sandbox.create({
       allowInternetAccess: false,
       network: { allowPublicTraffic: false },
       timeoutMs: 40000,

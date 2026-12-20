@@ -12,7 +12,30 @@ window.nexusChat = async (id, update, body) => {
       body: JSON.stringify({ ...withImages(body, images), stream: true }),
       signal: AbortSignal.any([controller.signal, AbortSignal.timeout(240000)]),
     });
-    if (!r.ok) throw Error((await r.json()).error || "Chat unavailable");
+    const contentType = r.headers.get("content-type") || "";
+    if (!r.ok) {
+      if (contentType.includes("json")) {
+        const data = await r.json();
+        throw Error(data.error || `Chat unavailable (HTTP ${r.status}).`);
+      }
+      throw Error(
+        `Chat API returned a non-JSON error (HTTP ${r.status}). Check the Vercel function logs.`,
+      );
+    }
+    if (!contentType.includes("application/x-ndjson")) {
+      const data = await r.text();
+      try {
+        const parsed = JSON.parse(data);
+        if (parsed.error) throw Error(parsed.error);
+      } catch (error) {
+        if (error instanceof SyntaxError)
+          throw Error(
+            `Chat API returned an unexpected response (${contentType || "unknown content type"}). Check the Vercel function logs.`,
+          );
+        throw error;
+      }
+      throw Error("Chat API returned an unexpected response.");
+    }
     let text = "",
       buf = "";
     const reader = r.body.pipeThrough(new TextDecoderStream()).getReader();
