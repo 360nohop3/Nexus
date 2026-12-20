@@ -110,6 +110,12 @@ test("S2 zip previous PNG and CSV byte for byte", async () => {
   for (const f of prior)
     assert.equal(Buffer.from(data[f.name]).toString("base64"), f.data);
 });
+test("Python tool guidance reserves run_code for actual computation", () => {
+  const instructions = prompt(registry(""));
+  assert.match(instructions, /never use it to design a UI/i);
+  assert.match(instructions, /answer with the design or source/i);
+});
+
 test("S7 missing keys and SVG follow-up", async () => {
   delete process.env.OPENAI_API_KEY;
   delete process.env.FAL_KEY;
