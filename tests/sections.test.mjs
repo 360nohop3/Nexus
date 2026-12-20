@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { inspectZip, makeZip, openZipEntry, redactHtmlImages, selectLines } from "../src/lib/sections.mjs";
+import { inspectZip, makeZip, openZipEntry, redactHtmlImages, selectLines, hasZipSignature } from "../src/lib/sections.mjs";
 import { artifactTools } from "../src/lib/artifacts.mjs";
 
 test("line sections report loaded range and total", () => {
@@ -15,6 +15,11 @@ test("HTML embedded images become placeholders with separately returned media", 
   const result = redactHtmlImages(`<img src="data:image/png;base64,${image}">`);
   assert.match(result.text, /available separately/);
   assert.equal(result.images.length, 1);
+});
+
+test("ZIP sniffing works when a share link omits the filename and MIME type", () => {
+  assert.equal(hasZipSignature(Buffer.from([0x50, 0x4b, 0x03, 0x04, 0x70, 0x61, 0x79, 0x6c, 0x6f, 0x61, 0x64])), true);
+  assert.equal(hasZipSignature(Buffer.from("ordinary text")), false);
 });
 
 test("ZIP listing, safe entry open and traversal rejection", () => {

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { publicAddress, download, readable, search } from "../src/lib/web.mjs";
+import { publicAddress, download, readable, search, sharingCandidates, loginProtectedPage } from "../src/lib/web.mjs";
 test("private addresses and mixed DNS", async () => {
   for (const a of [
     "127.0.0.1",
@@ -21,6 +21,15 @@ test("private addresses and mixed DNS", async () => {
     ]),
     /private/,
   );
+});
+test("public sharing pages with sign-in navigation are not mistaken for private files", () => {
+  const html = `<nav><a href="/signin">Sign in</a></nav><div data-download-url="/api/download?token=abc">Download</div><script>window.state={"downloadUrl":"https:\\/\\/cdn.example.org\\/files\\/archive.zip?token=1"}</script>`;
+  assert.equal(loginProtectedPage(html), false);
+  const candidates = sharingCandidates(html, "https://www.transfernow.net/dl/public");
+  assert.ok(candidates.includes("https://www.transfernow.net/api/download?token=abc"));
+  assert.ok(candidates.includes("https://cdn.example.org/files/archive.zip?token=1"));
+  assert.equal(loginProtectedPage(`<form><input type="password"></form>`), true);
+  assert.equal(loginProtectedPage("This file is password protected"), true);
 });
 test("extract", () =>
   assert.equal(

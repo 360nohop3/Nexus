@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { request, tool, string, measured } from "./core.mjs";
 import { resolveSharedFile, fail } from "./web.mjs";
-import { inspectZip, openZipEntry, selectLines, redactHtmlImages, MAX_FILE_BYTES } from "./sections.mjs";
+import { inspectZip, openZipEntry, selectLines, redactHtmlImages, hasZipSignature, MAX_FILE_BYTES } from "./sections.mjs";
 export { direct } from "./web.mjs";
 const exec = promisify(execFile);
 export function openai(path, data) {
@@ -243,8 +243,9 @@ export const fileTool = (query) =>
     ["url"],
     async ({ url, entry, start_line, end_line, entry_start }, emit) => {
       const file = await resolveSharedFile(url);
-      const name = file.name || new URL(file.url).pathname.split("/").pop() || "download";
-      const isZip = /\.zip$/i.test(name) || /application\/(?:zip|x-zip-compressed)/i.test(file.type);
+      const rawName = file.name || new URL(file.url).pathname.split("/").pop() || "download";
+      const isZip = /\.zip$/i.test(rawName) || /application\/(?:zip|x-zip-compressed)/i.test(file.type) || hasZipSignature(file.buffer);
+      const name = isZip && !/\.zip$/i.test(rawName) ? `${rawName}.zip` : rawName;
       let text;
       if (isZip && !entry) {
         const info = inspectZip(file.buffer);

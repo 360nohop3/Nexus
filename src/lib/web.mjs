@@ -84,24 +84,49 @@ export async function download(raw, resolve = lookup, { maxBytes = MAX_FILE_BYTE
   fail("Too many redirects.");
 }
 
-const sharingHost = (host) => host === "drive.google.com" || host === "dropbox.com" || host.endsWith(".dropbox.com") || host === "1drv.ms" || host.endsWith(".onedrive.live.com") || host.endsWith(".sharepoint.com") || host.endsWith(".transfernow.net");
+const sharingHost = (host) => host === "drive.google.com" || host === "dropbox.com" || host.endsWith(".dropbox.com") || host === "1drv.ms" || host.endsWith(".onedrive.live.com") || host.endsWith(".sharepoint.com") || host === "transfernow.net" || host.endsWith(".transfernow.net") || host === "transfernow.com" || host.endsWith(".transfernow.com");
+const downloadHint = /download|\.((zip|pdf|docx?|xlsx?|csv|txt|png|jpe?g|webp|mp[34]|mov|mp4|webm))(?:[?#]|$)/i;
+export function sharingCandidates(html, baseUrl) {
+  const $ = load(html);
+  const found = [];
+  const add = (raw, hint = "") => {
+    if (!raw || typeof raw !== "string") return;
+    const value = raw.replaceAll("\\/", "/").replaceAll("\\u0026", "&").trim();
+    if (/^(javascript:|mailto:|#|data:)/i.test(value)) return;
+    try {
+      const u = new URL(value, baseUrl);
+      if (!["https:", "http:"].includes(u.protocol)) return;
+      if (downloadHint.test(`${hint} ${u.pathname}${u.search}`)) found.push(u.href);
+    } catch { /* malformed untrusted candidate */ }
+  };
+  $("[href], [data-download-url], [data-file-url], [data-url], [data-href], form[action]").each((_, node) => {
+    for (const attr of ["href", "data-download-url", "data-file-url", "data-url", "data-href", "action", "download"]) {
+      const value = $(node).attr(attr);
+      if (value) add(value, `${$(node).text()} ${attr} ${value}`);
+    }
+  });
+  const decoded = String(html).replaceAll("\\/", "/").replaceAll("\\u0026", "&");
+  const fieldPattern = /(?:download(?:Url|URL|_url|_link)?|file(?:Url|URL|_url)|direct(?:Url|URL|_url))\s*["']?\s*[:=]\s*["']([^"']{4,2048})["']/gi;
+  const urlPattern = /https?:\/\/[^\s"'<>\\]+/gi;
+  for (const match of decoded.matchAll(fieldPattern)) add(match[1], "download");
+  for (const match of decoded.matchAll(urlPattern)) add(match[0]);
+  return [...new Set(found)].slice(0, 12);
+}
+export function loginProtectedPage(html) {
+  const $ = load(html);
+  const pageText = $("body").text().slice(0, 16000);
+  return $("input[type='password']").length > 0 ||
+    /(?:enter|type|provide)\s+(?:the\s+)?(?:password|passcode|access code)|(?:password|passcode)\s+(?:is\s+)?(?:required|protected)|sign\s+in\s+to\s+(?:view|download|access)|log\s+in\s+to\s+(?:view|download|access)|authentication required|access denied/i.test(pageText);
+}
 export async function resolveSharedFile(raw) {
   const start = new URL(direct(raw));
   let result = await download(start.href);
   if (!/^(text\/html|application\/xhtml\+xml)/i.test(result.type) || !sharingHost(start.hostname)) return result;
   const html = result.buffer.toString("utf8");
-  if (/password|enter.*code|sign[ -]?in|log[ -]?in|access denied|authentication required/i.test(load(html).text().slice(0, 12000)))
+  if (loginProtectedPage(html))
     fail("This sharing link requires a login or password. Upload the file or share a public link instead.");
-  const $ = load(html);
-  const candidates = [];
-  $("a[href]").each((_, node) => {
-    const href = $(node).attr("href");
-    const label = `${$(node).text()} ${$(node).attr("download") || ""} ${href || ""}`.toLowerCase();
-    if (!href || /^(javascript:|mailto:|#)/i.test(href)) return;
-    if ($(node).attr("download") !== undefined || /download|\.((zip|pdf|docx?|xlsx?|csv|txt|png|jpe?g|webp|mp[34]|mov|mp4|webm))(\?|$)/i.test(label))
-      candidates.push(new URL(href, result.url).href);
-  });
-  for (const candidate of [...new Set(candidates)].slice(0, 5)) {
+  const candidates = sharingCandidates(html, result.url);
+  for (const candidate of candidates) {
     try {
       const file = await download(candidate);
       if (!/^(text\/html|application\/xhtml\+xml)/i.test(file.type)) return file;

@@ -6,6 +6,12 @@ export const MAX_ZIP_EXPANDED_BYTES = 200_000_000;
 export const MAX_ARTIFACT_BYTES = 2_000_000;
 
 const safeError = (message) => Object.assign(new Error(message), { safe: true });
+export function hasZipSignature(value) {
+  const buffer = Buffer.isBuffer(value) ? value : Buffer.from(value || []);
+  if (buffer.length < 4) return false;
+  const signature = buffer.subarray(0, 4).toString("hex");
+  return ["504b0304", "504b0506", "504b0708"].includes(signature);
+}
 
 export function selectLines(text, { startLine = 1, endLine, maxChars = 12_000 } = {}) {
   const lines = String(text).split(/\r?\n/);
