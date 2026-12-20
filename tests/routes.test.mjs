@@ -235,7 +235,7 @@ test("upload and fallback chat", async (t) => {
   assert.equal((await call(chat, { body })).statusCode, 422);
 });
 import { limited } from "../src/lib/http.mjs";
-test("HTML file requests receive a 4000-token budget and complete a downloadable artifact", async (t) => {
+test("HTML file requests receive at least an 8000-token budget and complete a downloadable artifact", async (t) => {
   process.env.ARENA_API_KEY = "fixture";
   t.after(() => delete process.env.ARENA_API_KEY);
   const sent = [];
@@ -280,9 +280,32 @@ test("HTML file requests receive a 4000-token budget and complete a downloadable
     },
   });
   assert.equal(result.statusCode, 200);
-  assert.equal(sent[0].max_tokens, 4000);
+  assert.equal(sent[0].max_tokens, 8000);
   assert.ok(result.data.text.includes("Files panel: index.html"));
   assert.ok(result.data.text.includes("Created index.html."));
+});
+test("chat accepts the UI's 16k output limit and rejects larger values", async (t) => {
+  process.env.ARENA_API_KEY = "fixture";
+  t.after(() => delete process.env.ARENA_API_KEY);
+  const sent = [];
+  t.mock.method(globalThis, "fetch", async (_, options) => {
+    sent.push(JSON.parse(options.body));
+    return Response.json({
+      model: "mock",
+      choices: [{ message: { content: "Hello." } }],
+    });
+  });
+  const body = {
+    model: "token-budget-mock",
+    messages: [{ role: "user", content: "Say hello." }],
+    max_tokens: 12000,
+  };
+  assert.equal((await call(chat, { body })).statusCode, 200);
+  assert.equal(sent[0].max_tokens, 12000);
+  assert.equal(
+    (await call(chat, { body: { ...body, max_tokens: 16001 } })).statusCode,
+    400,
+  );
 });
 test("rate limit groups requests by socket IP, not client headers", () => {
   const r = response();

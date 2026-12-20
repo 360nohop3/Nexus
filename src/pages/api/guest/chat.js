@@ -38,7 +38,7 @@ export default async function handler(req, res) {
     !validNumber(temperature, 0, 2) ||
     !validNumber(top_p, 0, 1) ||
     (max_tokens != null &&
-      (!Number.isInteger(max_tokens) || max_tokens < 128 || max_tokens > 4000))
+      (!Number.isInteger(max_tokens) || max_tokens < 128 || max_tokens > 16000))
   )
     return res
       .status(400)
@@ -55,7 +55,9 @@ export default async function handler(req, res) {
     const payload = {
       model,
       messages: checked.messages,
-      max_tokens: fileTask ? 4000 : max_tokens || 2000,
+      // Match the UI's 16k setting. File generation gets at least 8k by default;
+      // explicit larger settings are honored, while smaller values cannot truncate artifacts prematurely.
+      max_tokens: fileTask ? Math.max(8000, max_tokens || 0) : max_tokens || 4000,
       ...(temperature == null ? {} : { temperature }),
       ...(top_p == null ? {} : { top_p }),
     };

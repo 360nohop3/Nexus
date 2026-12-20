@@ -176,7 +176,7 @@ dd2e72a3bc37b4459e8af01305fd87c3902e60005fc75d781f8dbedcbaf501ab  7981  src/lib/
 0c1f692ef08be638a6c5571186fccad1cfc176d5adacf6d0a3ca6dc4cba7579c  551  src/lib/tools.mjs
 bd3c046660e8e8b2f93ec057be9b6f408761e27b863d4be8b5494cfeb15768c5  10146  src/lib/web.mjs
 dbc456cf19760fe87350a1dc419b288132c82fbeac11de52b9f1d25de92761d4  920  src/pages/api/convert/[format].js
-d8b094adb008e0d8b850f513118a1b9c631f3136d5f91596f9448bd17b80e592  4071  src/pages/api/guest/chat.js
+d2f04cac4cae0505f35cb183ff5eaf908fd6068106eea237d8010418ad2bd4d2  4288  src/pages/api/guest/chat.js
 994859a68f6b7e92a7cf75bcd0f7ba0fa7cd0956fc74e844238a0ef05bdd0dd7  719  src/pages/api/guest/media.js
 5742dddee9ba78c39423efb8cb69897c087ea5906e62fbec18d80d30373284c4  1738  src/pages/api/guest/models.js
 96ecb824910cfeb2b1e893210bc34d48002ff6aba864d771da072874f4ddb9e7  1503  src/pages/api/guest/upload.js
@@ -198,7 +198,7 @@ a3d255ee2e68db0445ceb2381077209eef1df4d483ad3dc82a7f5d7d8df9f3ef  2846  tests/me
 26e916dc3e04dd15aa6f65061c63480caaa41cabb926e73b4ab9b6ff0dc305d0  3112  tests/protocol.test.mjs
 cf9fa0b61410c99a7eab99316be316f3e6e73be0caf98ff8f9390bdccedc43d0  654  tests/providers.test.mjs
 6857b91087fa2135bb005d2d133b28c9088f95ab47a59af12f036c78665f6b22  4117  tests/python.test.mjs
-c9be9952c3c75c0ab33d84089d99eb452f54320ab5386a22f7b916e98231fd1f  10825  tests/routes.test.mjs
+1307108d6526a2a53565ee52268f594d2c98b1cd0ff592fa38ee535a34ff167b  11601  tests/routes.test.mjs
 39a22d4df20f755b5c3fbd7d1f62c13fedad7f6bf184adddf52d206c6845a0a4  4353  tests/scenarios.test.mjs
 9b2243fec53460ca45f5ca82edc6929f5902a5d06d693077f14558d8b20d96a8  2331  tests/sections.test.mjs
 b89d870bcec88f0009194d9f275f15982e175ac6cfd7cd839c64e0612301dbd4  1135  tests/settings.test.mjs
