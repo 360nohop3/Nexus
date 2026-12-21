@@ -381,6 +381,32 @@ test("failed wrap-up after delivery still closes gracefully when the plain call 
   assert.equal(attempts, 3);
   assert.ok(events.some((event) => event.delta === "Done — index.html ready in the Files panel."));
 });
+test("output truncation on a plain chat retries once with a raised budget", async () => {
+  // Regression: a long plain-text answer (game written as chat) truncated
+  // at the small chat budget and failed outright because the truncation
+  // retry only applied to file tasks.
+  let attempts = 0;
+  const events = [];
+  await turn(
+    {
+      model: "mock",
+      max_tokens: 4000,
+      messages: [{ role: "user", content: "Write a long essay about ocean tides" }],
+    },
+    [],
+    async (payload) => {
+      attempts++;
+      if (attempts === 1)
+        throw Object.assign(Error("truncated"), { code: "OUTPUT_TRUNCATED", safe: true });
+      assert.equal(payload.max_tokens, 8000);
+      assert.match(payload.messages.at(-1).content, /more concise answer/);
+      return { content: "A concise complete essay." };
+    },
+    (event) => events.push(event),
+  );
+  assert.equal(attempts, 2);
+  assert.ok(events.some((event) => event.delta === "A concise complete essay."));
+});
 test("saas requests are file tasks with one compact retry after truncation", async () => {
   let attempts = 0;
   const events = [];

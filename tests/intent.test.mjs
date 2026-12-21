@@ -41,6 +41,12 @@ const cases = {
     "can you make a game in html",
     "could you build a landing page in html",
     "please can you create a dashboard html",
+    "Make a game which is actually enjoyable",
+    "make a game in html",
+    "code a snake game",
+    "create a timer in javascript",
+    "design a portfolio website",
+    "build a quiz app",
   ],
   text_to_speech: ["read this aloud", "text to speech: test", "read it aloud"],
   fetch_url: [
@@ -80,6 +86,8 @@ const cases = {
     "Can you explain how to build a saas app",
     "Can you see this html",
     "can you make a logo?",
+    "make a game plan for friday",
+    "how do games save progress",
   ],
 };
 for (const [name, list] of Object.entries(cases))
