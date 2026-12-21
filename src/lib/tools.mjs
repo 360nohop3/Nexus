@@ -5,12 +5,14 @@ import { pythonTool, pythonToolWithArchive } from "./python.mjs";
 import { fileTool } from "./files.mjs";
 import { web } from "./web.mjs";
 import { artifactTools } from "./artifacts.mjs";
+import { connectorTools, githubToken, vercelToken } from "./connectors.mjs";
 export function registry(query, { archiveFiles = [] } = {}) {
   return [
     ...media(),
     ...web,
     fileTool(query),
     ...artifactTools,
+    ...connectorTools(),
     ...(process.env.NEXUS_DOCUMENTS === "1" ? [documentTool] : []),
     ...(pythonMode === "unavailable"
       ? []
@@ -27,6 +29,11 @@ export function toolDiagnostics() {
   if (!process.env.FAL_KEY?.trim()) disabled.generate_video = "Set FAL_KEY";
   if (!process.env.OPENAI_API_KEY?.trim()) disabled.text_to_speech = "Set OPENAI_API_KEY";
   if (process.env.NEXUS_DOCUMENTS !== "1") disabled.create_document = "Set NEXUS_DOCUMENTS=1";
+  if (!githubToken()) {
+    disabled.commit_to_github = "Set GITHUB_TOKEN";
+    disabled.create_github_repo = "Set GITHUB_TOKEN";
+  }
+  if (!vercelToken()) disabled.deploy_to_vercel = "Set VERCEL_TOKEN";
   if (pythonMode === "unavailable") disabled.run_code = "Pyodide runtime missing; install project dependencies";
   if (pythonMode === "stdlib") notes.python_packages = "Optional wheels missing or invalid; run npm run setup:python and restart the app. The run_code standard library remains enabled.";
   return { enabled, disabled, notes };

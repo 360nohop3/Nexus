@@ -350,6 +350,10 @@ function progressDetail(name, args, narration) {
       .map((f) => clip(f?.name, 40))
       .filter(Boolean)
       .join(", ");
+  else if (name === "commit_to_github")
+    summary = clip(args?.repo || "default repo", 80);
+  else if (name === "create_github_repo") summary = clip(args?.name, 80);
+  else if (name === "deploy_to_vercel") summary = clip(args?.name || "site", 80);
   else if (name === "web_search") summary = clip(args?.query, 80);
   else if (name === "fetch_url" || name === "fetch_file") {
     try {
@@ -410,6 +414,7 @@ export async function turn(payload, tools, model, emit, available = new Map()) {
   const fileTask = archiveEdit || ["create_zip", "create_file"].includes(target);
   let negotiated = false, delivered = false, budgetCap;
   const deliveredNames = [];
+  const deliveredNotes = [];
   const executed = new Set();
   const announce = () => {
     if (announced) return;
@@ -573,7 +578,7 @@ export async function turn(payload, tools, model, emit, available = new Map()) {
                 ...payload.messages,
                 {
                   role: "system",
-                  content: `The requested file was created (${names || "see Files panel"}) and already delivered to the user. Write one brief closing sentence confirming it is ready in the Files panel. Do not call tools and do not repeat file contents.`,
+                  content: `The requested work is already done and delivered to the user (${[...(names ? [`files: ${names}`] : []), ...deliveredNotes].join("; ") || "see Files panel"}). Write one brief closing sentence confirming ${names ? "it is ready in the Files panel" : "the requested action completed successfully"}. Do not call tools and do not repeat file contents.`,
                 },
               ],
             };
@@ -590,12 +595,17 @@ export async function turn(payload, tools, model, emit, available = new Map()) {
             closed = false;
           }
         }
-        if (!closed)
+        if (!closed) {
+          const done = [
+            ...(names ? [`${names} ready in the Files panel`] : []),
+            ...deliveredNotes,
+          ].join("; ");
           emit({
-            delta: names
-              ? `Done — ${names} ready in the Files panel.`
+            delta: done
+              ? `Done — ${done}.`
               : "Done — your file is ready in the Files panel.",
           });
+        }
         return Object.keys(totals).length ? totals : undefined;
       }
       if (
@@ -711,7 +721,7 @@ export async function turn(payload, tools, model, emit, available = new Map()) {
               safe: true,
             });
           }
-          if (["create_file", "edit_file", "create_zip", "create_document", "generate_video", "generate_image", "text_to_speech"].includes(c.function.name)) {
+          if (["create_file", "edit_file", "create_zip", "create_document", "generate_video", "generate_image", "text_to_speech", "commit_to_github", "create_github_repo", "deploy_to_vercel"].includes(c.function.name)) {
             const key = JSON.stringify([c.function.name, Object.entries(args).sort(([a],[b]) => a.localeCompare(b))]);
             if (executed.has(key)) throw streamFailure("DUPLICATE_TOOL", "Duplicate request skipped; check the Files panel.");
             executed.add(key);
@@ -765,7 +775,12 @@ export async function turn(payload, tools, model, emit, available = new Map()) {
           delta: `${t?.spec.function.name || "Unknown tool"} failed: ${data.error}\n\n`,
         });
       if (data?.downloaded) {
-        if (c.function.name === target) delivered = true;
+        // Any delivered artifact counts, not only the tool intent()
+        // predicted: a "build a page and zip it" request intents
+        // create_file while the model (correctly) calls create_zip —
+        // gating on name === target let a wrap-up failure fail the
+        // whole turn despite the ZIP sitting in the Files panel.
+        delivered = true;
         const names = data.name || data.files?.join(", ");
         if (names) {
           const safe = names.replace(/[^\w. /,-]/g, "_");
@@ -774,6 +789,14 @@ export async function turn(payload, tools, model, emit, available = new Map()) {
             delta: `Files panel: ${safe}\n\n`,
           });
         }
+      }
+      if (data?.committed) {
+        delivered = true;
+        deliveredNotes.push(String(data.committed));
+      }
+      if (data?.deployed) {
+        delivered = true;
+        deliveredNotes.push(String(data.deployed));
       }
       if (data?.status === "queued")
         emit({
