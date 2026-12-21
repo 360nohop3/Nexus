@@ -1,3 +1,4 @@
+import { toolDiagnostics } from "../../lib/tools.mjs";
 import { capabilities } from "../../lib/capabilities.mjs";
 import { pythonMode } from "../../lib/packages.mjs";
 import { sw, processor } from "../../lib/shell.mjs";
@@ -13,6 +14,7 @@ export default async function handler(req, res) {
       keys: [...providers.values()]
         .filter((p) => process.env[p.env]?.trim())
         .map((p) => p.name),
+      tools: toolDiagnostics(),
       capabilities: capabilities(
         req.query?.model || process.env.ARENA_DEFAULT_MODEL,
         pythonMode,

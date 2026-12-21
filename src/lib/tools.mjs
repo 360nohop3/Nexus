@@ -20,13 +20,14 @@ export function registry(query, { archiveFiles = [] } = {}) {
 export function toolDiagnostics() {
   const enabled = registry("").map((item) => item.spec.function.name);
   const disabled = {};
-  const notes = {};
+  const notes = { python: pythonMode, search: process.env.TAVILY_API_KEY?.trim() ? "Tavily keyed" : "Tavily keyless attempt; provider limits apply", fetching: "Public links only" };
+  if (!process.env.ARENA_API_KEY?.trim()) notes.chat = "Set ARENA_API_KEY to use model chat";
   if (!process.env.FAL_KEY?.trim() && !process.env.OPENAI_API_KEY?.trim())
     disabled.generate_image = "Set FAL_KEY or OPENAI_API_KEY";
   if (!process.env.FAL_KEY?.trim()) disabled.generate_video = "Set FAL_KEY";
   if (!process.env.OPENAI_API_KEY?.trim()) disabled.text_to_speech = "Set OPENAI_API_KEY";
   if (process.env.NEXUS_DOCUMENTS !== "1") disabled.create_document = "Set NEXUS_DOCUMENTS=1";
   if (pythonMode === "unavailable") disabled.run_code = "Pyodide runtime missing; install project dependencies";
-  if (pythonMode === "stdlib") notes.python_packages = "Optional wheels missing or invalid; run npm run setup:python. The run_code standard library remains enabled.";
+  if (pythonMode === "stdlib") notes.python_packages = "Optional wheels missing or invalid; run npm run setup:python and restart the app. The run_code standard library remains enabled.";
   return { enabled, disabled, notes };
 }

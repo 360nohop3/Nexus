@@ -281,6 +281,8 @@ test("HTML file requests receive the maximum 16000-token budget and complete a d
   });
   assert.equal(result.statusCode, 200);
   assert.equal(sent[0].max_tokens, 16000);
+  assert.equal(result.data.artifacts.length,1);
+  assert.equal(Buffer.from(result.data.artifacts[0].data,"base64").toString(),"<!doctype html><h1>Sample</h1>");
   assert.ok(result.data.text.includes("Files panel: index.html"));
   assert.ok(result.data.text.includes("Created index.html."));
 });

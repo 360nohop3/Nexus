@@ -1,3 +1,4 @@
+import { sensitive } from "../../public/archive-policy.mjs";
 import { pythonMode, notice } from "./packages.mjs";
 import { existsSync } from "node:fs";
 import { fork } from "node:child_process";
@@ -30,7 +31,7 @@ export function runPyodide(
   for (const file of archiveFiles) {
     if (
       !file || typeof file.name !== "string" || typeof file.content !== "string" ||
-      !file.name || file.name.length > 2000 || file.name.startsWith("/") || /^[a-z]:/i.test(file.name) ||
+      sensitive.test(file.name) || file.content.includes("\0") || !file.name || file.name.length > 2000 || file.name.startsWith("/") || /^[a-z]:/i.test(file.name) ||
       file.name.split(/[\\/]/).some((part) => !part || part === "." || part === "..") || /[\x00-\x1f]/.test(file.name)
     )
       throw Object.assign(Error("Python archive mount contains an invalid or unsafe path."), { safe: true });
