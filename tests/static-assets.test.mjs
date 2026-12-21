@@ -40,6 +40,27 @@ test("shell theme is white/blue + AMOLED black and loads after the bundle CSS", 
   );
   assert.match(
     fs.readFileSync("public/sw.js", "utf8"),
-    /nexus-shell-v8-blue-amoled/,
+    /nexus-shell-v9-blue-amoled-redesign/,
   );
+});
+test("redesign is structural: wider sidebar, flat header, editorial home, divided composer", () => {
+  const css = fs.readFileSync("public/nexus.css", "utf8");
+  // Sidebar geometry (collapsed offset must track the new width).
+  assert.match(css, /\.app \.sidebar \{[^}]*width: 272px;/s);
+  assert.match(css, /\.app\.collapsed \.sidebar \{[^}]*margin-left: -272px;/s);
+  assert.match(css, /\.app \.recent\.selected \{[^}]*box-shadow: inset 2px 0 0 var\(--accent\)/s);
+  // Flat top bar.
+  assert.match(css, /\.app header \{[^}]*border-bottom: 1px solid var\(--line\)/s);
+  // Decorations removed, home left-aligned.
+  assert.match(css, /\.app \.orb,\s*\.app \.landscape,\s*\.app \.spectrum \{[^}]*display: none !important/s);
+  assert.match(css, /\.app \.welcome \{[^}]*text-align: left/s);
+  assert.match(css, /\.app \.welcome h1 \{[^}]*letter-spacing: -0\.035em/s);
+  // Document-style conversation measure and user turns.
+  assert.match(css, /\.app \.conversation,\s*\.app \.composer-wrap \{[^}]*max-width: 840px/s);
+  assert.match(css, /\.app \.question \{[^}]*border-radius: 18px/s);
+  assert.match(css, /\.app \.answer > svg \{[^}]*border-radius: 11px/s);
+  // Composer dock with divided controls row and square blue send.
+  assert.match(css, /\.app \.controls \{[^}]*border-top: 1px solid var\(--line\)/s);
+  assert.match(css, /\.app \.controls \.send \{[^}]*background: var\(--accent\)/s);
+  assert.match(css, /\.app \.controls \.send \{[^}]*border-radius: 12px/s);
 });
