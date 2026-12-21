@@ -55,9 +55,9 @@ export default async function handler(req, res) {
     const payload = {
       model,
       messages: checked.messages,
-      // Match the UI's 16k setting. File generation gets at least 8k by default;
-      // explicit larger settings are honored, while smaller values cannot truncate artifacts prematurely.
-      max_tokens: fileTask ? Math.max(8000, max_tokens || 0) : max_tokens || 4000,
+      // File generation uses the API's maximum accepted output budget by default.
+      // Provider/model limits may still be lower; explicit smaller settings do not reduce this floor.
+      max_tokens: fileTask ? Math.max(16000, max_tokens || 0) : max_tokens || 4000,
       ...(temperature == null ? {} : { temperature }),
       ...(top_p == null ? {} : { top_p }),
     };
