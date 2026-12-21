@@ -1,3 +1,8 @@
+// Arena hard-caps a single response at 4000 output tokens, whatever
+// larger budget is requested. Everything clamps to this; longer plain
+// answers continue across responses in core.mjs instead of raising it.
+export const OUTPUT_CAP = 4000;
+
 function clean(value = '') {
   return value.trim().replace(/^(['"])(.*)\1$/s, '$2').trim();
 }

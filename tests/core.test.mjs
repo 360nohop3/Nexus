@@ -243,10 +243,11 @@ test("provider stream error during a file task retries once with a shorter file"
   assert.ok(events.some((event) => event.delta === "Files panel: index.html\n\n"));
   assert.ok(events.some((event) => event.delta === "Created index.html"));
 });
-test("provider timeout during a file task retries once with a shrunken budget", async () => {
+test("provider timeout during a file task retries once with a shorter-file instruction", async () => {
   // Regression: "Make me a saas" waited 111s = 2 x 55s. The 55s total abort
   // killed a slow-but-healthy generation and the retry repeated the same
-  // 16000-token job. Retries must shrink the budget and shorten the file.
+  // oversized job. Arena caps one response at 4000 tokens, so the budget
+  // is clamped to the cap up front and the retry asks for a shorter file.
   let attempts = 0;
   const events = [];
   const fileTool = tool(
@@ -266,14 +267,14 @@ test("provider timeout during a file task retries once with a shrunken budget", 
     async (payload) => {
       attempts++;
       if (attempts === 1) {
-        assert.equal(payload.max_tokens, 16000);
+        assert.equal(payload.max_tokens, 4000);
         throw Object.assign(Error("Arena timed out. Please retry."), {
           code: "ARENA_TIMEOUT",
           safe: true,
         });
       }
       if (attempts === 2) {
-        assert.equal(payload.max_tokens, 8000);
+        assert.equal(payload.max_tokens, 4000);
         assert.match(payload.messages.at(-1).content, /did not complete while the provider was generating/);
         assert.match(payload.messages.at(-1).content, /shorter, complete file/);
         return {
@@ -439,10 +440,12 @@ test("zip delivered under a mismatched intent still closes gracefully when wrap-
     ),
   );
 });
-test("output truncation on a plain chat retries once with a raised budget", async () => {
+test("output truncation on a plain chat retries once at the cap", async () => {
   // Regression: a long plain-text answer (game written as chat) truncated
-  // at the small chat budget and failed outright because the truncation
-  // retry only applied to file tasks.
+  // at the chat budget and failed outright because the truncation retry
+  // only applied to file tasks. Arena's 4000-token cap is hard, so the
+  // retry cannot raise the budget — it asks for a concise finish instead
+  // (streamed truncations continue; see the next test).
   let attempts = 0;
   const events = [];
   await turn(
@@ -456,7 +459,7 @@ test("output truncation on a plain chat retries once with a raised budget", asyn
       attempts++;
       if (attempts === 1)
         throw Object.assign(Error("truncated"), { code: "OUTPUT_TRUNCATED", safe: true });
-      assert.equal(payload.max_tokens, 8000);
+      assert.equal(payload.max_tokens, 4000);
       assert.match(payload.messages.at(-1).content, /more concise answer/);
       return { content: "A concise complete essay." };
     },
@@ -464,6 +467,46 @@ test("output truncation on a plain chat retries once with a raised budget", asyn
   );
   assert.equal(attempts, 2);
   assert.ok(events.some((event) => event.delta === "A concise complete essay."));
+});
+test("streamed truncation continues from the stopping point, still at the cap", async () => {
+  // Arena caps one response at 4000 tokens. When a plain answer is cut
+  // there after part already streamed, raising the budget is impossible;
+  // turn() must continue in a fresh response from the exact stopping
+  // point so the streamed parts append into one complete answer.
+  let attempts = 0;
+  const events = [];
+  await turn(
+    {
+      model: "mock",
+      max_tokens: 16000,
+      messages: [{ role: "user", content: "Write a long essay about ocean tides" }],
+    },
+    [],
+    async (payload, emit) => {
+      attempts++;
+      assert.equal(payload.max_tokens, 4000);
+      if (attempts === 1) {
+        emit({ delta: "Part one. " });
+        throw Object.assign(Error("truncated"), {
+          code: "OUTPUT_TRUNCATED",
+          safe: true,
+          partialContent: "Part one. ",
+          partialToolCall: false,
+        });
+      }
+      assert.equal(payload.messages.at(-2).role, "assistant");
+      assert.equal(payload.messages.at(-2).content, "Part one. ");
+      assert.match(
+        payload.messages.at(-1).content,
+        /Continue exactly where your previous response stopped/,
+      );
+      return { content: "Part two." };
+    },
+    (event) => events.push(event),
+  );
+  assert.equal(attempts, 2);
+  assert.ok(events.some((event) => event.delta === "Part one. "));
+  assert.ok(events.some((event) => event.delta === "Part two."));
 });
 test("saas requests are file tasks with one compact retry after truncation", async () => {
   let attempts = 0;

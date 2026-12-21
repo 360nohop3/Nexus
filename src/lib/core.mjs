@@ -1,4 +1,4 @@
-import { budgetFailure } from "./arena.js";
+import { budgetFailure, OUTPUT_CAP } from "./arena.js";
 import { modeFor, observe } from "./capabilities.mjs";
 import { gate, protocol, fence } from "./emulated-tools.mjs";
 import { intent } from "./intent.mjs";
@@ -121,6 +121,17 @@ function validateCalls(calls) {
   }
 }
 export async function complete(auth, payload, emit) {
+  // Final guard at the wire: Arena caps one response at OUTPUT_CAP
+  // tokens, so never send a larger budget under either field name.
+  if (
+    payload?.max_tokens > OUTPUT_CAP ||
+    payload?.max_completion_tokens > OUTPUT_CAP
+  ) {
+    payload = { ...payload };
+    if (payload.max_tokens > OUTPUT_CAP) payload.max_tokens = OUTPUT_CAP;
+    if (payload.max_completion_tokens > OUTPUT_CAP)
+      payload.max_completion_tokens = OUTPUT_CAP;
+  }
   try {
     return await readCompletion(auth, payload, emit);
   } catch (error) {
@@ -218,7 +229,12 @@ async function readCompletion(auth, payload, emit) {
         Error(
           "The model reached its output limit before finishing. Try a shorter request or a model with a larger output limit.",
         ),
-        { code: "OUTPUT_TRUNCATED", safe: true },
+        {
+          code: "OUTPUT_TRUNCATED",
+          safe: true,
+          partialContent: typeof m.content === "string" ? m.content : "",
+          partialToolCall: Boolean(m.tool_calls?.length),
+        },
       );
     if (m.tool_calls?.length && choice.finish_reason && !["stop","tool_calls","function_call"].includes(choice.finish_reason)) throw invalidResponse();
     if (m.content != null && typeof m.content !== "string") throw invalidResponse();
@@ -317,7 +333,12 @@ async function readCompletion(auth, payload, emit) {
       Error(
         "The model reached its output limit before finishing. Try a shorter request or a model with a larger output limit.",
       ),
-      { code: "OUTPUT_TRUNCATED", safe: true },
+      {
+        code: "OUTPUT_TRUNCATED",
+        safe: true,
+        partialContent: content,
+        partialToolCall: calls.length > 0,
+      },
     );
   if (!content.trim() && calls.length === 0)
     throw streamFailure(
@@ -453,7 +474,9 @@ export async function turn(payload, tools, model, emit, available = new Map()) {
     /\b(?:html|website|web\s?page|web\s?site|landing\s?page|saas|web[ -]?app|web[ -]?platform|dashboard|app|application|games?(?!\s+plan)|quiz|timers?|interactive|demo|prototype|javascript|css)\b/i.test(query)
   )
     messages[0].content +=
-      "\nFor a website or app request, create one concise, self-contained index.html with inline CSS and JavaScript. Keep the design polished but the source compact, and put the complete file in the create_file tool call.";
+      "\nFor a website or app request, create one concise, self-contained index.html with inline CSS and JavaScript. Keep the design polished but the source compact, and put the complete file in the create_file tool call. One response holds at most " +
+        OUTPUT_CAP +
+        " tokens, so keep the file compact enough to finish in a single tool call — a complete smaller page beats a truncated larger one.";
   const find = (name) => tools.find((t) => t.spec.function.name === name);
   const specs = tools.map((t) => t.spec);
   let mode = modeFor(payload.model),
@@ -461,9 +484,22 @@ export async function turn(payload, tools, model, emit, available = new Map()) {
     nudged = false,
     force = false,
     invalid = 0,
-    generationRetries = 0;
+    generationRetries = 0,
+    continuations = 0;
   if (mode === "none" || archiveEdit) mode = "unknown";
   const fileTask = archiveEdit || ["create_zip", "create_file"].includes(target);
+  // Arena's hard per-response cap: clamp once here so every retry below
+  // reasons about budgets that can actually be granted.
+  {
+    const field =
+      payload.max_tokens != null
+        ? "max_tokens"
+        : payload.max_completion_tokens != null
+          ? "max_completion_tokens"
+          : null;
+    if (field && Number.isFinite(payload[field]) && payload[field] > OUTPUT_CAP)
+      payload = { ...payload, [field]: OUTPUT_CAP };
+  }
   let negotiated = false, delivered = false, budgetCap;
   const deliveredNames = [];
   const deliveredNotes = [];
@@ -572,14 +608,38 @@ export async function turn(payload, tools, model, emit, available = new Map()) {
               : payload.max_completion_tokens != null
                 ? "max_completion_tokens"
                 : "max_tokens";
-          if (Number.isFinite(payload[field]) && payload[field] > 8000)
-            payload[field] = 8000;
+          if (Number.isFinite(payload[field]) && payload[field] > OUTPUT_CAP)
+            payload[field] = OUTPUT_CAP;
           messages.push({
             role: "system",
             content:
               "The previous file-generation attempt did not complete while the provider was generating it, likely because the file took too long to produce. Retry once with a shorter, complete file: keep the source compact, put the complete file in the tool call, and do not truncate it.",
           });
         }
+        continue;
+      }
+      if (
+        e.code === "OUTPUT_TRUNCATED" &&
+        !archiveEdit &&
+        !e.partialToolCall &&
+        e.partialContent &&
+        continuations < 4
+      ) {
+        // A plain-text answer was cut at the hard per-response cap after
+        // part of it already streamed. Raising the budget cannot help —
+        // the cap is absolute — so continue from the exact stopping
+        // point in a fresh response; streamed parts append into one
+        // answer. (Tool-call truncations take the compact-retry path
+        // below instead: their partial arguments are discarded.)
+        continuations++;
+        messages.push(
+          { role: "assistant", content: e.partialContent },
+          {
+            role: "user",
+            content:
+              "Continue exactly where your previous response stopped, mid-sentence if needed. Do not repeat anything you already wrote. Finish the answer within this response's output limit.",
+          },
+        );
         continue;
       }
       if (
@@ -601,9 +661,9 @@ export async function turn(payload, tools, model, emit, available = new Map()) {
               : "max_tokens";
         // Raise toward the ceiling, but never above a provider cap that
         // was already negotiated down (budgetCap).
-        const ceiling = budgetCap ?? 16000;
+        const ceiling = budgetCap ?? OUTPUT_CAP;
         if (Number.isFinite(payload[field]) && payload[field] < ceiling)
-          payload[field] = Math.min(ceiling, Math.max(payload[field] * 2, 8000));
+          payload[field] = Math.min(ceiling, Math.max(payload[field] * 2, OUTPUT_CAP));
         messages.push({
           role: "system",
           content: fileTask
