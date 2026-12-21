@@ -1,4 +1,4 @@
-import { budgetFailure } from "./arena.js";
+import { budgetFailure, OUTPUT_CAP } from "./arena.js";
 import { modeFor, observe } from "./capabilities.mjs";
 import { gate, protocol, fence } from "./emulated-tools.mjs";
 import { intent } from "./intent.mjs";
@@ -30,7 +30,9 @@ export async function retry(fn) {
       return await fn();
     } catch (e) {
       if (i >= 2 || e.stop) throw e;
-      await new Promise((r) => setTimeout(r, 250 * 2 ** i));
+      await new Promise((r) =>
+        setTimeout(r, Math.min(e.retryAfterMs ?? 250 * 2 ** i, 30000)),
+      );
     }
 }
 // Chat generations are bounded by inactivity, not total time: a large file
@@ -40,6 +42,18 @@ export async function retry(fn) {
 // shrinking retry still fits the route's 240s limit (2 x ceiling < 240s).
 export const STREAM_IDLE_MS = 60000;
 export const STREAM_CEILING_MS = 100000;
+// Arena rate limits (4800 RPM / 40 RPS) reject with 429 + Retry-After.
+// Honor that header instead of retrying into another rejection.
+function retryAfterMs(header) {
+  if (!header) return undefined;
+  const seconds = Number(header);
+  if (Number.isFinite(seconds))
+    return Math.min(30000, Math.max(250, seconds * 1000));
+  const when = Date.parse(header);
+  return Number.isFinite(when)
+    ? Math.min(30000, Math.max(250, when - Date.now()))
+    : undefined;
+}
 export async function request(url, options = {}, ms = 15000) {
   return retry(async () => {
     const r = await fetch(url, {
@@ -58,6 +72,9 @@ export async function request(url, options = {}, ms = 15000) {
       throw Object.assign(Error("Provider returned HTTP " + r.status), {
         status: r.status,
         stop: r.status < 500 && r.status !== 429,
+        ...(r.status === 429
+          ? { retryAfterMs: retryAfterMs(r.headers.get("retry-after")) ?? 2000 }
+          : {}),
       });
     }
     return r;
@@ -95,6 +112,7 @@ function streamFailure(code, message, status) {
     ...(Number.isInteger(status) && status >= 400 && status <= 599
       ? { status }
       : {}),
+    ...(status === 429 ? { retryAfterMs: 2000 } : {}),
   });
 }
 function providerStatus(error) {
@@ -121,6 +139,17 @@ function validateCalls(calls) {
   }
 }
 export async function complete(auth, payload, emit) {
+  // Final guard at the wire: Arena caps one response at OUTPUT_CAP
+  // tokens, so never send a larger budget under either field name.
+  if (
+    payload?.max_tokens > OUTPUT_CAP ||
+    payload?.max_completion_tokens > OUTPUT_CAP
+  ) {
+    payload = { ...payload };
+    if (payload.max_tokens > OUTPUT_CAP) payload.max_tokens = OUTPUT_CAP;
+    if (payload.max_completion_tokens > OUTPUT_CAP)
+      payload.max_completion_tokens = OUTPUT_CAP;
+  }
   try {
     return await readCompletion(auth, payload, emit);
   } catch (error) {
@@ -218,7 +247,12 @@ async function readCompletion(auth, payload, emit) {
         Error(
           "The model reached its output limit before finishing. Try a shorter request or a model with a larger output limit.",
         ),
-        { code: "OUTPUT_TRUNCATED", safe: true },
+        {
+          code: "OUTPUT_TRUNCATED",
+          safe: true,
+          partialContent: typeof m.content === "string" ? m.content : "",
+          partialToolCall: Boolean(m.tool_calls?.length),
+        },
       );
     if (m.tool_calls?.length && choice.finish_reason && !["stop","tool_calls","function_call"].includes(choice.finish_reason)) throw invalidResponse();
     if (m.content != null && typeof m.content !== "string") throw invalidResponse();
@@ -317,7 +351,12 @@ async function readCompletion(auth, payload, emit) {
       Error(
         "The model reached its output limit before finishing. Try a shorter request or a model with a larger output limit.",
       ),
-      { code: "OUTPUT_TRUNCATED", safe: true },
+      {
+        code: "OUTPUT_TRUNCATED",
+        safe: true,
+        partialContent: content,
+        partialToolCall: calls.length > 0,
+      },
     );
   if (!content.trim() && calls.length === 0)
     throw streamFailure(
@@ -336,11 +375,18 @@ async function readCompletion(auth, payload, emit) {
 // Short, user-safe summary shown next to a running tool step. Deliberately
 // excludes raw code, prompts and credentials: file names, hosts and line
 // counts only, plus one bounded line of the model's own narration.
+function progressClip(value, max) {
+  const text = String(value ?? "").replace(/\s+/g, " ").trim();
+  return text.length > max ? text.slice(0, max - 1) + "…" : text;
+}
+function progressBytes(bytes) {
+  if (!Number.isFinite(bytes) || bytes < 0) return "";
+  return bytes < 1024
+    ? ` (${bytes} B)`
+    : ` (${(bytes / 1024).toFixed(1).replace(/\.0$/, "")} KB)`;
+}
 function progressDetail(name, args, narration) {
-  const clip = (value, max) => {
-    const text = String(value ?? "").replace(/\s+/g, " ").trim();
-    return text.length > max ? text.slice(0, max - 1) + "…" : text;
-  };
+  const clip = progressClip;
   let summary = "";
   if (name === "create_file" || name === "edit_file")
     summary = clip(args?.name, 80);
@@ -370,6 +416,51 @@ function progressDetail(name, args, narration) {
       : "";
   return [summary, note].filter(Boolean).join(" · ").slice(0, 200);
 }
+// Short, user-safe outcome shown when a tool step finishes ("what was
+// done / found"). Built only from bounded result metadata.
+function progressOutcome(name, data) {
+  let text = "";
+  if (Array.isArray(data))
+    text =
+      name === "web_search"
+        ? `Found ${data.length} result${data.length === 1 ? "" : "s"}.`
+        : "Done.";
+  else if (data && typeof data === "object") {
+    if (data.committed) text = String(data.committed);
+    else if (data.deployed) text = String(data.deployed);
+    else if (name === "create_file")
+      text = `Created ${progressClip(data.name, 80)}${progressBytes(data.bytes)}.`;
+    else if (name === "edit_file")
+      text = `Updated ${progressClip(data.name, 80)}${progressBytes(data.bytes)}.`;
+    else if (name === "create_zip")
+      text = `Built ${progressClip(data.name || "Nexus-files.zip", 80)} with ${data.files || 0} file${data.files === 1 ? "" : "s"}${progressBytes(data.bytes)}.`;
+    else if (name === "fetch_url") {
+      let where = progressClip(data.title, 80);
+      if (!where) {
+        try {
+          where = new URL(data.url).hostname;
+        } catch {
+          where = "the page";
+        }
+      }
+      text = `Read ${where}.`;
+    } else if (name === "fetch_file")
+      text = `Read ${progressClip(data.name, 80)}${progressBytes(data.size)}.`;
+    else if (name === "run_code")
+      text = data.files?.length
+        ? `Ran Python and created ${data.files.map((f) => progressClip(f, 40)).join(", ")}.`
+        : "Ran Python code.";
+    else if (data.downloaded && data.name)
+      text = `Created ${progressClip(data.name, 80)}.`;
+    else if (data.status === "queued")
+      text = "Queued; it will appear in the Files panel.";
+    else if (data.status) text = String(data.status);
+    else if (data.name)
+      text = `Created ${progressClip(data.name, 80)}${progressBytes(data.bytes)}.`;
+  }
+  return progressClip(text || "Done.", 200);
+}
+
 export async function turn(payload, tools, model, emit, available = new Map()) {
   const archiveEdit = payload.archiveEdit === true;
   if (archiveEdit) {
@@ -401,7 +492,9 @@ export async function turn(payload, tools, model, emit, available = new Map()) {
     /\b(?:html|website|web\s?page|web\s?site|landing\s?page|saas|web[ -]?app|web[ -]?platform|dashboard|app|application|games?(?!\s+plan)|quiz|timers?|interactive|demo|prototype|javascript|css)\b/i.test(query)
   )
     messages[0].content +=
-      "\nFor a website or app request, create one concise, self-contained index.html with inline CSS and JavaScript. Keep the design polished but the source compact, and put the complete file in the create_file tool call.";
+      "\nFor a website or app request, create one concise, self-contained index.html with inline CSS and JavaScript. Keep the design polished but the source compact, and put the complete file in the create_file tool call. One response holds at most " +
+        OUTPUT_CAP +
+        " tokens, so keep the file compact enough to finish in a single tool call — a complete smaller page beats a truncated larger one.";
   const find = (name) => tools.find((t) => t.spec.function.name === name);
   const specs = tools.map((t) => t.spec);
   let mode = modeFor(payload.model),
@@ -409,9 +502,23 @@ export async function turn(payload, tools, model, emit, available = new Map()) {
     nudged = false,
     force = false,
     invalid = 0,
-    generationRetries = 0;
+    generationRetries = 0,
+    continuations = 0;
   if (mode === "none" || archiveEdit) mode = "unknown";
   const fileTask = archiveEdit || ["create_zip", "create_file"].includes(target);
+  // Arena's hard per-response cap: clamp once here so every retry below
+  // reasons about budgets that can actually be granted.
+  {
+    const field =
+      payload.max_tokens != null
+        ? "max_tokens"
+        : payload.max_completion_tokens != null
+          ? "max_completion_tokens"
+          : null;
+    if (field && Number.isFinite(payload[field]) && payload[field] > OUTPUT_CAP)
+      payload = { ...payload, [field]: OUTPUT_CAP };
+  }
+  const turnStartedAt = Date.now();
   let negotiated = false, delivered = false, budgetCap;
   const deliveredNames = [];
   const deliveredNotes = [];
@@ -505,10 +612,19 @@ export async function turn(payload, tools, model, emit, available = new Map()) {
       const transientStreamError =
         e.code === "PROVIDER_STREAM_ERROR" &&
         (!Number.isInteger(e.status) || e.status >= 500 || e.status === 429);
+      // Deadline guard: a retry must still leave room to surface its own
+      // error before the route's 240s ceiling kills the stream (the user
+      // otherwise just sees a raw client timeout, as in the reported
+      // 240s "signal timed out" screenshot).
       if (!visibleText && !count && !generationRetries &&
+          Date.now() - turnStartedAt < 120000 &&
           (transientStreamError ||
             ["EMPTY_PROVIDER_RESPONSE", "INTERRUPTED_PROVIDER_STREAM", "ARENA_CONNECTION", "ARENA_TIMEOUT"].includes(e.code))) {
         generationRetries++;
+        if (e.status === 429)
+          await new Promise((r) =>
+            setTimeout(r, Math.min(e.retryAfterMs ?? 2000, 30000)),
+          );
         if (fileTask && ["PROVIDER_STREAM_ERROR", "ARENA_TIMEOUT"].includes(e.code)) {
           // Shrink the retry instead of repeating the same oversized
           // generation: cap the output budget and ask for a shorter file.
@@ -520,14 +636,39 @@ export async function turn(payload, tools, model, emit, available = new Map()) {
               : payload.max_completion_tokens != null
                 ? "max_completion_tokens"
                 : "max_tokens";
-          if (Number.isFinite(payload[field]) && payload[field] > 8000)
-            payload[field] = 8000;
+          if (Number.isFinite(payload[field]) && payload[field] > OUTPUT_CAP)
+            payload[field] = OUTPUT_CAP;
           messages.push({
             role: "system",
             content:
               "The previous file-generation attempt did not complete while the provider was generating it, likely because the file took too long to produce. Retry once with a shorter, complete file: keep the source compact, put the complete file in the tool call, and do not truncate it.",
           });
         }
+        continue;
+      }
+      if (
+        e.code === "OUTPUT_TRUNCATED" &&
+        !archiveEdit &&
+        !e.partialToolCall &&
+        e.partialContent &&
+        continuations < 4 &&
+        Date.now() - turnStartedAt < 150000
+      ) {
+        // A plain-text answer was cut at the hard per-response cap after
+        // part of it already streamed. Raising the budget cannot help —
+        // the cap is absolute — so continue from the exact stopping
+        // point in a fresh response; streamed parts append into one
+        // answer. (Tool-call truncations take the compact-retry path
+        // below instead: their partial arguments are discarded.)
+        continuations++;
+        messages.push(
+          { role: "assistant", content: e.partialContent },
+          {
+            role: "user",
+            content:
+              "Continue exactly where your previous response stopped, mid-sentence if needed. Do not repeat anything you already wrote. Finish the answer within this response's output limit.",
+          },
+        );
         continue;
       }
       if (
@@ -549,9 +690,9 @@ export async function turn(payload, tools, model, emit, available = new Map()) {
               : "max_tokens";
         // Raise toward the ceiling, but never above a provider cap that
         // was already negotiated down (budgetCap).
-        const ceiling = budgetCap ?? 16000;
+        const ceiling = budgetCap ?? OUTPUT_CAP;
         if (Number.isFinite(payload[field]) && payload[field] < ceiling)
-          payload[field] = Math.min(ceiling, Math.max(payload[field] * 2, 8000));
+          payload[field] = Math.min(ceiling, Math.max(payload[field] * 2, OUTPUT_CAP));
         messages.push({
           role: "system",
           content: fileTask
@@ -749,12 +890,26 @@ export async function turn(payload, tools, model, emit, available = new Map()) {
         });
         if (runningTool) {
           runningTool = false;
-          emit({ progress: { tool: c.function.name, phase: "completed" } });
+          emit({
+            progress: {
+              tool: c.function.name,
+              phase: "completed",
+              detail: progressOutcome(c.function.name, data),
+            },
+          });
         }
       } catch (e) {
         if (runningTool) {
           runningTool = false;
-          emit({ progress: { tool: c.function.name, phase: "failed" } });
+          emit({
+            progress: {
+              tool: c.function.name,
+              phase: "failed",
+              detail: e.safe
+                ? progressClip(e.message, 160)
+                : "This step didn't complete.",
+            },
+          });
         }
         data = {
           error: e.safe

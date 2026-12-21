@@ -98,50 +98,115 @@ body {
   background: transparent;
 }
 
-/* Activity timeline (progress steps under an answer) */
-.app .timeline {
-  background: var(--glass);
-  border-color: var(--line);
-  border-radius: 16px;
-  gap: 2px;
-  padding: 10px 14px;
-}
-.app .timeline details {
-  border-top: 1px solid var(--line);
-  padding: 7px 2px;
-}
-.app .timeline details:first-child {
-  border-top: 0;
-}
-.app .timeline summary {
+/* Live status feed: opening line, working areas and short updates in
+   order, above the streamed answer. A finished area collapses to one
+   tappable line; the active area shows an animated indicator plus the
+   elapsed time, ticked by nexus.js. */
+.nexus-status-feed {
   display: flex;
-  align-items: center;
+  flex-direction: column;
   gap: 8px;
-  cursor: pointer;
+  margin: 2px 0 12px;
+  font-size: 13.5px;
+  line-height: 1.45;
   color: var(--fg);
-  font-size: 13px;
+}
+.nexus-status-opening {
+  margin: 0;
   font-weight: 550;
 }
-.app .timeline summary small {
-  margin-left: auto;
+.nexus-status-update {
+  margin: 0;
   color: var(--sub);
-  font-variant-numeric: tabular-nums;
 }
-.app .timeline p {
-  white-space: pre-line;
-  margin: 6px 0 2px 24px;
+.nexus-status-terminal {
+  margin: 0;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 10px 12px;
+  color: var(--fg);
 }
-.nexus-step-icon {
+.nexus-status-terminal.is-failed {
+  border-color: #e5484d80;
+}
+.nexus-status-terminal.is-stopped {
+  color: var(--sub);
+}
+.nexus-work {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: transparent;
+}
+.nexus-work summary {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 44px;
+  padding: 9px 12px;
+  cursor: pointer;
+  list-style: none;
+  font-weight: 550;
+}
+.nexus-work summary::-webkit-details-marker {
+  display: none;
+}
+.nexus-work-icon {
   flex: none;
   width: 16px;
   text-align: center;
-  color: var(--accent, #2f6bff);
+  color: var(--success);
   font-size: 12px;
 }
-.nexus-step-done {
-  flex: none;
-  color: var(--success, #3ecf8e);
+.nexus-work.is-failed .nexus-work-icon {
+  color: #e5484d;
+}
+.nexus-work.is-stopped .nexus-work-icon {
+  color: var(--sub);
+}
+.nexus-spinner {
+  display: inline-block;
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  border: 2px solid #2f6bff40;
+  border-top-color: var(--accent);
+  animation: nexus-spin 0.8s linear infinite;
+  vertical-align: -2px;
+}
+@keyframes nexus-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.nexus-work-time {
+  margin-left: auto;
+  color: var(--sub);
   font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.nexus-work-body {
+  padding: 0 12px 11px 37px;
+  color: var(--sub);
+  white-space: pre-line;
+}
+.nexus-work-body p {
+  margin: 0;
+}
+.nexus-work-outcome {
+  color: var(--fg);
+}
+.nexus-work-meta {
+  margin-top: 4px;
+  font-size: 12px;
+}
+@media (max-width: 760px) {
+  .nexus-status-feed {
+    font-size: 13px;
+  }
+  .nexus-work-body {
+    padding-left: 12px;
+  }
 }
 
 /* Files panel + toggle (mounted outside .app, so light mode is matched
@@ -703,7 +768,6 @@ body > #nexus-files-toggle {
 .app:not(.light) .sidebar,
 .app:not(.light) .inspector,
 .app:not(.light) .composer,
-.app:not(.light) .timeline,
 .app:not(.light) .dropdown,
 .app:not(.light) .modal,
 .app:not(.light) .toast,
@@ -764,27 +828,14 @@ body > #nexus-files-toggle {
 .app .nexus-enter .prose {
   animation: nexus-decode 0.8s cubic-bezier(0.22, 0.61, 0.36, 1) both;
 }
-/* While the model is still generating (the bundle marks the live spinner
-   with .animate-spin inside the activity timeline), the timeline gently
-   pulses so it is obvious Nexus is still working. */
-@keyframes nexus-live {
-  0%,
-  100% {
-    opacity: 1;
-  }
-  50% {
-    opacity: 0.68;
-  }
-}
-.app .answer:has(.animate-spin) .timeline {
-  animation: nexus-live 1.8s ease-in-out infinite;
-}
 @media (prefers-reduced-motion: reduce) {
   .app .nexus-enter,
-  .app .nexus-enter .prose,
-  .app .answer:has(.animate-spin) .timeline {
+  .app .nexus-enter .prose {
     animation: none;
     will-change: auto;
+  }
+  .nexus-spinner {
+    animation: none;
   }
 }
 

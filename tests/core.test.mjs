@@ -82,7 +82,10 @@ test("tool progress detail names the file and narration, never file content", as
   );
   assert.equal(started.progress.detail, "index.html · Now creating the file.");
   assert.doesNotMatch(JSON.stringify(events), /SECRET-CONTENT/);
-  assert.ok(events.some((e) => e.progress?.phase === "completed"));
+  const completed = events.find(
+    (e) => e.progress?.phase === "completed" && e.progress.tool === "create_file",
+  );
+  assert.equal(completed.progress.detail, "Created index.html.");
 });
 test("Arena SSE", async (t) => {
   t.mock.method(
@@ -240,10 +243,11 @@ test("provider stream error during a file task retries once with a shorter file"
   assert.ok(events.some((event) => event.delta === "Files panel: index.html\n\n"));
   assert.ok(events.some((event) => event.delta === "Created index.html"));
 });
-test("provider timeout during a file task retries once with a shrunken budget", async () => {
+test("provider timeout during a file task retries once with a shorter-file instruction", async () => {
   // Regression: "Make me a saas" waited 111s = 2 x 55s. The 55s total abort
   // killed a slow-but-healthy generation and the retry repeated the same
-  // 16000-token job. Retries must shrink the budget and shorten the file.
+  // oversized job. Arena caps one response at 4000 tokens, so the budget
+  // is clamped to the cap up front and the retry asks for a shorter file.
   let attempts = 0;
   const events = [];
   const fileTool = tool(
@@ -263,14 +267,14 @@ test("provider timeout during a file task retries once with a shrunken budget", 
     async (payload) => {
       attempts++;
       if (attempts === 1) {
-        assert.equal(payload.max_tokens, 16000);
+        assert.equal(payload.max_tokens, 4000);
         throw Object.assign(Error("Arena timed out. Please retry."), {
           code: "ARENA_TIMEOUT",
           safe: true,
         });
       }
       if (attempts === 2) {
-        assert.equal(payload.max_tokens, 8000);
+        assert.equal(payload.max_tokens, 4000);
         assert.match(payload.messages.at(-1).content, /did not complete while the provider was generating/);
         assert.match(payload.messages.at(-1).content, /shorter, complete file/);
         return {
@@ -436,10 +440,12 @@ test("zip delivered under a mismatched intent still closes gracefully when wrap-
     ),
   );
 });
-test("output truncation on a plain chat retries once with a raised budget", async () => {
+test("output truncation on a plain chat retries once at the cap", async () => {
   // Regression: a long plain-text answer (game written as chat) truncated
-  // at the small chat budget and failed outright because the truncation
-  // retry only applied to file tasks.
+  // at the chat budget and failed outright because the truncation retry
+  // only applied to file tasks. Arena's 4000-token cap is hard, so the
+  // retry cannot raise the budget — it asks for a concise finish instead
+  // (streamed truncations continue; see the next test).
   let attempts = 0;
   const events = [];
   await turn(
@@ -453,7 +459,7 @@ test("output truncation on a plain chat retries once with a raised budget", asyn
       attempts++;
       if (attempts === 1)
         throw Object.assign(Error("truncated"), { code: "OUTPUT_TRUNCATED", safe: true });
-      assert.equal(payload.max_tokens, 8000);
+      assert.equal(payload.max_tokens, 4000);
       assert.match(payload.messages.at(-1).content, /more concise answer/);
       return { content: "A concise complete essay." };
     },
@@ -461,6 +467,46 @@ test("output truncation on a plain chat retries once with a raised budget", asyn
   );
   assert.equal(attempts, 2);
   assert.ok(events.some((event) => event.delta === "A concise complete essay."));
+});
+test("streamed truncation continues from the stopping point, still at the cap", async () => {
+  // Arena caps one response at 4000 tokens. When a plain answer is cut
+  // there after part already streamed, raising the budget is impossible;
+  // turn() must continue in a fresh response from the exact stopping
+  // point so the streamed parts append into one complete answer.
+  let attempts = 0;
+  const events = [];
+  await turn(
+    {
+      model: "mock",
+      max_tokens: 16000,
+      messages: [{ role: "user", content: "Write a long essay about ocean tides" }],
+    },
+    [],
+    async (payload, emit) => {
+      attempts++;
+      assert.equal(payload.max_tokens, 4000);
+      if (attempts === 1) {
+        emit({ delta: "Part one. " });
+        throw Object.assign(Error("truncated"), {
+          code: "OUTPUT_TRUNCATED",
+          safe: true,
+          partialContent: "Part one. ",
+          partialToolCall: false,
+        });
+      }
+      assert.equal(payload.messages.at(-2).role, "assistant");
+      assert.equal(payload.messages.at(-2).content, "Part one. ");
+      assert.match(
+        payload.messages.at(-1).content,
+        /Continue exactly where your previous response stopped/,
+      );
+      return { content: "Part two." };
+    },
+    (event) => events.push(event),
+  );
+  assert.equal(attempts, 2);
+  assert.ok(events.some((event) => event.delta === "Part one. "));
+  assert.ok(events.some((event) => event.delta === "Part two."));
 });
 test("saas requests are file tasks with one compact retry after truncation", async () => {
   let attempts = 0;
@@ -551,7 +597,7 @@ test("streamed tool fragments feed the following model request", async (t) => {
   );
   assert.deepEqual(args, [
     { step: "echo", progress: { tool: "echo", phase: "started" } },
-    { progress: { tool: "echo", phase: "completed" } },
+    { progress: { tool: "echo", phase: "completed", detail: "Done." } },
     { delta: "finished" },
   ]);
 });
@@ -566,7 +612,68 @@ test("tool failures close their live progress step", async () => {
   );
   assert.ok(events.some((event) => event.progress?.phase === "started"));
   assert.ok(events.some((event) => event.progress?.phase === "failed"));
+  const failed = events.find((event) => event.progress?.phase === "failed");
+  assert.equal(failed.progress.detail, "This step didn't complete.");
   assert.ok(events.every((event) => !JSON.stringify(event).includes("private detail")));
+});
+test("completed progress carries the outcome; safe failures carry their message", async () => {
+  const events = [];
+  let rounds = 0;
+  await turn(
+    {
+      model: "mock",
+      messages: [{ role: "user", content: "Make a zip" }],
+    },
+    [
+      tool(
+        "create_zip",
+        "Create a ZIP",
+        { files: { type: "array", items: { type: "object" } } },
+        ["files"],
+        () => ({ name: "Nexus-files.zip", files: 3, bytes: 2048, downloaded: true }),
+      ),
+      tool("fetch_url", "Fetch", { url: string() }, ["url"], () => {
+        throw Object.assign(Error("Download has reached the 5 MB limit."), { safe: true });
+      }),
+    ],
+    async (payload) => {
+      rounds++;
+      if (payload.messages.at(-1).role === "tool") return { content: "done" };
+      return {
+        content: "",
+        tool_calls: [
+          {
+            id: "zip",
+            function: {
+              name: "create_zip",
+              arguments: JSON.stringify({ files: [{ name: "a.txt" }] }),
+            },
+          },
+          {
+            id: "fetch",
+            function: {
+              name: "fetch_url",
+              arguments: JSON.stringify({ url: "https://example.com/big" }),
+            },
+          },
+        ],
+      };
+    },
+    (event) => events.push(event),
+  );
+  assert.equal(rounds, 2);
+  const completed = events.find(
+    (e) => e.progress?.phase === "completed" && e.progress.tool === "create_zip",
+  );
+  assert.equal(
+    completed.progress.detail,
+    "Built Nexus-files.zip with 3 files (2 KB).",
+  );
+  const failed = events.find(
+    (e) => e.progress?.phase === "failed" && e.progress.tool === "fetch_url",
+  );
+  assert.equal(failed.progress.detail, "Download has reached the 5 MB limit.");
+  assert.doesNotMatch(JSON.stringify(events), /SECRET|a\.txt.*content/i);
 });
 test("plain chat fallback", async (t) => {
   t.mock.method(globalThis, "fetch", async (url, o) =>

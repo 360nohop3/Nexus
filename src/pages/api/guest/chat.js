@@ -11,7 +11,7 @@ import { allowed } from "../../../lib/access.mjs";
 import { complete, turn } from "../../../lib/core.mjs";
 import { registry } from "../../../lib/tools.mjs";
 import { validateMessages } from "../../../lib/messages.mjs";
-import { credentials, failure, arenaMessage } from "../../../lib/arena.js";
+import { credentials, failure, arenaMessage, OUTPUT_CAP } from "../../../lib/arena.js";
 // Seeding prior outputs must never break a turn: connector/zip intents
 // get whatever valid prior files exist, everyone else an empty map.
 function safePrevious(outputs) {
@@ -68,9 +68,13 @@ export default async function handler(req, res) {
       model,
       messages: checked.messages,
       ...(archiveEdit ? {archiveEdit} : {}),
-      // NEXUS ceiling, not a guarantee of provider capacity.
-      // Provider/model limits may still be lower; explicit smaller settings do not reduce this floor.
-      max_tokens: fileTask ? 16000 : max_tokens || 8000,
+      // Arena caps one response at OUTPUT_CAP tokens, so asking for more
+      // only truncates earlier. Request the cap (or any explicit smaller
+      // setting); core.mjs continues long plain answers across responses.
+      max_tokens: Math.min(
+        fileTask ? OUTPUT_CAP : max_tokens || OUTPUT_CAP,
+        OUTPUT_CAP,
+      ),
       ...(temperature == null ? {} : { temperature }),
       ...(top_p == null ? {} : { top_p }),
     };

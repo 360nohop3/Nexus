@@ -235,7 +235,7 @@ test("upload and fallback chat", async (t) => {
   assert.equal((await call(chat, { body })).statusCode, 422);
 });
 import { limited } from "../src/lib/http.mjs";
-test("HTML file requests receive the maximum 16000-token budget and complete a downloadable artifact", async (t) => {
+test("HTML file requests receive the 4000-token Arena cap budget and complete a downloadable artifact", async (t) => {
   process.env.ARENA_API_KEY = "fixture";
   t.after(() => delete process.env.ARENA_API_KEY);
   const sent = [];
@@ -280,13 +280,13 @@ test("HTML file requests receive the maximum 16000-token budget and complete a d
     },
   });
   assert.equal(result.statusCode, 200);
-  assert.equal(sent[0].max_tokens, 16000);
+  assert.equal(sent[0].max_tokens, 4000);
   assert.equal(result.data.artifacts.length,1);
   assert.equal(Buffer.from(result.data.artifacts[0].data,"base64").toString(),"<!doctype html><h1>Sample</h1>");
   assert.ok(result.data.text.includes("Files panel: index.html"));
   assert.ok(result.data.text.includes("Created index.html."));
 });
-test("saas requests receive the maximum 16000-token budget, not the 4000 chat default", async (t) => {
+test("saas requests receive the 4000-token Arena cap budget", async (t) => {
   process.env.ARENA_API_KEY = "fixture";
   t.after(() => delete process.env.ARENA_API_KEY);
   const sent = [];
@@ -329,11 +329,11 @@ test("saas requests receive the maximum 16000-token budget, not the 4000 chat de
     },
   });
   assert.equal(result.statusCode, 200);
-  assert.equal(sent[0].max_tokens, 16000);
+  assert.equal(sent[0].max_tokens, 4000);
   assert.equal(result.data.artifacts.length, 1);
   assert.ok(result.data.text.includes("Files panel: index.html"));
 });
-test("game requests receive the 16000-token file budget, not the chat default", async (t) => {
+test("game requests receive the 4000-token cap budget, not a smaller chat default", async (t) => {
   // Regression: "Make a game which is actually enjoyable" was not detected
   // as a file task (no html/app keyword), so it got the small chat budget
   // and failed with "reached its output limit".
@@ -378,10 +378,10 @@ test("game requests receive the 16000-token file budget, not the chat default", 
     },
   });
   assert.equal(result.statusCode, 200);
-  assert.equal(sent[0].max_tokens, 16000);
+  assert.equal(sent[0].max_tokens, 4000);
   assert.equal(result.data.artifacts.length, 1);
 });
-test("chat accepts the UI's 16k output limit and rejects larger values", async (t) => {
+test("chat output is clamped to Arena's 4000-token cap and oversized values are rejected", async (t) => {
   process.env.ARENA_API_KEY = "fixture";
   t.after(() => delete process.env.ARENA_API_KEY);
   const sent = [];
@@ -398,7 +398,7 @@ test("chat accepts the UI's 16k output limit and rejects larger values", async (
     max_tokens: 12000,
   };
   assert.equal((await call(chat, { body })).statusCode, 200);
-  assert.equal(sent[0].max_tokens, 12000);
+  assert.equal(sent[0].max_tokens, 4000);
   assert.equal(
     (await call(chat, { body: { ...body, max_tokens: 16001 } })).statusCode,
     400,

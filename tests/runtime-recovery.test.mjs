@@ -30,9 +30,9 @@ for(const alternate of [false,true]) test(`budget rejection keeps schemas, negot
   const h=harness(t,[{error},{message:{tool_calls:[call,call]}},{message:{content:'done'}}]);
   await h.run();
   assert.equal(h.requests.length,3);
-  assert.equal(h.requests[0].max_tokens,16000);
+  assert.equal(h.requests[0].max_tokens,4000);
   assert.equal(h.requests[1].max_tokens,alternate?undefined:2048);
-  assert.equal(h.requests[1].max_completion_tokens,alternate?16000:undefined);
+  assert.equal(h.requests[1].max_completion_tokens,alternate?4000:undefined);
   assert.ok(h.requests.every(r=>r.tools.length===3));
   assert.equal(h.events.filter(e=>e.artifact).length,1);
 });
@@ -40,7 +40,7 @@ test('lower cap plus repeated truncation cannot deliver a syntactically valid pa
   const length={finish_reason:'length',message:{tool_calls:[call]}};
   const h=harness(t,[{error:{param:'max_tokens',message:'maximum is 1024'}},length,length]);
   await assert.rejects(h.run(),/output limit/);
-  assert.deepEqual(h.requests.map(r=>r.max_tokens),[16000,1024,1024]);
+  assert.deepEqual(h.requests.map(r=>r.max_tokens),[4000,1024,1024]);
   assert.ok(!h.events.some(e=>e.artifact || e.step));
 });
 test('truncated second argument blocks the entire batch',async t=>{
@@ -120,4 +120,26 @@ test('local archive edit protocol cannot call the fresh ZIP builder',async()=>{
     assert.equal(request.archiveEdit,undefined);
     return {tool_calls:[call]};
   },()=>{}),/No ZIP edited/);
+});
+
+test('429 responses honor Retry-After before retrying', async t => {
+  let calls = 0;
+  const started = Date.now();
+  t.mock.method(globalThis, 'fetch', async () => {
+    calls++;
+    if (calls === 1)
+      return new Response(JSON.stringify({ error: { message: 'slow down' } }), {
+        status: 429,
+        headers: { 'Retry-After': '1' },
+      });
+    return Response.json({ choices: [{ message: { content: 'ok' } }] });
+  });
+  const out = await complete(
+    { base: 'https://fixture.invalid', key: 'test' },
+    { model: 'm', messages: [{ role: 'user', content: 'hi' }] },
+    () => {},
+  );
+  assert.equal(out.content, 'ok');
+  assert.equal(calls, 2);
+  assert.ok(Date.now() - started >= 950, 'waited for Retry-After');
 });
