@@ -320,10 +320,10 @@ export async function turn(payload, tools, model, emit, available = new Map()) {
   const target = archiveEdit ? undefined : intent(query);
   if (
     target === "create_file" &&
-    /\b(?:html|website|web\s?page|web\s?site|landing\s?page)\b/i.test(query)
+    /\b(?:html|website|web\s?page|web\s?site|landing\s?page|saas|web[ -]?app|web[ -]?platform|dashboard|app|application)\b/i.test(query)
   )
     messages[0].content +=
-      "\nFor a website request, create one concise, self-contained index.html with inline CSS and JavaScript. Keep the design polished but the source compact, and put the complete file in the create_file tool call.";
+      "\nFor a website or app request, create one concise, self-contained index.html with inline CSS and JavaScript. Keep the design polished but the source compact, and put the complete file in the create_file tool call.";
   const find = (name) => tools.find((t) => t.spec.function.name === name);
   const specs = tools.map((t) => t.spec);
   let mode = modeFor(payload.model),

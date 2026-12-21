@@ -31,6 +31,11 @@ const cases = {
     "Create a sample website html",
     "make a simple web page",
     "build a landing page in HTML",
+    "Make me a simple saas",
+    "make me a simple saas app",
+    "create a web dashboard",
+    "build a web app for tracking habits",
+    "develop an app for scheduling",
   ],
   text_to_speech: ["read this aloud", "text to speech: test", "read it aloud"],
   fetch_url: [
@@ -63,6 +68,10 @@ const cases = {
     "read the docs",
     "what is an image format",
     "create a python script to zip files",
+    "how do I build a saas app",
+    "what is a saas dashboard?",
+    "explain saas applications",
+    "make an apple pie",
   ],
 };
 for (const [name, list] of Object.entries(cases))
