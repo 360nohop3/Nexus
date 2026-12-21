@@ -33,12 +33,21 @@ export async function retry(fn) {
       await new Promise((r) => setTimeout(r, 250 * 2 ** i));
     }
 }
+// Chat generations are bounded by inactivity, not total time: a large file
+// tool call can legitimately stream for over a minute, so aborting at a
+// fixed total (the old 55s) killed healthy slow generations. The idle timer
+// resets on every chunk; the ceiling keeps one attempt bounded so a single
+// shrinking retry still fits the route's 240s limit (2 x ceiling < 240s).
+export const STREAM_IDLE_MS = 60000;
+export const STREAM_CEILING_MS = 100000;
 export async function request(url, options = {}, ms = 15000) {
   return retry(async () => {
     const r = await fetch(url, {
       ...options,
       redirect: "error",
-      signal: AbortSignal.timeout(ms),
+      // A caller-managed signal (idle/ceiling timers in readCompletion)
+      // wins; other callers keep the fixed total timeout.
+      signal: options.signal ?? AbortSignal.timeout(ms),
     });
     if (!r.ok) {
       if ([400, 422].includes(r.status) && url.endsWith("/chat/completions")) {
@@ -124,8 +133,27 @@ export async function complete(auth, payload, emit) {
   }
 }
 async function readCompletion(auth, payload, emit) {
-  const send = (usage = false) =>
-    request(
+  // One controller per send(): idle timer (reset per chunk) + total ceiling.
+  // Fallback sends replace the flight and clear the previous timers.
+  let flight;
+  const stopFlight = () => {
+    if (!flight) return;
+    clearTimeout(flight.idle);
+    clearTimeout(flight.ceiling);
+    flight = undefined;
+  };
+  const send = (usage = false) => {
+    stopFlight();
+    const controller = new AbortController();
+    const current = { controller, idle: undefined, ceiling: undefined, arm: undefined };
+    current.arm = () => {
+      clearTimeout(current.idle);
+      current.idle = setTimeout(() => controller.abort(), STREAM_IDLE_MS);
+    };
+    current.arm();
+    current.ceiling = setTimeout(() => controller.abort(), STREAM_CEILING_MS);
+    flight = current;
+    return request(
       auth.base + "/chat/completions",
       {
         method: "POST",
@@ -138,15 +166,17 @@ async function readCompletion(auth, payload, emit) {
           stream: true,
           ...(usage ? { stream_options: { include_usage: true } } : {}),
         }),
+        signal: controller.signal,
       },
-      55000,
+      STREAM_CEILING_MS,
     );
+  };
   let response;
   try {
     try {
       response = await send(true);
     } catch (e) {
-      if (![400, 422].includes(e.status)) throw e;
+      if (![400, 422].includes(e.status)) { stopFlight(); throw e; }
       response = await send();
     }
   } catch (e) {
@@ -154,9 +184,11 @@ async function readCompletion(auth, payload, emit) {
       !payload.tools ||
       ![400, 422].includes(e.status) ||
       payload.messages.some((m) => m.role === "tool")
-    )
+    ) {
+      stopFlight();
       throw e;
-    if (payload[managed]) throw e;
+    }
+    if (payload[managed]) { stopFlight(); throw e; }
     payload.messages[0] = {
       ...payload.messages[0],
       content: payload.messages[0].content + protocol(payload.tools),
@@ -165,6 +197,7 @@ async function readCompletion(auth, payload, emit) {
     emit({ notice: "Tools run in compatibility mode for this model." });
     response = await send();
   }
+  try {
   if (response.headers.get("content-type")?.includes("application/json")) {
     const v = await response.json();
     if (v?.error)
@@ -260,6 +293,9 @@ async function readCompletion(auth, payload, emit) {
   read: for await (const chunk of response.body.pipeThrough(
     new TextDecoderStream(),
   )) {
+    // Steady progress: push the inactivity deadline out. Only silence
+    // (no chunk for STREAM_IDLE_MS) or the ceiling aborts the stream.
+    flight?.arm();
     buf += chunk;
     const lines = buf.split("\n");
     buf = lines.pop();
@@ -291,6 +327,11 @@ async function readCompletion(auth, payload, emit) {
   if (calls.length && finishReason && !["stop","tool_calls","function_call"].includes(finishReason)) throw invalidResponse();
   validateCalls(calls);
   return { content, usage, resolved, tool_calls: calls };
+  } finally {
+    // Always disarm the idle/ceiling timers, including on error paths, so
+    // no stray timer can abort a later request or hold the process open.
+    stopFlight();
+  }
 }
 // Short, user-safe summary shown next to a running tool step. Deliberately
 // excludes raw code, prompts and credentials: file names, hosts and line
@@ -460,12 +501,25 @@ export async function turn(payload, tools, model, emit, available = new Map()) {
           (transientStreamError ||
             ["EMPTY_PROVIDER_RESPONSE", "INTERRUPTED_PROVIDER_STREAM", "ARENA_CONNECTION", "ARENA_TIMEOUT"].includes(e.code))) {
         generationRetries++;
-        if (fileTask && e.code === "PROVIDER_STREAM_ERROR")
+        if (fileTask && ["PROVIDER_STREAM_ERROR", "ARENA_TIMEOUT"].includes(e.code)) {
+          // Shrink the retry instead of repeating the same oversized
+          // generation: cap the output budget and ask for a shorter file.
+          // (Repeating a timed-out 16k-token generation just times out again
+          // — 2 x 55s in the reported screenshot.)
+          const field =
+            payload.max_tokens != null
+              ? "max_tokens"
+              : payload.max_completion_tokens != null
+                ? "max_completion_tokens"
+                : "max_tokens";
+          if (Number.isFinite(payload[field]) && payload[field] > 8000)
+            payload[field] = 8000;
           messages.push({
             role: "system",
             content:
-              "The previous file-generation attempt failed while the provider was generating it, likely because the file took too long to produce. Retry once with a shorter, complete file: keep the source compact, put the complete file in the tool call, and do not truncate it.",
+              "The previous file-generation attempt did not complete while the provider was generating it, likely because the file took too long to produce. Retry once with a shorter, complete file: keep the source compact, put the complete file in the tool call, and do not truncate it.",
           });
+        }
         continue;
       }
       if (

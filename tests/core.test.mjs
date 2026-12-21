@@ -1,11 +1,17 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { turn, tool, string, complete } from "../src/lib/core.mjs";
+import { turn, tool, string, complete, STREAM_IDLE_MS, STREAM_CEILING_MS } from "../src/lib/core.mjs";
 import { observe } from "../src/lib/capabilities.mjs";
 const call = (args) => ({
   tool_calls: [
     { id: "a", function: { name: "echo", arguments: JSON.stringify(args) } },
   ],
+});
+test("stream timeouts are idle-based and two attempts fit the route limit", () => {
+  // The old fixed 55s total abort killed slow-but-streaming generations.
+  assert.ok(STREAM_IDLE_MS < STREAM_CEILING_MS);
+  assert.ok(STREAM_IDLE_MS >= 30000, "idle window must tolerate slow first tokens");
+  assert.ok(STREAM_CEILING_MS * 2 < 240000, "attempt + one retry must fit maxDuration 240s");
 });
 test("registered schemas are still sent for models cached as chat-only", async () => {
   observe("known-chat-only", "none");
@@ -212,7 +218,60 @@ test("provider stream error during a file task retries once with a shorter file"
           status: 503,
         });
       if (attempts === 2) {
-        assert.match(payload.messages.at(-1).content, /failed while the provider was generating/);
+        assert.match(payload.messages.at(-1).content, /did not complete while the provider was generating/);
+        assert.match(payload.messages.at(-1).content, /shorter, complete file/);
+        return {
+          tool_calls: [
+            {
+              id: "file",
+              function: {
+                name: "create_file",
+                arguments: JSON.stringify({ name: "index.html", content: "<h1>Hi</h1>" }),
+              },
+            },
+          ],
+        };
+      }
+      return { content: "Created index.html" };
+    },
+    (event) => events.push(event),
+  );
+  assert.equal(attempts, 3);
+  assert.ok(events.some((event) => event.delta === "Files panel: index.html\n\n"));
+  assert.ok(events.some((event) => event.delta === "Created index.html"));
+});
+test("provider timeout during a file task retries once with a shrunken budget", async () => {
+  // Regression: "Make me a saas" waited 111s = 2 x 55s. The 55s total abort
+  // killed a slow-but-healthy generation and the retry repeated the same
+  // 16000-token job. Retries must shrink the budget and shorten the file.
+  let attempts = 0;
+  const events = [];
+  const fileTool = tool(
+    "create_file",
+    "Create a file",
+    { name: string(), content: string() },
+    ["name", "content"],
+    ({ name }) => ({ name, downloaded: true }),
+  );
+  await turn(
+    {
+      model: "mock",
+      max_tokens: 16000,
+      messages: [{ role: "user", content: "Make me a saas" }],
+    },
+    [fileTool],
+    async (payload) => {
+      attempts++;
+      if (attempts === 1) {
+        assert.equal(payload.max_tokens, 16000);
+        throw Object.assign(Error("Arena timed out. Please retry."), {
+          code: "ARENA_TIMEOUT",
+          safe: true,
+        });
+      }
+      if (attempts === 2) {
+        assert.equal(payload.max_tokens, 8000);
+        assert.match(payload.messages.at(-1).content, /did not complete while the provider was generating/);
         assert.match(payload.messages.at(-1).content, /shorter, complete file/);
         return {
           tool_calls: [
