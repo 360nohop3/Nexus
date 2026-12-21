@@ -141,10 +141,24 @@ addEventListener("DOMContentLoaded", () => {
     else if (!anchor && !filesButton.isConnected)
       document.body.append(filesButton);
   }
-  new MutationObserver(place).observe(document.getElementById("nexus-root"), {
+  const root = document.getElementById("nexus-root");
+  new MutationObserver(place).observe(root, {
     childList: true,
     subtree: true,
   });
+  const expandLiveTimelines = () => {
+    for (const timeline of document.querySelectorAll(".answer .timeline")) {
+      const answer = timeline.closest(".answer");
+      const disclosure = timeline.parentElement;
+      if (answer?.querySelector(".animate-spin") && disclosure?.tagName === "DETAILS")
+        disclosure.open = true;
+    }
+  };
+  new MutationObserver(expandLiveTimelines).observe(root, {
+    childList: true,
+    subtree: true,
+  });
+  expandLiveTimelines();
   place();
   filesButton.onclick = () => showPanel(panel.hidden);
   panel.querySelector("header button").onclick = () => showPanel(false);
@@ -184,11 +198,16 @@ window.nexusChat = async (id, update, body) => {
   const attached=archives.get(localFiles);
   const images = pendingImages;
   pendingImages = [];
+  let timeline;
   try {
+    const { ActivityTimeline, activityLabel } = await import("./chat-progress.mjs");
+    timeline = new ActivityTimeline((steps) => update(id, { steps }));
+    timeline.start("Preparing your request", "Checking chat context and attachments.");
     const source = await prepare(body, state, attached,hadZip);
     void loadCapabilities(body.model);
     const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(240000)]);
     for(let pass=0;pass<2;pass++) {
+    timeline.start("Waiting for AI response", "Request sent to the selected model.");
     const serialized = JSON.stringify({ ...withImages(body, images), stream: true });
     if(new TextEncoder().encode(serialized).length>4194304) throw Error('Chat exceeds 4 MiB. Remove images or narrow the ZIP; the manifest was not truncated.');
     const r = await fetch("/api/guest/chat", {
@@ -220,12 +239,20 @@ window.nexusChat = async (id, update, body) => {
       }
       throw Error("Chat API returned an unexpected response.");
     }
-    let text = "", usedTool = false;
+    let text = "", usedTool = false, responseStarted = false;
     const { consumeNdjson } = await import("./chat-stream.mjs");
     const result = await consumeNdjson(r.body, (e) => {
       if (e.step || e.artifact || e.job) usedTool = true;
+      if (e.progress?.phase === "started")
+        timeline.start(activityLabel(e.progress.tool), "Running this action…");
+      else if (e.progress?.phase === "completed") timeline.finish("Complete");
+      else if (e.progress?.phase === "failed")
+        timeline.finish("Action did not complete; see the reply for details.");
       if (e.error) throw Error(text && !source?.editing ? text + "\n" + e.error : e.error);
-      if (e.done) return true;
+      if (e.done) {
+        timeline.finish("Response ready");
+        return true;
+      }
       if (e.mode) setMode(e.mode);
       if (e.notice) modeLabel.textContent = e.notice;
       if (e.job) window.nexusPoll(e.job);
@@ -253,12 +280,14 @@ window.nexusChat = async (id, update, body) => {
           },
         });
       }
-      if (e.delta && !(source && e.delta.trim() === "Tools run in compatibility mode for this model.")) text += e.delta;
-      if (!source?.editing) update(id, {
-        text: e.step
-          ? text + "\n\n" + e.step.replaceAll("_", " ") + "…"
-          : text,
-      });
+      if (e.delta && !(source && e.delta.trim() === "Tools run in compatibility mode for this model.")) {
+        text += e.delta;
+        if (!responseStarted && !e.notice) {
+          responseStarted = true;
+          timeline.start("Writing the response", "The model is composing its reply.");
+        }
+      }
+      if (!source?.editing) update(id, { text });
     });
     if(source && /^<nexus-(?:read|zip-edits)>/.test(text.trim()) &&
        body.messages.slice(0,-1).some(m=>m.content.includes(text.trim())))
@@ -270,10 +299,14 @@ window.nexusChat = async (id, update, body) => {
       throw Error('Incomplete ZIP read request. Ask for one exact path.');
     }
     const finalText = await applyZipEdits(text, state, source);
+    timeline.finish("Response ready");
     if (finalText !== text) update(id, { text: finalText });
     remember(state);
     return { ...result, text: finalText };
     }
+  } catch (error) {
+    timeline?.finish(error.name === "AbortError" ? "Cancelled" : "Stopped early");
+    throw error;
   } finally {
     nexusRuns.delete(id);
   }

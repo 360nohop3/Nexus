@@ -534,6 +534,7 @@ export async function turn(payload, tools, model, emit, available = new Map()) {
       count++;
       const t = tools.find((t) => t.spec.function.name === c.function.name);
       let data;
+      let runningTool = false;
       try {
         data = await measured(t?.spec.function.name || "invalid", async () => {
           let args;
@@ -553,7 +554,11 @@ export async function turn(payload, tools, model, emit, available = new Map()) {
             if (executed.has(key)) throw streamFailure("DUPLICATE_TOOL", "Duplicate request skipped; check the Files panel.");
             executed.add(key);
           }
-          emit({ step: c.function.name });
+          runningTool = true;
+          emit({
+            step: c.function.name,
+            progress: { tool: c.function.name, phase: "started" },
+          });
           return t.run(
             args,
             (event) => {
@@ -565,7 +570,15 @@ export async function turn(payload, tools, model, emit, available = new Map()) {
             available,
           );
         });
+        if (runningTool) {
+          runningTool = false;
+          emit({ progress: { tool: c.function.name, phase: "completed" } });
+        }
       } catch (e) {
+        if (runningTool) {
+          runningTool = false;
+          emit({ progress: { tool: c.function.name, phase: "failed" } });
+        }
         data = {
           error: e.safe
             ? e.message
