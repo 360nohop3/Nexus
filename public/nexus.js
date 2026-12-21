@@ -395,7 +395,9 @@ window.nexusChat = async (id, update, body) => {
     const source = await prepare(body, state, attached,hadZip);
     feed?.finish("Request and attachments are ready to send.");
     void loadCapabilities(body.model);
-    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(240000)]);
+    // Route ceiling is 240s; the extra grace lets the server's own
+    // error arrive instead of a raw client "signal timed out".
+    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(290000)]);
     for(let pass=0;pass<2;pass++) {
     feed?.start(
       "Waiting for the model",
@@ -513,13 +515,13 @@ window.nexusChat = async (id, update, body) => {
     return { ...result, text: finalText };
     }
   } catch (error) {
-    feed?.endRun(
-      error.name === "AbortError" ? "stopped" : "failed",
-      error.name === "AbortError"
-        ? ""
-        : String(error.message || "Something went wrong."),
-    );
-    throw error;
+    const stopped = error.name === "AbortError";
+    const reason =
+      error.name === "TimeoutError"
+        ? "The model took too long to respond and the request timed out. Nothing after the last step above completed \u2014 please try again."
+        : String(error.message || "Something went wrong.");
+    feed?.endRun(stopped ? "stopped" : "failed", stopped ? "" : reason);
+    throw stopped || error.name !== "TimeoutError" ? error : new Error(reason);
   } finally {
     if (statusRecord) {
       clearInterval(statusRecord.timer);

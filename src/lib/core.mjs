@@ -30,7 +30,9 @@ export async function retry(fn) {
       return await fn();
     } catch (e) {
       if (i >= 2 || e.stop) throw e;
-      await new Promise((r) => setTimeout(r, 250 * 2 ** i));
+      await new Promise((r) =>
+        setTimeout(r, Math.min(e.retryAfterMs ?? 250 * 2 ** i, 30000)),
+      );
     }
 }
 // Chat generations are bounded by inactivity, not total time: a large file
@@ -40,6 +42,18 @@ export async function retry(fn) {
 // shrinking retry still fits the route's 240s limit (2 x ceiling < 240s).
 export const STREAM_IDLE_MS = 60000;
 export const STREAM_CEILING_MS = 100000;
+// Arena rate limits (4800 RPM / 40 RPS) reject with 429 + Retry-After.
+// Honor that header instead of retrying into another rejection.
+function retryAfterMs(header) {
+  if (!header) return undefined;
+  const seconds = Number(header);
+  if (Number.isFinite(seconds))
+    return Math.min(30000, Math.max(250, seconds * 1000));
+  const when = Date.parse(header);
+  return Number.isFinite(when)
+    ? Math.min(30000, Math.max(250, when - Date.now()))
+    : undefined;
+}
 export async function request(url, options = {}, ms = 15000) {
   return retry(async () => {
     const r = await fetch(url, {
@@ -58,6 +72,9 @@ export async function request(url, options = {}, ms = 15000) {
       throw Object.assign(Error("Provider returned HTTP " + r.status), {
         status: r.status,
         stop: r.status < 500 && r.status !== 429,
+        ...(r.status === 429
+          ? { retryAfterMs: retryAfterMs(r.headers.get("retry-after")) ?? 2000 }
+          : {}),
       });
     }
     return r;
@@ -95,6 +112,7 @@ function streamFailure(code, message, status) {
     ...(Number.isInteger(status) && status >= 400 && status <= 599
       ? { status }
       : {}),
+    ...(status === 429 ? { retryAfterMs: 2000 } : {}),
   });
 }
 function providerStatus(error) {
@@ -500,6 +518,7 @@ export async function turn(payload, tools, model, emit, available = new Map()) {
     if (field && Number.isFinite(payload[field]) && payload[field] > OUTPUT_CAP)
       payload = { ...payload, [field]: OUTPUT_CAP };
   }
+  const turnStartedAt = Date.now();
   let negotiated = false, delivered = false, budgetCap;
   const deliveredNames = [];
   const deliveredNotes = [];
@@ -593,10 +612,19 @@ export async function turn(payload, tools, model, emit, available = new Map()) {
       const transientStreamError =
         e.code === "PROVIDER_STREAM_ERROR" &&
         (!Number.isInteger(e.status) || e.status >= 500 || e.status === 429);
+      // Deadline guard: a retry must still leave room to surface its own
+      // error before the route's 240s ceiling kills the stream (the user
+      // otherwise just sees a raw client timeout, as in the reported
+      // 240s "signal timed out" screenshot).
       if (!visibleText && !count && !generationRetries &&
+          Date.now() - turnStartedAt < 120000 &&
           (transientStreamError ||
             ["EMPTY_PROVIDER_RESPONSE", "INTERRUPTED_PROVIDER_STREAM", "ARENA_CONNECTION", "ARENA_TIMEOUT"].includes(e.code))) {
         generationRetries++;
+        if (e.status === 429)
+          await new Promise((r) =>
+            setTimeout(r, Math.min(e.retryAfterMs ?? 2000, 30000)),
+          );
         if (fileTask && ["PROVIDER_STREAM_ERROR", "ARENA_TIMEOUT"].includes(e.code)) {
           // Shrink the retry instead of repeating the same oversized
           // generation: cap the output budget and ask for a shorter file.
@@ -623,7 +651,8 @@ export async function turn(payload, tools, model, emit, available = new Map()) {
         !archiveEdit &&
         !e.partialToolCall &&
         e.partialContent &&
-        continuations < 4
+        continuations < 4 &&
+        Date.now() - turnStartedAt < 150000
       ) {
         // A plain-text answer was cut at the hard per-response cap after
         // part of it already streamed. Raising the budget cannot help —

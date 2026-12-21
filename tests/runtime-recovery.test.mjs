@@ -121,3 +121,25 @@ test('local archive edit protocol cannot call the fresh ZIP builder',async()=>{
     return {tool_calls:[call]};
   },()=>{}),/No ZIP edited/);
 });
+
+test('429 responses honor Retry-After before retrying', async t => {
+  let calls = 0;
+  const started = Date.now();
+  t.mock.method(globalThis, 'fetch', async () => {
+    calls++;
+    if (calls === 1)
+      return new Response(JSON.stringify({ error: { message: 'slow down' } }), {
+        status: 429,
+        headers: { 'Retry-After': '1' },
+      });
+    return Response.json({ choices: [{ message: { content: 'ok' } }] });
+  });
+  const out = await complete(
+    { base: 'https://fixture.invalid', key: 'test' },
+    { model: 'm', messages: [{ role: 'user', content: 'hi' }] },
+    () => {},
+  );
+  assert.equal(out.content, 'ok');
+  assert.equal(calls, 2);
+  assert.ok(Date.now() - started >= 950, 'waited for Retry-After');
+});
