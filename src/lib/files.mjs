@@ -326,6 +326,8 @@ export const fileTool = (query, resolveFile = resolveSharedFile) =>
           hasZipSignature(file.buffer));
       const name =
         isZip && !/\.zip$/i.test(rawName) ? `${rawName}.zip` : rawName;
+      if (isZip && file.buffer.length > MAX_ARTIFACT_BYTES)
+        emit({delta: "This ZIP exceeds the 2 MB Files retention limit. Attach it locally to edit; public entry reads are still possible.\n"});
       if (isZip && file.buffer.length <= MAX_ARTIFACT_BYTES) {
         inspectZip(file.buffer);
         emit({ artifact: { name, data: file.buffer.toString("base64"), mime: "application/zip" } });

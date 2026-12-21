@@ -37,8 +37,8 @@ export function intent(text) {
   )
     return "create_file";
   if (
-    /^(?:make|create|build|write|generate)\b/.test(q) &&
-    /\b(?:html|website|web\s?page|web\s?site|landing\s?page)\b/.test(q)
+    /^(?:make|create|build|write|generate|develop)\b/.test(q) &&
+    /\b(?:html|website|web\s?page|web\s?site|landing\s?page|saas|web[ -]?app|web[ -]?platform|dashboard|app|application|downloadable (?:file|script)|(?:text|csv|json|markdown|code) file|[\w-]+\.(?:txt|csv|json|md|js|ts|py|css))\b/.test(q)
   )
     return "create_file";
 }

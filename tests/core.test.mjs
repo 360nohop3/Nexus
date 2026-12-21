@@ -137,6 +137,56 @@ test("file-generation output truncation gets one compact retry", async () => {
   assert.ok(events.some((event) => event.delta === "Created index.html"));
   assert.equal(result, undefined);
 });
+test("saas requests are file tasks with one compact retry after truncation", async () => {
+  let attempts = 0;
+  const events = [];
+  const fileTool = tool(
+    "create_file",
+    "Create a file",
+    { name: string(), content: string() },
+    ["name", "content"],
+    ({ name }) => ({ name, downloaded: true }),
+  );
+  const result = await turn(
+    {
+      model: "mock",
+      messages: [{ role: "user", content: "Make me a simple saas" }],
+    },
+    [fileTool],
+    async (payload) => {
+      attempts++;
+      assert.match(payload.messages[0].content, /self-contained index\.html/);
+      if (attempts === 1)
+        throw Object.assign(Error("truncated"), {
+          code: "OUTPUT_TRUNCATED",
+          safe: true,
+        });
+      if (attempts === 2) {
+        assert.match(payload.messages.at(-1).content, /reached the output limit/);
+        return {
+          tool_calls: [
+            {
+              id: "file",
+              function: {
+                name: "create_file",
+                arguments: JSON.stringify({
+                  name: "index.html",
+                  content: "<h1>Simple SaaS</h1>",
+                }),
+              },
+            },
+          ],
+        };
+      }
+      return { content: "Created index.html" };
+    },
+    (event) => events.push(event),
+  );
+  assert.equal(attempts, 3);
+  assert.ok(events.some((event) => event.delta === "Files panel: index.html\n\n"));
+  assert.ok(events.some((event) => event.delta === "Created index.html"));
+  assert.equal(result, undefined);
+});
 test("streamed tool fragments feed the following model request", async (t) => {
   let n = 0;
   const args = [];
@@ -174,7 +224,24 @@ test("streamed tool fragments feed the following model request", async (t) => {
     (p, e) => complete({}, p, e),
     (e) => args.push(e),
   );
-  assert.deepEqual(args, [{ step: "echo" }, { delta: "finished" }]);
+  assert.deepEqual(args, [
+    { step: "echo", progress: { tool: "echo", phase: "started" } },
+    { progress: { tool: "echo", phase: "completed" } },
+    { delta: "finished" },
+  ]);
+});
+test("tool failures close their live progress step", async () => {
+  const events = [];
+  let calls = 0;
+  await turn(
+    { model: "mock", messages: [{ role: "user", content: "hello" }] },
+    [tool("echo", "test", { x: string() }, ["x"], () => { throw Error("private detail"); })],
+    async () => calls++ === 0 ? call({ x: "ok" }) : { content: "done" },
+    (event) => events.push(event),
+  );
+  assert.ok(events.some((event) => event.progress?.phase === "started"));
+  assert.ok(events.some((event) => event.progress?.phase === "failed"));
+  assert.ok(events.every((event) => !JSON.stringify(event).includes("private detail")));
 });
 test("plain chat fallback", async (t) => {
   t.mock.method(globalThis, "fetch", async (url, o) =>

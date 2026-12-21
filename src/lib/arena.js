@@ -27,3 +27,15 @@ export function arenaMessage(status) {
 export function failure(res,status) {
   return res.status([401,402,403,429].includes(status) ? status : 502).json({error:arenaMessage(status)});
 }
+
+// Parse only explicit parameter diagnostics. Never log or echo a provider body.
+export function budgetFailure(error) {
+  const message = String(error?.message || '').slice(0, 2048);
+  const field = error?.param || message.match(/\bmax_(?:completion_)?tokens\b/i)?.[0];
+  if (!['max_tokens', 'max_completion_tokens'].includes(field)) return;
+  const alternate = field === 'max_tokens' && /(?:use|instead)[^\n]{0,24}max_completion_tokens/i.test(message);
+  const cap = Number(message.match(/(?:at most|less than or equal to|maximum(?: allowed)?(?: (?:is|of|value|output tokens))?|<=|up to|between \d+ and)\s*[:=]?\s*(\d{2,7})\b/i)?.[1]);
+  if (!alternate && !cap && !/too large|too high|exceed|unsupported|not supported/i.test(message)) return;
+  return Object.assign(Error('The model rejected the output budget. Try a smaller file or a model with a larger output limit.'),
+    { safe: true, code: 'OUTPUT_BUDGET', field, cap, alternate });
+}

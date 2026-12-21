@@ -130,3 +130,78 @@ test('missing Arena credentials identify deployment environment and redeploy',()
     assert.match(message,new RegExp('for '+env+'\\. Save, then redeploy','i'));
   }}finally{process.env=before}
 });
+
+import {archiveContext,restoreArchive,selectSource,supplyRead,validatedEdit,checkContext} from '../public/archive-turn.mjs';
+import {readExactEntry,pythonArchiveMount} from '../public/zip-browser.mjs';
+import {openZipEntry,searchZipEntries} from '../src/lib/sections.mjs';
+import {validateMessages} from '../src/lib/messages.mjs';
+test('active follow-ups and restored chat include complete manifest plus one exact bounded read',async()=>{
+  const state={chat:'first',outputs:new Map()};
+  await restoreArchive(state,fixture);
+  const restore=async chat=>chat==='first'?{file:fixture}:null;
+  const fresh={chat:'first',outputs:new Map()}, other={chat:'second',outputs:new Map()};
+  await restoreArchive(fresh,null,restore);
+  await restoreArchive(other,null,restore);
+  assert.equal(selectSource(other,'fix index.js'),null);
+  const full=await fullArchiveManifest(fixture);
+  for(const active of [state,state,fresh]){
+    const source=selectSource(active,'tell me more');
+    const context=await archiveContext(source,'tell me more');
+    assert.ok(context.text.includes(full));
+    const body={messages:[{role:'system',content:'task'},{role:'user',content:context.text},{role:'user',content:'tell me more'}]};
+    assert.equal(await supplyRead(body,source,'<nexus-read>{"path":"app/public/nexus.css"}</nexus-read>'),true);
+    assert.match(body.messages.at(-2).content,/body\{margin:0\}/);
+    assert.ok(body.messages[1].content.includes(full));
+    assert.equal(validateMessages(body.messages).error,undefined);
+    assert.doesNotMatch(JSON.stringify(body),/not-for-chat/);
+  }
+  assert.match(await readExactEntry(fixture,'app/public/NEXUS.css'),/not found: app\/public\/NEXUS.css/);
+  assert.match(await readExactEntry(fixture,'app/bad.txt'),/binary/);
+  assert.match(await readExactEntry(fixture,'app/.env'),/sensitive/);
+  assert.throws(()=>checkContext({messages:[{content:'a'.repeat(44001)}]}),/Narrow/);
+});
+test('credentials are omitted from excerpts, server search and Python mounts',async()=>{
+  const bytes=zipSync({'src/credentials.json':enc.encode('hidden-value'),'ok.txt':enc.encode('ok')});
+  const archive=file(bytes);
+  assert.deepEqual((await pythonArchiveMount(archive)).files.map(f=>f.name),['ok.txt']);
+  assert.match(await readExactEntry(archive,'src/credentials.json'),/sensitive/);
+  assert.throws(()=>openZipEntry(Buffer.from(bytes),'src/credentials.json'),/Sensitive/);
+  assert.equal(searchZipEntries(Buffer.from(bytes),'hidden-value').contentMatches.length,0);
+});
+test('source selection refuses ambiguous or stale files; attached and fetched-only edits verify every untouched entry',async()=>{
+  const bytes=Buffer.from(await fixture.arrayBuffer());
+  const encoded=bytes.toString('base64');
+  const state={chat:'x',outputs:new Map([['download.zip',encoded]])};
+  const plan='<nexus-zip-edits>'+JSON.stringify({operations:[{type:'add',path:'a.txt',content:'hello'},{type:'replace',path:'app/public/nexus.css',content:'body{}'}]})+'</nexus-zip-edits>';
+  const source=selectSource(state,'edit download.zip');
+  assert.equal(source.fetched,true);
+  state.zip=fixture;
+  assert.throws(()=>selectSource(state,'edit the ZIP'),/Choose one/);
+  const local=selectSource(state,'edit attached ZIP');
+  for(const selected of [local,source]){
+    const result=await validatedEdit(selected,state,plan);
+    const rebuilt=unzipSync(new Uint8Array(await result.blob.arrayBuffer()));
+    assert.equal(new TextDecoder().decode(rebuilt['a.txt']),'hello');
+    assert.equal(new TextDecoder().decode(rebuilt['app/public/nexus.css']),'body{}');
+    for(const [name,data] of Object.entries(unzipSync(new Uint8Array(bytes))))
+      if(name!=='app/public/nexus.css') assert.deepEqual(rebuilt[name],data);
+    await assert.rejects(validatedEdit(selected,state,'I created a file!'),/No complete/);
+  }
+  state.outputs.clear();
+  await assert.rejects(validatedEdit(source,state,plan),/unavailable/);
+  assert.throws(()=>selectSource(state,'edit missing.zip'),/Choose/);
+  state.outputs.set('large.zip','a'.repeat(2666672));
+  assert.throws(()=>selectSource(state,'edit large.zip'),/2 MB/);
+});
+test('text operations reject path collisions, malformed input, binary and output overflow',async()=>{
+  const replace={type:'replace',path:'app/public/nexus.css',content:'ok'};
+  for(const operations of [[replace,replace],[{...replace,path:'app/bad.txt'}],[{...replace,path:'missing.txt'}],[{...replace,content:'\0'}],[{...replace,type:'delete'}],[{...replace,type:'add',path:'/root.txt'}],[{...replace,content:'a'.repeat(2000001)}]])
+    await assert.rejects(editLocalZip(fixture,operations));
+  const full=file(zipSync(Object.fromEntries(Array.from({length:500},(_,i)=>[`${i}.txt`,enc.encode('a')]))));
+  await assert.rejects(editLocalZip(full,[{type:'add',path:'more.txt',content:'a'}]),/500 entry limit/);
+});
+test('unrelated attachments and public ZIP links need no local source',()=>{
+  const state={chat:'plain',outputs:new Map()};
+  assert.equal(selectSource(state,'review attached photo'),null);
+  assert.equal(selectSource(state,'read https://example.org/files.zip'),null);
+});

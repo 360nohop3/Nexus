@@ -1,3 +1,4 @@
+import { zipSync } from "fflate";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { publicAddress, download, readable, search, sharingCandidates, loginProtectedPage, driveConfirmationCandidates, resolveSharedFile } from "../src/lib/web.mjs";
@@ -40,7 +41,7 @@ test("Google Drive confirmation token is followed and a fetched archive is cache
   const fetchFile = async (url) => {
     calls++;
     if (calls === 1) return { url, type: "text/html", name: "", buffer: Buffer.from(html) };
-    return { url, type: "application/zip", name: "archive.zip", buffer: Buffer.from("PK\\x03\\x04") };
+    return { url, type: "application/zip", name: "archive.zip", buffer: Buffer.from(zipSync({"readme.txt":Buffer.from("ok")})) };
   };
   const raw = "https://drive.google.com/file/d/cache-fixture/view";
   const first = await resolveSharedFile(raw, fetchFile);
@@ -71,4 +72,55 @@ test("Tavily", async (t) => {
     Response.json({ results: [{ content: "yes" }] }),
   );
   assert.equal((await search({ query: "x" }))[0].text, "yes");
+});
+
+import { Readable } from 'node:stream';
+import { EventEmitter } from 'node:events';
+const driveLink = id=>`https://drive.google.com/file/d/${id}/view?resourcekey=public-fixture`;
+const validZip=Buffer.from(zipSync({'hello.txt':Buffer.from('ok')}));
+test('Drive redirects pin each public hop and reject private redirects', async()=>{
+  const addresses=[];
+  const resolve=async host=>[{address:host==='bad.invalid'?'127.0.0.1':'8.8.8.8'}];
+  let target='https://drive.usercontent.google.com/download?id=x';
+  const transport=(url,opts,receive)=>{
+    opts.lookup(url.hostname,{},(_,ip)=>addresses.push(ip));
+    const first=url.hostname==='drive.google.com';
+    const res=Readable.from(first?[]:[validZip]);
+    res.statusCode=first?302:200;
+    res.headers=first?{location:target}:{'content-type':'application/zip'};
+    receive(res);
+    return new EventEmitter();
+  };
+  const result=await download(driveLink('redirect'),resolve,{transport});
+  assert.deepEqual(result.buffer,validZip);
+  assert.deepEqual(addresses,['8.8.8.8','8.8.8.8']);
+  target='https://bad.invalid/download';
+  await assert.rejects(download(driveLink('redirect'),resolve,{transport}),/private/);
+  target='https://example.org:8888/download';
+  await assert.rejects(download(driveLink('redirect'),resolve,{transport}),/port/);
+});
+test('Drive follows confirmation on redirected host, keeps resource key and rejects login responses',async()=>{
+  let calls=0;
+  const fetchFile=async url=>{
+    calls++;
+    if(calls===1){
+      assert.match(url,/resourcekey=public-fixture/);
+      return {url:'https://drive.usercontent.google.com/download',type:'text/html',buffer:Buffer.from('<form action="/download"><input name="confirm" value="t"><input name="uuid" value="abc"><input name="id" value="x"></form>')};
+    }
+    assert.equal(new URL(url).searchParams.get('uuid'),'abc');
+    return {url:'https://accounts.google.com/login',type:'text/html',buffer:Buffer.from('login')};
+  };
+  await assert.rejects(resolveSharedFile(driveLink('confirmed-login'),fetchFile),/login/);
+  assert.equal(calls,2);
+});
+test('Drive errors do not conflate busy servers, missing files or rate limits',async()=>{
+  for(const [statusCode,expected] of [[503,/Could not download/],[404,/Shared file not found/],[429,/rate limit/],[403,/permission/]])
+    await assert.rejects(resolveSharedFile(driveLink('http'+statusCode),async()=>{throw Object.assign(Error('Busy'),{statusCode});}),expected);
+});
+test('incomplete ZIP never cached and successful entries evicted after three keys',async()=>{
+  let count=0;
+  const fetchFile=async url=>({url,type:'application/zip',buffer:++count===1?validZip.subarray(0,20):validZip});
+  await assert.rejects(resolveSharedFile(driveLink('bounded0'),fetchFile),/corrupt/);
+  for(const i of [0,0,1,2,3,0]) await resolveSharedFile(driveLink('bounded'+i),fetchFile);
+  assert.equal(count,6);
 });

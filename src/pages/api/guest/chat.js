@@ -44,20 +44,24 @@ export default async function handler(req, res) {
       .status(400)
       .json({ error: "Invalid chat settings or request size." });
   const streaming = body.stream === true;
+  const artifacts = [];
   let text = "";
   function emit(event) {
     if (res.destroyed) throw Error("Cancelled");
+    if (!streaming && event.artifact) artifacts.push(event.artifact);
     if (event.delta) text += event.delta;
     if (streaming) res.write(JSON.stringify(event) + "\n");
   }
   try {
-    const fileTask = intent(checked.text) === "create_file";
+    const archiveEdit = body.archiveEdit === true && checked.messages.some(m=>m.content?.startsWith?.("Previously attached ZIP data"));
+    const fileTask = archiveEdit || ["create_file", "create_zip"].includes(intent(checked.text));
     const payload = {
       model,
       messages: checked.messages,
-      // Match the UI's 16k setting. File generation gets at least 8k by default;
-      // explicit larger settings are honored, while smaller values cannot truncate artifacts prematurely.
-      max_tokens: fileTask ? Math.max(8000, max_tokens || 0) : max_tokens || 4000,
+      ...(archiveEdit ? {archiveEdit} : {}),
+      // NEXUS ceiling, not a guarantee of provider capacity.
+      // Provider/model limits may still be lower; explicit smaller settings do not reduce this floor.
+      max_tokens: fileTask ? 16000 : max_tokens || 4000,
       ...(temperature == null ? {} : { temperature }),
       ...(top_p == null ? {} : { top_p }),
     };
@@ -76,7 +80,7 @@ export default async function handler(req, res) {
     if (streaming) {
       emit({ done: true, usage, model });
       res.end();
-    } else res.json({ text, usage, model });
+    } else res.json({ text, usage, model, ...(artifacts.length ? { artifacts } : {}) });
   } catch (e) {
     if (res.destroyed) return;
     const code =

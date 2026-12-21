@@ -18,6 +18,14 @@ const validName = (name) => {
 function sendFile(name, content, emit, mime = "application/octet-stream") {
   const safe = validName(name);
   const bytes = Buffer.from(String(content ?? ""), "utf8");
+  if (typeof content !== "string" || bytes.toString("utf8") !== content)
+    fail("No complete text was supplied. Request a smaller file.");
+  if (/\.zip$/i.test(safe)) fail("Use create_zip for a validated ZIP download.");
+  if (/\.html?$/i.test(safe) && /<html\b/i.test(content) && !/<\/html\s*>/i.test(content))
+    fail("Incomplete HTML document. Request a shorter complete page with a closing html tag.");
+  if (/\.json$/i.test(safe)) {
+    try { JSON.parse(content); } catch { fail("Incomplete or invalid JSON file. Request a smaller complete file."); }
+  }
   if (bytes.length > MAX_ARTIFACT_BYTES)
     fail(
       "Generated file exceeds the 2 MB download limit. Split it into smaller files.",
@@ -130,6 +138,7 @@ export function previousFiles(rows = []) {
     total += bytes.length;
     if (total > MAX_ARTIFACT_BYTES || bytes.toString("base64") !== row.data)
       fail("Invalid or oversized output selection.");
+    if (files.has(validName(row.name))) fail("Duplicate output name. Choose one source.");
     files.set(validName(row.name), bytes);
   }
   return files;
