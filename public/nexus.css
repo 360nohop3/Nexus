@@ -787,3 +787,349 @@ body > #nexus-files-toggle {
     will-change: auto;
   }
 }
+
+/* Liquid Glass material system (inspiration: liquidglassdesign.com button
+   anatomy + freefrontend liquid-glass demos). Six parts: translucent fill
+   (backdrop blur+saturate), tint reserved for the primary action only,
+   a bright rim light (peaks top-left — on black it does most of the work),
+   a specular inset highlight, a soft ambient shadow, and springy
+   hover/press physics. The SVG displacement refraction from the demos is
+   Chromium-only and needs an external image, so the lens feel is
+   approximated with layered gradients + rim/specular shadows instead —
+   self-contained and cross-browser, with translucent fills as fallback.
+   Dark mode stays AMOLED: glass sits over pure black with a faint blue
+   ambient glow behind it for the blur to catch. */
+.app {
+  --glass-blur: blur(18px) saturate(160%);
+  --glass-blur-strong: blur(26px) saturate(180%);
+  --glass-fill: linear-gradient(135deg, rgba(255, 255, 255, 0.1), rgba(255, 255, 255, 0.035) 52%, rgba(255, 255, 255, 0.07));
+  --glass-rim: rgba(255, 255, 255, 0.14);
+  --glass-spec: inset 0 1px 0 rgba(255, 255, 255, 0.2), inset 0 -1px 0 rgba(255, 255, 255, 0.05);
+  --glass-tint: linear-gradient(135deg, rgba(74, 130, 255, 0.95), rgba(31, 92, 255, 0.78));
+  --spring: cubic-bezier(0.175, 0.885, 0.32, 1.35);
+}
+.app.light {
+  --glass-fill: linear-gradient(135deg, rgba(255, 255, 255, 0.62), rgba(255, 255, 255, 0.28) 52%, rgba(255, 255, 255, 0.48));
+  --glass-rim: rgba(255, 255, 255, 0.75);
+  --glass-spec: inset 0 1px 0 rgba(255, 255, 255, 0.85), inset 0 -1px 0 rgba(11, 18, 32, 0.05);
+  --glass-tint: linear-gradient(135deg, rgba(62, 119, 255, 0.95), rgba(31, 92, 255, 0.85));
+}
+/* Faint ambient colour behind the glass so fills have something to refract. */
+.app:not(.light) {
+  background-image: radial-gradient(640px 420px at 12% -8%, rgba(47, 107, 255, 0.16), transparent 62%), radial-gradient(760px 520px at 108% 112%, rgba(47, 107, 255, 0.11), transparent 62%);
+}
+.app.light {
+  background-image: radial-gradient(640px 420px at 12% -8%, rgba(31, 92, 255, 0.12), transparent 62%), radial-gradient(760px 520px at 108% 112%, rgba(31, 92, 255, 0.08), transparent 62%);
+}
+/* Shared frosted backdrop for every major surface. */
+.app :is(.sidebar, header, .composer, .timeline, .dropdown, .modal, .toast, .card, .tiles article, .question, .inspector) {
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+}
+.app :is(.dropdown, .modal, .composer) {
+  -webkit-backdrop-filter: var(--glass-blur-strong);
+  backdrop-filter: var(--glass-blur-strong);
+}
+/* Frame: sidebar / header / inspector become rim-lit glass slabs. */
+.app:not(.light) .sidebar,
+.app:not(.light) .inspector {
+  background: var(--glass-fill);
+  background-color: rgb(5 6 8 / 0.62);
+}
+.app.light .sidebar,
+.app.light .inspector {
+  background: var(--glass-fill);
+  background-color: rgb(255 255 255 / 0.55);
+}
+.app .sidebar {
+  border-right: 1px solid var(--glass-rim);
+  box-shadow: var(--glass-spec);
+}
+.app .inspector {
+  border-left: 1px solid var(--glass-rim);
+  box-shadow: var(--glass-spec);
+}
+.app:not(.light) header {
+  background: var(--glass-fill);
+  background-color: rgb(5 6 8 / 0.55);
+  border-bottom-color: var(--glass-rim);
+  box-shadow: var(--glass-spec), 0 10px 34px rgb(0 0 0 / 0.28);
+}
+.app.light header {
+  background: var(--glass-fill);
+  background-color: rgb(255 255 255 / 0.5);
+  border-bottom-color: rgb(11 18 32 / 0.1);
+  box-shadow: var(--glass-spec), 0 10px 34px rgb(11 18 32 / 0.1);
+}
+/* Composer dock: deep frosted glass with a glowing focus rim. */
+.app:not(.light) .composer {
+  background: var(--glass-fill);
+  background-color: rgb(7 9 13 / 0.68);
+  border: 1px solid var(--glass-rim);
+  border-radius: 26px;
+  box-shadow: var(--glass-spec), 0 20px 52px rgb(0 0 0 / 0.5);
+}
+.app.light .composer {
+  background: var(--glass-fill);
+  background-color: rgb(255 255 255 / 0.62);
+  border: 1px solid var(--glass-rim);
+  border-radius: 26px;
+  box-shadow: var(--glass-spec), 0 20px 52px rgb(11 18 32 / 0.16);
+}
+.app .composer:focus-within {
+  border-color: rgb(47 107 255 / 0.55);
+  box-shadow: var(--glass-spec), 0 0 0 4px rgb(47 107 255 / 0.14), 0 20px 52px rgb(0 0 0 / 0.5);
+}
+/* Timeline, cards and library tiles: lighter glass, springy lift, and a
+   specular sheen that sweeps across tiles on hover. */
+.app:not(.light) .timeline,
+.app:not(.light) .card,
+.app:not(.light) .tiles article,
+.app:not(.light) .filters > *,
+.app:not(.light) .finder {
+  background: var(--glass-fill);
+  background-color: rgb(8 9 11 / 0.6);
+  border: 1px solid var(--glass-rim);
+  box-shadow: var(--glass-spec), 0 14px 36px rgb(0 0 0 / 0.4);
+}
+.app.light .timeline,
+.app.light .card,
+.app.light .tiles article,
+.app.light .filters > *,
+.app.light .finder {
+  background: var(--glass-fill);
+  background-color: rgb(255 255 255 / 0.52);
+  border: 1px solid rgb(11 18 32 / 0.09);
+  box-shadow: var(--glass-spec), 0 14px 36px rgb(11 18 32 / 0.12);
+}
+.app .timeline {
+  border-radius: 20px;
+}
+.app .card {
+  border-radius: 20px;
+}
+.app .tiles article {
+  position: relative;
+  overflow: hidden;
+  border-radius: 22px;
+  transition: transform 0.5s var(--spring), box-shadow 0.5s ease, border-color 0.3s ease;
+}
+.app .tiles article::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(115deg, transparent 32%, rgba(255, 255, 255, 0.11) 48%, transparent 63%);
+  transform: translateX(-125%);
+  transition: transform 0.9s var(--spring);
+  pointer-events: none;
+}
+.app .tiles article:hover {
+  border-color: rgb(255 255 255 / 0.28);
+  transform: translateY(-3px) scale(1.015);
+  box-shadow: var(--glass-spec), 0 22px 48px rgb(0 0 0 / 0.5);
+}
+.app .tiles article:hover::after {
+  transform: translateX(125%);
+}
+.app .filters > *,
+.app .finder {
+  border-radius: 999px;
+}
+.app .finder {
+  border-radius: 16px;
+}
+/* Overlays: strongest frost, deepest shadow. */
+.app:not(.light) .dropdown,
+.app:not(.light) .modal,
+.app:not(.light) .toast {
+  background: var(--glass-fill);
+  background-color: rgb(9 11 15 / 0.74);
+  border: 1px solid var(--glass-rim);
+  border-radius: 22px;
+  box-shadow: var(--glass-spec), 0 26px 70px rgb(0 0 0 / 0.6);
+}
+.app.light .dropdown,
+.app.light .modal,
+.app.light .toast {
+  background: var(--glass-fill);
+  background-color: rgb(255 255 255 / 0.66);
+  border: 1px solid rgb(11 18 32 / 0.1);
+  border-radius: 22px;
+  box-shadow: var(--glass-spec), 0 26px 70px rgb(11 18 32 / 0.22);
+}
+.app .modal.sheet {
+  border-radius: 0;
+}
+/* Conversation glass: tinted user bubble, rim-lit avatar tiles. */
+.app:not(.light) .question {
+  background: linear-gradient(135deg, rgba(47, 107, 255, 0.22), rgba(47, 107, 255, 0.09));
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow: var(--glass-spec);
+}
+.app.light .question {
+  background: linear-gradient(135deg, rgba(31, 92, 255, 0.16), rgba(31, 92, 255, 0.07));
+  border: 1px solid rgb(11 18 32 / 0.09);
+  box-shadow: var(--glass-spec);
+}
+.app .brand > svg,
+.app .answer > svg,
+.app .tiles .symbol {
+  background: var(--glass-fill);
+  border: 1px solid var(--glass-rim);
+  box-shadow: var(--glass-spec);
+}
+/* Untinted glass chips and rows: rim brightens and the element springs
+   slightly on hover, compresses on press. */
+.app .controls .attach,
+.app .controls .mode,
+.app .suggestions button,
+.app header .workspace {
+  background: var(--glass-fill);
+  border: 1px solid var(--glass-rim);
+  border-radius: 999px;
+  box-shadow: var(--glass-spec);
+  transition: transform 0.45s var(--spring), background-color 0.3s ease, border-color 0.3s ease;
+}
+.app .controls .attach:hover,
+.app .controls .mode:hover,
+.app .suggestions button:hover,
+.app header .workspace:hover {
+  transform: scale(1.04);
+  border-color: rgb(255 255 255 / 0.3);
+}
+.app .controls .attach:active,
+.app .controls .mode:active,
+.app .suggestions button:active {
+  transform: scale(0.96);
+}
+.app .sidebar nav button,
+.app .recent {
+  transition: background-color 0.3s ease, color 0.3s ease, transform 0.45s var(--spring);
+}
+.app .sidebar nav button:active,
+.app .recent:active {
+  transform: scale(0.985);
+}
+.app:not(.light) .recent.selected {
+  background: var(--glass-fill);
+  border: 1px solid var(--glass-rim);
+  box-shadow: var(--glass-spec), inset 2px 0 0 var(--accent);
+}
+.app.light .recent.selected {
+  background: var(--glass-fill);
+  border: 1px solid rgb(11 18 32 / 0.09);
+  box-shadow: var(--glass-spec), inset 2px 0 0 var(--accent);
+}
+/* Primary actions get the only tint: blue glass pills with a bright rim. */
+.app .sidebar nav .new,
+.app .controls .send {
+  background: var(--glass-tint);
+  border: 1px solid rgba(255, 255, 255, 0.38);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.5), inset 0 -1px 0 rgba(255, 255, 255, 0.14), 0 10px 26px rgb(47 107 255 / 0.38);
+  -webkit-backdrop-filter: blur(12px) saturate(160%);
+  backdrop-filter: blur(12px) saturate(160%);
+  transition: transform 0.45s var(--spring), box-shadow 0.45s ease, opacity 0.3s ease;
+}
+.app .sidebar nav .new {
+  border-radius: 999px;
+}
+.app .sidebar nav .new:hover {
+  transform: scale(1.02);
+}
+.app .sidebar nav .new:active {
+  transform: scale(0.97);
+}
+.app .controls .send {
+  border-radius: 999px;
+}
+.app .controls .send:hover {
+  background: var(--glass-tint);
+  opacity: 1;
+  transform: scale(1.08);
+}
+.app .controls .send:active {
+  transform: scale(0.94);
+}
+.app .controls .send:disabled:hover {
+  transform: none;
+}
+.app .primary {
+  background: var(--glass-tint);
+  border: 1px solid rgba(255, 255, 255, 0.38);
+  border-radius: 999px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.5), 0 10px 26px rgb(47 107 255 / 0.32);
+  transition: transform 0.45s var(--spring), opacity 0.3s ease;
+}
+.app .primary:hover {
+  transform: scale(1.03);
+}
+.app .primary:active {
+  transform: scale(0.97);
+}
+/* Runner inputs join the same frosted family. */
+.app:not(.light) .runner input,
+.app:not(.light) .runner textarea,
+.app:not(.light) .runner select {
+  background: rgb(255 255 255 / 0.045);
+  border-color: var(--glass-rim);
+}
+/* Files panel + toggle (mounted outside .app): same glass material. */
+#nexus-results {
+  background: var(--glass-fill);
+  background-color: rgb(5 6 8 / 0.78);
+  border-color: rgba(255, 255, 255, 0.16);
+  box-shadow: var(--glass-spec), 0 26px 70px rgb(0 0 0 / 0.6);
+  -webkit-backdrop-filter: var(--glass-blur-strong);
+  backdrop-filter: var(--glass-blur-strong);
+}
+#nexus-results > div {
+  background: rgb(255 255 255 / 0.045);
+  border-color: rgba(255, 255, 255, 0.1);
+}
+#nexus-files-toggle {
+  background: var(--glass-fill);
+  border: 1px solid var(--glass-rim);
+  border-radius: 999px;
+  box-shadow: var(--glass-spec);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  transition: transform 0.45s var(--spring), background-color 0.3s ease, color 0.3s ease;
+}
+#nexus-files-toggle:hover {
+  transform: scale(1.05);
+}
+#nexus-root:has(> .app.light) ~ #nexus-results {
+  background: var(--glass-fill);
+  background-color: rgb(255 255 255 / 0.7);
+  border-color: rgb(11 18 32 / 0.1);
+  box-shadow: var(--glass-spec), 0 26px 70px rgb(11 18 32 / 0.2);
+}
+#nexus-root:has(> .app.light) ~ #nexus-results > div {
+  background: rgb(255 255 255 / 0.5);
+  border-color: rgb(11 18 32 / 0.08);
+}
+@media (prefers-reduced-motion: reduce) {
+  .app .controls .send,
+  .app .sidebar nav .new,
+  .app .primary,
+  .app .tiles article,
+  .app .suggestions button,
+  .app .controls .attach,
+  .app .controls .mode,
+  #nexus-files-toggle {
+    transition: none;
+  }
+  .app .tiles article:hover,
+  .app .controls .send:hover,
+  .app .sidebar nav .new:hover,
+  .app .primary:hover,
+  .app .suggestions button:hover,
+  .app .controls .attach:hover,
+  .app .controls .mode:hover,
+  #nexus-files-toggle:hover {
+    transform: none;
+  }
+  .app .tiles article::after {
+    display: none;
+  }
+}
