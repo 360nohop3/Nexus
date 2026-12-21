@@ -31,6 +31,53 @@ test("validate and cap", async () => {
   );
   assert.equal(n, 1);
 });
+test("tool progress detail names the file and narration, never file content", async () => {
+  const events = [];
+  let rounds = 0;
+  await turn(
+    {
+      model: "mock",
+      messages: [{ role: "user", content: "Create a sample website html" }],
+    },
+    [
+      tool(
+        "create_file",
+        "Create a file",
+        { name: string(), content: string() },
+        ["name", "content"],
+        ({ name }) => ({ name, downloaded: true }),
+      ),
+    ],
+    async (payload) => {
+      rounds++;
+      if (payload.messages.at(-1).role === "tool")
+        return { content: "Created index.html" };
+      return {
+        content: "Now creating the file.",
+        tool_calls: [
+          {
+            id: "file",
+            function: {
+              name: "create_file",
+              arguments: JSON.stringify({
+                name: "index.html",
+                content: "SECRET-CONTENT",
+              }),
+            },
+          },
+        ],
+      };
+    },
+    (event) => events.push(event),
+  );
+  assert.equal(rounds, 2);
+  const started = events.find(
+    (e) => e.progress?.phase === "started" && e.progress.tool === "create_file",
+  );
+  assert.equal(started.progress.detail, "index.html · Now creating the file.");
+  assert.doesNotMatch(JSON.stringify(events), /SECRET-CONTENT/);
+  assert.ok(events.some((e) => e.progress?.phase === "completed"));
+});
 test("Arena SSE", async (t) => {
   t.mock.method(
     globalThis,

@@ -1,30 +1,236 @@
+/* NEXUS theme layer.
+   Loaded after the compiled bundle stylesheet (see workspace.html), so
+   these rules win cascade ties. Palette: white + blue in light mode,
+   true-black AMOLED + blue in dark mode. No mint/teal anywhere. */
+body {
+  background: #000;
+}
+::selection {
+  background: #2f6bff45;
+}
+.app {
+  --bg: #000000;
+  --side: #050608;
+  --fg: #f4f7fb;
+  --secondary: #c9d3e2;
+  --muted: #8b98ac;
+  --sub: #66738a;
+  --line: #ffffff14;
+  --strong: #ffffff26;
+  --hover: #ffffff0a;
+  --glass: #0a0d12f5;
+  --accent: #2f6bff;
+  --on-accent: #ffffff;
+  --wash: #2f6bff1a;
+  --blue: #6ea8ff;
+  --success: #3ecf8e;
+  --warn: #e8b34b;
+  --error: #ff8f8f;
+  --corner: 12px;
+  color-scheme: dark;
+}
+.app.light {
+  --bg: #f7f9fc;
+  --side: #ffffff;
+  --fg: #0b1220;
+  --secondary: #263449;
+  --muted: #5b6b82;
+  --sub: #7d8ca3;
+  --line: #0b122014;
+  --strong: #0b122026;
+  --hover: #0b122008;
+  --glass: #fffffffa;
+  --accent: #1f5cff;
+  --on-accent: #ffffff;
+  --wash: #1f5cff12;
+  --blue: #1f5cff;
+  --success: #12805c;
+  --warn: #8a5a00;
+  --error: #b42318;
+  color-scheme: light;
+}
+.app :focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.app .composer {
+  border-radius: 20px;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+.app:not(.light) .composer {
+  background: #0a0c10;
+  border-color: #ffffff1f;
+  box-shadow:
+    0 12px 40px #00000066,
+    inset 0 1px 0 #ffffff08;
+}
+.app.light .composer {
+  background: #ffffff;
+  border-color: #0b12201f;
+  box-shadow: 0 10px 34px #0b122014;
+}
+.app .welcome h1 span {
+  background: linear-gradient(115deg, #2f6bff, #7aa5ff);
+  -webkit-background-clip: text;
+  background-clip: text;
+}
+.app.light .welcome h1 span {
+  color: #1f5cff;
+  background: none;
+  -webkit-background-clip: initial;
+  background-clip: initial;
+}
+.app .sidebar nav .new {
+  background: var(--accent);
+}
+.app ::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+.app ::-webkit-scrollbar-thumb {
+  background: var(--strong);
+  border-radius: 8px;
+  border: 2px solid transparent;
+  background-clip: padding-box;
+}
+.app ::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+/* Activity timeline (progress steps under an answer) */
+.app .timeline {
+  background: var(--glass);
+  border-color: var(--line);
+  border-radius: 16px;
+  gap: 2px;
+  padding: 10px 14px;
+}
+.app .timeline details {
+  border-top: 1px solid var(--line);
+  padding: 7px 2px;
+}
+.app .timeline details:first-child {
+  border-top: 0;
+}
+.app .timeline summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  color: var(--fg);
+  font-size: 13px;
+  font-weight: 550;
+}
+.app .timeline summary small {
+  margin-left: auto;
+  color: var(--sub);
+  font-variant-numeric: tabular-nums;
+}
+.app .timeline p {
+  white-space: pre-line;
+  margin: 6px 0 2px 24px;
+}
+.nexus-step-icon {
+  flex: none;
+  width: 16px;
+  text-align: center;
+  color: var(--accent, #2f6bff);
+  font-size: 12px;
+}
+.nexus-step-done {
+  flex: none;
+  color: var(--success, #3ecf8e);
+  font-size: 12px;
+}
+
+/* Files panel + toggle (mounted outside .app, so light mode is matched
+   from the app root being light rather than by ancestry). */
 #nexus-results {
   position: fixed;
-  right: 18px;
-  bottom: 18px;
+  top: 69px;
+  bottom: auto;
+  right: 22px;
   z-index: 1000;
-  width: min(330px, 90vw);
-  max-height: 60vh;
+  width: min(410px, calc(100vw - 28px));
+  max-height: calc(100dvh - 96px);
   overflow: auto;
-  color: #f2faf7;
-  font-size: 14px;
+  box-sizing: border-box;
+  border: 1px solid #ffffff1f;
+  border-radius: 18px;
+  padding: 21px;
+  color: #eef2f8;
+  background: #05070a;
+  box-shadow: 0 24px 70px #000000b3;
+  font:
+    14px/1.5 Geist,
+    system-ui,
+    sans-serif;
 }
 #nexus-results > div {
-  background: #161c1b;
-  border: 1px solid #40504d;
-  border-radius: 15px;
+  background: #0a0d12;
+  border: 1px solid #ffffff17;
+  border-radius: 14px;
   padding: 14px;
   margin-top: 8px;
   overflow-wrap: anywhere;
 }
+#nexus-results header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 21px;
+  margin-bottom: 4px;
+}
 #nexus-results button {
   float: right;
+  color: #93a0b4;
+  background: none;
+  border: 0;
   font-size: 20px;
   width: 28px;
+  line-height: 1.2;
   cursor: pointer;
 }
+#nexus-results small {
+  color: #7aa5ff;
+  font-size: 12px;
+}
+#nexus-results p {
+  padding: 32px 10px;
+  text-align: center;
+  color: #93a0b4;
+}
+#nexus-results summary {
+  cursor: pointer;
+  color: #dbe4f0;
+  font-weight: 500;
+}
+#nexus-results details {
+  border-top: 1px solid #ffffff14;
+  margin-top: 18px;
+  padding-top: 16px;
+}
+#nexus-results dl > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 18px;
+  margin-top: 12px;
+  font-size: 12px;
+  color: #93a0b4;
+}
+#nexus-results dd {
+  text-align: right;
+  color: #dbe4f0;
+  margin: 0;
+}
 #nexus-results a {
-  color: #98e9cd;
+  color: #7aa5ff;
+  font-weight: 500;
+  text-decoration: none;
+}
+#nexus-results a:hover {
+  text-decoration: underline;
 }
 #nexus-results :is(video, img, audio) {
   display: block;
@@ -34,24 +240,44 @@
   margin-bottom: 10px;
   border-radius: 9px;
 }
-.app:not(.light) .landscape {
-  mix-blend-mode: screen;
+#nexus-results[hidden],
+#nexus-results p[hidden] {
+  display: none;
 }
-.landscape img {
-  mask-image: radial-gradient(
-    ellipse 50% 54% at center,
-    black 53%,
-    transparent 100%
-  );
+#nexus-root:has(> .app.light) ~ #nexus-results {
+  background: #ffffff;
+  border-color: #0b12201f;
+  color: #0b1220;
+  box-shadow: 0 24px 60px #0b122026;
+}
+#nexus-root:has(> .app.light) ~ #nexus-results > div {
+  background: #f7f9fc;
+  border-color: #0b122014;
+}
+#nexus-root:has(> .app.light) ~ #nexus-results small,
+#nexus-root:has(> .app.light) ~ #nexus-results a {
+  color: #1f5cff;
+}
+#nexus-root:has(> .app.light) ~ #nexus-results button,
+#nexus-root:has(> .app.light) ~ #nexus-results p,
+#nexus-root:has(> .app.light) ~ #nexus-results dl > div {
+  color: #5b6b82;
+}
+#nexus-root:has(> .app.light) ~ #nexus-results summary,
+#nexus-root:has(> .app.light) ~ #nexus-results dd {
+  color: #263449;
+}
+#nexus-root:has(> .app.light) ~ #nexus-results details {
+  border-top-color: #0b122014;
 }
 #nexus-files-toggle {
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  border: 1px solid #85e7c448;
-  background: #81e6c413;
-  border-radius: 9px;
-  color: #87dec2;
+  border: 1px solid #2f6bff59;
+  background: #2f6bff14;
+  border-radius: 10px;
+  color: #8db0ff;
   font:
     500 13px Geist,
     system-ui,
@@ -64,8 +290,8 @@
   white-space: nowrap;
 }
 #nexus-files-toggle:is(:hover, [aria-expanded="true"]) {
-  background: #84e3c4;
-  color: #11251f;
+  background: #2f6bff;
+  color: #ffffff;
 }
 body > #nexus-files-toggle {
   position: fixed;
@@ -73,83 +299,27 @@ body > #nexus-files-toggle {
   right: 260px;
   z-index: 35;
 }
-.light #nexus-files-toggle {
-  color: #196958;
-  border-color: #19695855;
+.light #nexus-files-toggle,
+#nexus-root:has(> .app.light) ~ #nexus-files-toggle {
+  color: #1f5cff;
+  border-color: #1f5cff4d;
+  background: #1f5cff0d;
 }
-#nexus-results {
-  top: 69px;
-  bottom: auto;
-  right: 22px;
-  width: min(410px, calc(100vw - 28px));
-  max-height: calc(100dvh - 96px);
-  border: 1px solid #ffffff20;
-  border-radius: 20px;
-  padding: 21px;
-  color: #ecf2f0;
-  background: #111616;
-  box-shadow: 0 20px 70px #0008;
-  font:
-    14px/1.5 Geist,
-    system-ui,
-    sans-serif;
-  box-sizing: border-box;
+.light #nexus-files-toggle:is(:hover, [aria-expanded="true"]),
+#nexus-root:has(> .app.light)
+  ~ #nexus-files-toggle:is(:hover, [aria-expanded="true"]) {
+  background: #1f5cff;
+  color: #ffffff;
 }
-#nexus-results[hidden],
-#nexus-results p[hidden] {
-  display: none;
+.app:not(.light) .landscape {
+  mix-blend-mode: screen;
 }
-#nexus-results header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  font-size: 21px;
-  margin-bottom: 4px;
-}
-#nexus-results button {
-  color: #abc0bb;
-  background: none;
-  border: 0;
-  line-height: 1.2;
-}
-#nexus-results small {
-  color: #8ce9cb;
-  font-size: 12px;
-}
-#nexus-results p {
-  padding: 32px 10px;
-  text-align: center;
-  color: #aab5b2;
-}
-#nexus-results summary {
-  cursor: pointer;
-  color: #ced8d6;
-  font-weight: 500;
-}
-#nexus-results details {
-  border-top: 1px solid #ffffff18;
-  margin-top: 18px;
-  padding-top: 16px;
-}
-#nexus-results dl > div {
-  display: flex;
-  justify-content: space-between;
-  gap: 18px;
-  margin-top: 12px;
-  font-size: 12px;
-  color: #9facaa;
-}
-#nexus-results dd {
-  text-align: right;
-  color: #dbe5e2;
-  margin: 0;
-}
-#nexus-results a {
-  font-weight: 500;
-  text-decoration: none;
-}
-#nexus-results a:hover {
-  text-decoration: underline;
+.landscape img {
+  mask-image: radial-gradient(
+    ellipse 50% 54% at center,
+    black 53%,
+    transparent 100%
+  );
 }
 @media (max-width: 760px) {
   #nexus-files-toggle {

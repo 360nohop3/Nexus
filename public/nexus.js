@@ -150,8 +150,36 @@ addEventListener("DOMContentLoaded", () => {
     for (const timeline of document.querySelectorAll(".answer .timeline")) {
       const answer = timeline.closest(".answer");
       const disclosure = timeline.parentElement;
-      if (answer?.querySelector(".animate-spin") && disclosure?.tagName === "DETAILS")
-        disclosure.open = true;
+      const live = answer?.querySelector(".animate-spin");
+      if (live && disclosure?.tagName === "DETAILS") disclosure.open = true;
+      for (const summary of timeline.querySelectorAll("details > summary")) {
+        if (summary.dataset.nexusProgress) continue;
+        summary.dataset.nexusProgress = "1";
+        const label = summary.textContent || "";
+        const icon = /Ran commands|Python/.test(label)
+          ? "›_"
+          : /Searched/.test(label)
+            ? "⌕"
+            : /Explored|Reading a/.test(label)
+              ? "◎"
+              : /ZIP|Creating a|Preparing a|Editing a|Worked on files/.test(label)
+                ? "▣"
+                : /Generating|Creating speech/.test(label)
+                  ? "✦"
+                  : "●";
+        const glyph = document.createElement("span");
+        glyph.className = "nexus-step-icon";
+        glyph.setAttribute("aria-hidden", "true");
+        glyph.textContent = icon;
+        summary.prepend(glyph);
+        if (/\d+\s*ms\s*$/.test(label.trim())) {
+          const done = document.createElement("span");
+          done.className = "nexus-step-done";
+          done.setAttribute("aria-hidden", "true");
+          done.textContent = "✓";
+          summary.prepend(done);
+        }
+      }
     }
   };
   new MutationObserver(expandLiveTimelines).observe(root, {
@@ -200,7 +228,7 @@ window.nexusChat = async (id, update, body) => {
   pendingImages = [];
   let timeline;
   try {
-    const { ActivityTimeline, activityLabel } = await import("./chat-progress.mjs");
+    const { ActivityTimeline, activityLabel, kindForTool } = await import("./chat-progress.mjs");
     timeline = new ActivityTimeline((steps) => update(id, { steps }));
     timeline.start("Preparing your request", "Checking chat context and attachments.");
     const source = await prepare(body, state, attached,hadZip);
@@ -244,7 +272,14 @@ window.nexusChat = async (id, update, body) => {
     const result = await consumeNdjson(r.body, (e) => {
       if (e.step || e.artifact || e.job) usedTool = true;
       if (e.progress?.phase === "started")
-        timeline.start(activityLabel(e.progress.tool), "Running this action…");
+        timeline.start(
+          activityLabel(e.progress.tool),
+          typeof e.progress.detail === "string" && e.progress.detail
+            ? e.progress.detail.slice(0, 200)
+            : "Running this action…",
+          undefined,
+          kindForTool(e.progress.tool),
+        );
       else if (e.progress?.phase === "completed") timeline.finish("Complete");
       else if (e.progress?.phase === "failed")
         timeline.finish("Action did not complete; see the reply for details.");
