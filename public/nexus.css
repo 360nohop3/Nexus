@@ -794,10 +794,10 @@ body > #nexus-files-toggle {
    a bright rim light (peaks top-left — on black it does most of the work),
    a specular inset highlight, a soft ambient shadow, and springy
    hover/press physics. Layered gradients + rim/specular shadows carry the
-   material everywhere; on top of that, a real SVG displacement refraction
-   layer (backdrop-filter: url(#nexus-glass), generated map in nexus.js)
-   bends the backdrop at every rim in Chromium — see the refraction block
-   at the end of this file. Unsupported browsers keep the frosted blur.
+   material everywhere; true refraction (fitted SVG displacement filters,
+   zero blur in the refraction path) is applied per-surface by the
+   liquid-glass engine in nexus.js over this fallback material.
+   Unsupported browsers keep the frosted blur below.
    Dark mode stays AMOLED: glass sits over pure black with a faint blue
    ambient glow behind it for the blur to catch. */
 .app {
@@ -805,22 +805,22 @@ body > #nexus-files-toggle {
   --glass-blur-strong: blur(26px) saturate(180%);
   --glass-fill: linear-gradient(135deg, rgba(255, 255, 255, 0.1), rgba(255, 255, 255, 0.035) 52%, rgba(255, 255, 255, 0.07));
   --glass-rim: rgba(255, 255, 255, 0.14);
-  --glass-spec: inset 0 1px 0 rgba(255, 255, 255, 0.2), inset 0 -1px 0 rgba(255, 255, 255, 0.05);
-  --glass-tint: linear-gradient(135deg, rgba(74, 130, 255, 0.95), rgba(31, 92, 255, 0.78));
+  --glass-spec: inset 0 1px 0 rgba(255, 255, 255, 0.26), inset 0 -1px 0 rgba(255, 255, 255, 0.05);
+  --glass-tint: linear-gradient(135deg, rgba(74, 130, 255, 0.66), rgba(31, 92, 255, 0.52));
   --spring: cubic-bezier(0.175, 0.885, 0.32, 1.35);
 }
 .app.light {
   --glass-fill: linear-gradient(135deg, rgba(255, 255, 255, 0.62), rgba(255, 255, 255, 0.28) 52%, rgba(255, 255, 255, 0.48));
   --glass-rim: rgba(255, 255, 255, 0.75);
   --glass-spec: inset 0 1px 0 rgba(255, 255, 255, 0.85), inset 0 -1px 0 rgba(11, 18, 32, 0.05);
-  --glass-tint: linear-gradient(135deg, rgba(62, 119, 255, 0.95), rgba(31, 92, 255, 0.85));
+  --glass-tint: linear-gradient(135deg, rgba(62, 119, 255, 0.68), rgba(31, 92, 255, 0.58));
 }
 /* Faint ambient colour behind the glass so fills have something to refract. */
 .app:not(.light) {
-  background-image: radial-gradient(640px 420px at 12% -8%, rgba(47, 107, 255, 0.16), transparent 62%), radial-gradient(760px 520px at 108% 112%, rgba(47, 107, 255, 0.11), transparent 62%);
+  background-image: radial-gradient(640px 420px at 12% -8%, rgba(47, 107, 255, 0.22), transparent 62%), radial-gradient(760px 520px at 108% 112%, rgba(47, 107, 255, 0.15), transparent 62%);
 }
 .app.light {
-  background-image: radial-gradient(640px 420px at 12% -8%, rgba(31, 92, 255, 0.12), transparent 62%), radial-gradient(760px 520px at 108% 112%, rgba(31, 92, 255, 0.08), transparent 62%);
+  background-image: radial-gradient(640px 420px at 12% -8%, rgba(31, 92, 255, 0.16), transparent 62%), radial-gradient(760px 520px at 108% 112%, rgba(31, 92, 255, 0.11), transparent 62%);
 }
 /* Shared frosted backdrop for every major surface. */
 .app :is(.sidebar, header, .composer, .timeline, .dropdown, .modal, .toast, .card, .tiles article, .question, .inspector) {
@@ -835,12 +835,12 @@ body > #nexus-files-toggle {
 .app:not(.light) .sidebar,
 .app:not(.light) .inspector {
   background: var(--glass-fill);
-  background-color: rgb(5 6 8 / 0.62);
+  background-color: rgb(5 6 8 / 0.42);
 }
 .app.light .sidebar,
 .app.light .inspector {
   background: var(--glass-fill);
-  background-color: rgb(255 255 255 / 0.55);
+  background-color: rgb(255 255 255 / 0.38);
 }
 .app .sidebar {
   border-right: 1px solid var(--glass-rim);
@@ -852,27 +852,27 @@ body > #nexus-files-toggle {
 }
 .app:not(.light) header {
   background: var(--glass-fill);
-  background-color: rgb(5 6 8 / 0.55);
+  background-color: rgb(5 6 8 / 0.36);
   border-bottom-color: var(--glass-rim);
   box-shadow: var(--glass-spec), 0 10px 34px rgb(0 0 0 / 0.28);
 }
 .app.light header {
   background: var(--glass-fill);
-  background-color: rgb(255 255 255 / 0.5);
+  background-color: rgb(255 255 255 / 0.34);
   border-bottom-color: rgb(11 18 32 / 0.1);
   box-shadow: var(--glass-spec), 0 10px 34px rgb(11 18 32 / 0.1);
 }
 /* Composer dock: deep frosted glass with a glowing focus rim. */
 .app:not(.light) .composer {
   background: var(--glass-fill);
-  background-color: rgb(7 9 13 / 0.68);
+  background-color: rgb(7 9 13 / 0.38);
   border: 1px solid var(--glass-rim);
   border-radius: 26px;
   box-shadow: var(--glass-spec), 0 20px 52px rgb(0 0 0 / 0.5);
 }
 .app.light .composer {
   background: var(--glass-fill);
-  background-color: rgb(255 255 255 / 0.62);
+  background-color: rgb(255 255 255 / 0.4);
   border: 1px solid var(--glass-rim);
   border-radius: 26px;
   box-shadow: var(--glass-spec), 0 20px 52px rgb(11 18 32 / 0.16);
@@ -889,7 +889,7 @@ body > #nexus-files-toggle {
 .app:not(.light) .filters > *,
 .app:not(.light) .finder {
   background: var(--glass-fill);
-  background-color: rgb(8 9 11 / 0.6);
+  background-color: rgb(8 9 11 / 0.4);
   border: 1px solid var(--glass-rim);
   box-shadow: var(--glass-spec), 0 14px 36px rgb(0 0 0 / 0.4);
 }
@@ -899,7 +899,7 @@ body > #nexus-files-toggle {
 .app.light .filters > *,
 .app.light .finder {
   background: var(--glass-fill);
-  background-color: rgb(255 255 255 / 0.52);
+  background-color: rgb(255 255 255 / 0.36);
   border: 1px solid rgb(11 18 32 / 0.09);
   box-shadow: var(--glass-spec), 0 14px 36px rgb(11 18 32 / 0.12);
 }
@@ -944,7 +944,7 @@ body > #nexus-files-toggle {
 .app:not(.light) .modal,
 .app:not(.light) .toast {
   background: var(--glass-fill);
-  background-color: rgb(9 11 15 / 0.74);
+  background-color: rgb(9 11 15 / 0.5);
   border: 1px solid var(--glass-rim);
   border-radius: 22px;
   box-shadow: var(--glass-spec), 0 26px 70px rgb(0 0 0 / 0.6);
@@ -953,7 +953,7 @@ body > #nexus-files-toggle {
 .app.light .modal,
 .app.light .toast {
   background: var(--glass-fill);
-  background-color: rgb(255 255 255 / 0.66);
+  background-color: rgb(255 255 255 / 0.46);
   border: 1px solid rgb(11 18 32 / 0.1);
   border-radius: 22px;
   box-shadow: var(--glass-spec), 0 26px 70px rgb(11 18 32 / 0.22);
@@ -963,12 +963,12 @@ body > #nexus-files-toggle {
 }
 /* Conversation glass: tinted user bubble, rim-lit avatar tiles. */
 .app:not(.light) .question {
-  background: linear-gradient(135deg, rgba(47, 107, 255, 0.22), rgba(47, 107, 255, 0.09));
+  background: linear-gradient(135deg, rgba(47, 107, 255, 0.16), rgba(47, 107, 255, 0.06));
   border: 1px solid rgba(255, 255, 255, 0.12);
   box-shadow: var(--glass-spec);
 }
 .app.light .question {
-  background: linear-gradient(135deg, rgba(31, 92, 255, 0.16), rgba(31, 92, 255, 0.07));
+  background: linear-gradient(135deg, rgba(31, 92, 255, 0.13), rgba(31, 92, 255, 0.05));
   border: 1px solid rgb(11 18 32 / 0.09);
   box-shadow: var(--glass-spec);
 }
@@ -1077,7 +1077,7 @@ body > #nexus-files-toggle {
 /* Files panel + toggle (mounted outside .app): same glass material. */
 #nexus-results {
   background: var(--glass-fill);
-  background-color: rgb(5 6 8 / 0.78);
+  background-color: rgb(5 6 8 / 0.55);
   border-color: rgba(255, 255, 255, 0.16);
   box-shadow: var(--glass-spec), 0 26px 70px rgb(0 0 0 / 0.6);
   -webkit-backdrop-filter: var(--glass-blur-strong);
@@ -1101,7 +1101,7 @@ body > #nexus-files-toggle {
 }
 #nexus-root:has(> .app.light) ~ #nexus-results {
   background: var(--glass-fill);
-  background-color: rgb(255 255 255 / 0.7);
+  background-color: rgb(255 255 255 / 0.5);
   border-color: rgb(11 18 32 / 0.1);
   box-shadow: var(--glass-spec), 0 26px 70px rgb(11 18 32 / 0.2);
 }
@@ -1134,49 +1134,8 @@ body > #nexus-files-toggle {
     display: none;
   }
 }
-/* Real refraction (Chromium): backdrop-filter url() runs the #nexus-glass
-   SVG filter — feDisplacementMap over a generated pillow-gradient map —
-   so every glass surface bends and magnifies the backdrop at its rim
-   instead of merely blurring it. Gated twice: @supports keeps browsers
-   without url() backdrop filters on the frosted blur above, and the
-   .nexus-refract class (added by nexus.js only after the map exists)
-   keeps the filter inert until its displacement image is ready. A light
-   blur+saturate rides along so the frosted read survives. */
-@supports (backdrop-filter: url("#nexus-glass")) {
-  .nexus-refract .app :is(
-      .sidebar,
-      header,
-      .composer,
-      .timeline,
-      .dropdown,
-      .modal,
-      .toast,
-      .card,
-      .tiles article,
-      .question,
-      .inspector,
-      .controls .attach,
-      .controls .mode,
-      .suggestions button,
-      header .workspace,
-      .filters > *,
-      .finder,
-      .brand > svg,
-      .answer > svg,
-      .tiles .symbol,
-      .runner input,
-      .runner textarea,
-      .runner select,
-      .sidebar nav .new,
-      .controls .send,
-      .primary
-    ),
-  .nexus-refract #nexus-results,
-  .nexus-refract #nexus-files-toggle {
-    backdrop-filter: url("#nexus-glass") blur(2px) saturate(160%);
-  }
-  .nexus-refract .app :is(.dropdown, .modal, .composer),
-  .nexus-refract #nexus-results {
-    backdrop-filter: url("#nexus-glass") blur(3px) saturate(170%);
-  }
-}
+/* Refraction is applied inline by the liquid-glass engine in nexus.js
+   (per-surface fitted SVG displacement filters, no blur in that path).
+   The translucent fills in the glass block above are deliberately light
+   so the displaced backdrop reads through; without the engine
+   (non-Chromium) these surfaces keep the frosted blur material. */
