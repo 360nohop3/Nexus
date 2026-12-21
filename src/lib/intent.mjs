@@ -21,6 +21,14 @@ export function intent(text) {
   )
     return "create_zip";
   if (
+    /\b(?:commit|push|upload|save)\b.{0,60}\bgithub\b|\bgithub\b.{0,60}\b(?:commit|push|upload|save)\b|\bput\b.{0,40}\bon github\b|\bto my (?:github )?repo(?:sitory)?\b/.test(
+      q,
+    )
+  )
+    return "commit_to_github";
+  if (/\bdeploy\b.{0,60}\bvercel\b|\bvercel\b.{0,60}\bdeploy(?:ment)?\b/.test(q))
+    return "deploy_to_vercel";
+  if (
     /^(?:(?:generate|make|create|draw)(?: me)? (?:an? |the )?(?:image|picture|logo|illustration) (?:of|for|showing|depicting|with) |(?:crea|genera) (?:una imagen|un logo) de |dessine une image de )\S/.test(
       q,
     )

@@ -40,7 +40,7 @@ test("shell theme is white/blue + AMOLED black and loads after the bundle CSS", 
   );
   assert.match(
     fs.readFileSync("public/sw.js", "utf8"),
-    /nexus-shell-v11-amoled-blurin2/,
+    /nexus-shell-v12-connectors/,
   );
 });
 test("redesign is structural: wider sidebar, flat header, editorial home, divided composer", () => {
@@ -91,4 +91,14 @@ test("dark surfaces are fully AMOLED black and new entries animate in from blur"
   // Inline animation survives React re-renders rewriting className mid-stream.
   assert.match(js, /entry\.style\.animation =\s*\n?\s*"nexus-enter 0\.8s/s);
   assert.match(js, /entry\.style\.animation = ""/);
+});
+
+test("connectors panel and status endpoint are wired", () => {
+  const js = fs.readFileSync("public/nexus.js", "utf8");
+  const css = fs.readFileSync("public/nexus.css", "utf8");
+  assert.match(js, /nexus-connectors-toggle/);
+  assert.match(js, /\/api\/connectors\/status/);
+  assert.match(css, /#nexus-connectors \{/);
+  assert.ok(fs.existsSync("src/pages/api/connectors/status.js"));
+  assert.ok(fs.existsSync("src/lib/connectors.mjs"));
 });

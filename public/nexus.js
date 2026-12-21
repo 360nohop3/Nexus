@@ -618,3 +618,82 @@ window.nexusPoll = async ({ kind, id }) => {
     msg.textContent = e.message || "Unable to load media.";
   }
 };
+
+/* Connectors panel: GitHub/Vercel connection status. Tokens are
+   server-side env configuration; this panel only ever displays boolean
+   status plus the connected account/repo names. */
+(() => {
+  addEventListener("DOMContentLoaded", () => {
+    const panel = document.createElement("section");
+    panel.id = "nexus-connectors";
+    panel.setAttribute("aria-label", "Connectors");
+    panel.hidden = true;
+    panel.innerHTML =
+      '<header><strong>Connectors</strong><button aria-label="Close connectors">×</button></header><dl></dl><p>Loading…</p>';
+    const button = document.createElement("button");
+    button.id = "nexus-connectors-toggle";
+    button.setAttribute("aria-controls", panel.id);
+    button.setAttribute("aria-expanded", "false");
+    button.innerHTML =
+      '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M9 2v6"/><path d="M15 2v6"/><path d="M5 8h14v3a7 7 0 0 1-14 0Z"/><path d="M12 18v4"/></svg><span>Connect</span>';
+    document.body.append(panel, button);
+    const place = () => {
+      const files = document.getElementById("nexus-files-toggle");
+      if (files && button.nextSibling !== files) files.before(button);
+      else if (!files && !button.isConnected) document.body.append(button);
+    };
+    place();
+    new MutationObserver(place).observe(document.body, {
+      childList: true,
+      subtree: true,
+    });
+    const render = (data) => {
+      const dl = panel.querySelector("dl");
+      dl.replaceChildren();
+      const row = (label, value) => {
+        const r = document.createElement("div");
+        const t = document.createElement("dt");
+        const v = document.createElement("dd");
+        t.textContent = label;
+        v.textContent = value;
+        r.append(t, v);
+        dl.append(r);
+      };
+      const gh = data.github || {},
+        vc = data.vercel || {};
+      row(
+        "GitHub",
+        gh.configured
+          ? "Connected" + (gh.login ? " as @" + gh.login : "")
+          : "Not connected",
+      );
+      row("Default repo", gh.defaultRepo || "—");
+      row(
+        "Vercel",
+        vc.configured
+          ? "Connected (" + (vc.team || "personal account") + ")"
+          : "Not connected",
+      );
+      panel.querySelector("p").textContent =
+        "To connect, add GITHUB_TOKEN and/or VERCEL_TOKEN in Vercel → Project Settings → Environment Variables (Production), then redeploy. Tokens stay on the server. Once connected, just ask Nexus to commit to GitHub or deploy to Vercel.";
+    };
+    const load = async () => {
+      try {
+        render(await (await fetch("/api/connectors/status")).json());
+      } catch {
+        panel.querySelector("p").textContent =
+          "Connector status unavailable.";
+      }
+    };
+    const show = (open) => {
+      panel.hidden = !open;
+      button.setAttribute("aria-expanded", String(open));
+      if (open) load();
+    };
+    button.onclick = () => show(panel.hidden);
+    panel.querySelector("header button").onclick = () => show(false);
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") show(false);
+    });
+  });
+})();

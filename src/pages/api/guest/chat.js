@@ -12,6 +12,15 @@ import { complete, turn } from "../../../lib/core.mjs";
 import { registry } from "../../../lib/tools.mjs";
 import { validateMessages } from "../../../lib/messages.mjs";
 import { credentials, failure, arenaMessage } from "../../../lib/arena.js";
+// Seeding prior outputs must never break a turn: connector/zip intents
+// get whatever valid prior files exist, everyone else an empty map.
+function safePrevious(outputs) {
+  try {
+    return previousFiles(outputs);
+  } catch {
+    return new Map();
+  }
+}
 const validNumber = (value, min, max) =>
   value == null ||
   (typeof value === "number" &&
@@ -54,7 +63,7 @@ export default async function handler(req, res) {
   }
   try {
     const archiveEdit = body.archiveEdit === true && checked.messages.some(m=>m.content?.startsWith?.("Previously attached ZIP data"));
-    const fileTask = archiveEdit || ["create_file", "create_zip"].includes(intent(checked.text));
+    const fileTask = archiveEdit || ["create_file", "create_zip", "commit_to_github", "deploy_to_vercel"].includes(intent(checked.text));
     const payload = {
       model,
       messages: checked.messages,
@@ -73,8 +82,8 @@ export default async function handler(req, res) {
       }),
       (p, e) => complete(auth, p, e),
       emit,
-      intent(checked.text) === "create_zip"
-        ? previousFiles(body.outputs)
+      ["create_zip", "commit_to_github", "deploy_to_vercel"].includes(intent(checked.text))
+        ? safePrevious(body.outputs)
         : new Map(),
     );
     if (streaming) {

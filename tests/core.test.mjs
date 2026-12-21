@@ -381,6 +381,61 @@ test("failed wrap-up after delivery still closes gracefully when the plain call 
   assert.equal(attempts, 3);
   assert.ok(events.some((event) => event.delta === "Done — index.html ready in the Files panel."));
 });
+test("zip delivered under a mismatched intent still closes gracefully when wrap-up fails", async () => {
+  // Regression (reported zip screenshot): "build a landing page and give
+  // me a zip file" intents create_file, but the model correctly calls
+  // create_zip. Delivery used to require tool name === intent, so the
+  // delivered ZIP did not count and a long wrap-up timeout failed the
+  // whole turn despite Nexus-files.zip being in the Files panel.
+  let attempts = 0;
+  const events = [];
+  const zipTool = tool(
+    "create_zip",
+    "Create a ZIP",
+    { files: { type: "array", items: { type: "object" } } },
+    ["files"],
+    () => ({ name: "Nexus-files.zip", downloaded: true }),
+  );
+  await turn(
+    {
+      model: "mock",
+      max_tokens: 16000,
+      messages: [
+        {
+          role: "user",
+          content: "Build a landing page and give me a zip file",
+        },
+      ],
+    },
+    [zipTool],
+    async () => {
+      attempts++;
+      if (attempts === 1)
+        return {
+          tool_calls: [
+            {
+              id: "zip",
+              function: {
+                name: "create_zip",
+                arguments: JSON.stringify({
+                  files: [{ name: "index.html", content: "<h1>Hi</h1>" }],
+                }),
+              },
+            },
+          ],
+        };
+      throw Object.assign(Error("Arena timed out"), { status: 403 });
+    },
+    (event) => events.push(event),
+  );
+  assert.equal(attempts, 3);
+  assert.ok(events.some((event) => event.delta === "Files panel: Nexus-files.zip\n\n"));
+  assert.ok(
+    events.some(
+      (event) => event.delta === "Done — Nexus-files.zip ready in the Files panel.",
+    ),
+  );
+});
 test("output truncation on a plain chat retries once with a raised budget", async () => {
   // Regression: a long plain-text answer (game written as chat) truncated
   // at the small chat budget and failed outright because the truncation
