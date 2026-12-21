@@ -82,7 +82,10 @@ test("tool progress detail names the file and narration, never file content", as
   );
   assert.equal(started.progress.detail, "index.html · Now creating the file.");
   assert.doesNotMatch(JSON.stringify(events), /SECRET-CONTENT/);
-  assert.ok(events.some((e) => e.progress?.phase === "completed"));
+  const completed = events.find(
+    (e) => e.progress?.phase === "completed" && e.progress.tool === "create_file",
+  );
+  assert.equal(completed.progress.detail, "Created index.html.");
 });
 test("Arena SSE", async (t) => {
   t.mock.method(
@@ -551,7 +554,7 @@ test("streamed tool fragments feed the following model request", async (t) => {
   );
   assert.deepEqual(args, [
     { step: "echo", progress: { tool: "echo", phase: "started" } },
-    { progress: { tool: "echo", phase: "completed" } },
+    { progress: { tool: "echo", phase: "completed", detail: "Done." } },
     { delta: "finished" },
   ]);
 });
@@ -566,7 +569,68 @@ test("tool failures close their live progress step", async () => {
   );
   assert.ok(events.some((event) => event.progress?.phase === "started"));
   assert.ok(events.some((event) => event.progress?.phase === "failed"));
+  const failed = events.find((event) => event.progress?.phase === "failed");
+  assert.equal(failed.progress.detail, "This step didn't complete.");
   assert.ok(events.every((event) => !JSON.stringify(event).includes("private detail")));
+});
+test("completed progress carries the outcome; safe failures carry their message", async () => {
+  const events = [];
+  let rounds = 0;
+  await turn(
+    {
+      model: "mock",
+      messages: [{ role: "user", content: "Make a zip" }],
+    },
+    [
+      tool(
+        "create_zip",
+        "Create a ZIP",
+        { files: { type: "array", items: { type: "object" } } },
+        ["files"],
+        () => ({ name: "Nexus-files.zip", files: 3, bytes: 2048, downloaded: true }),
+      ),
+      tool("fetch_url", "Fetch", { url: string() }, ["url"], () => {
+        throw Object.assign(Error("Download has reached the 5 MB limit."), { safe: true });
+      }),
+    ],
+    async (payload) => {
+      rounds++;
+      if (payload.messages.at(-1).role === "tool") return { content: "done" };
+      return {
+        content: "",
+        tool_calls: [
+          {
+            id: "zip",
+            function: {
+              name: "create_zip",
+              arguments: JSON.stringify({ files: [{ name: "a.txt" }] }),
+            },
+          },
+          {
+            id: "fetch",
+            function: {
+              name: "fetch_url",
+              arguments: JSON.stringify({ url: "https://example.com/big" }),
+            },
+          },
+        ],
+      };
+    },
+    (event) => events.push(event),
+  );
+  assert.equal(rounds, 2);
+  const completed = events.find(
+    (e) => e.progress?.phase === "completed" && e.progress.tool === "create_zip",
+  );
+  assert.equal(
+    completed.progress.detail,
+    "Built Nexus-files.zip with 3 files (2 KB).",
+  );
+  const failed = events.find(
+    (e) => e.progress?.phase === "failed" && e.progress.tool === "fetch_url",
+  );
+  assert.equal(failed.progress.detail, "Download has reached the 5 MB limit.");
+  assert.doesNotMatch(JSON.stringify(events), /SECRET|a\.txt.*content/i);
 });
 test("plain chat fallback", async (t) => {
   t.mock.method(globalThis, "fetch", async (url, o) =>

@@ -40,7 +40,7 @@ test("shell theme is white/blue + AMOLED black and loads after the bundle CSS", 
   );
   assert.match(
     fs.readFileSync("public/sw.js", "utf8"),
-    /nexus-shell-v12-connectors/,
+    /nexus-shell-v13-livestatus/,
   );
 });
 test("redesign is structural: wider sidebar, flat header, editorial home, divided composer", () => {
@@ -76,12 +76,15 @@ test("dark surfaces are fully AMOLED black and new entries animate in from blur"
   assert.match(css, /@keyframes nexus-enter \{[^}]*filter: blur\(12px\)/s);
   assert.match(css, /@keyframes nexus-enter \{[\s\S]*?to \{\s*opacity: 1;\s*filter: blur\(0\);/s);
   assert.match(css, /\.app \.nexus-enter \{[^}]*animation: nexus-enter 0\.8s/s);
-  // Streamed prose decodes from blur behind the container, and the live
-  // timeline pulses while the model is still generating.
+  // Streamed prose decodes from blur behind the container. The old
+  // execution-steps timeline is gone; the live status feed has its own
+  // spinner instead.
   assert.match(css, /@keyframes nexus-decode \{[^}]*filter: blur\(8px\)/s);
   assert.match(css, /\.app \.nexus-enter \.prose \{[^}]*animation: nexus-decode 0\.8s/s);
-  assert.match(css, /@keyframes nexus-live \{/s);
-  assert.match(css, /\.app \.answer:has\(\.animate-spin\) \.timeline \{[^}]*animation: nexus-live/s);
+  assert.match(css, /\.nexus-status-feed \{/s);
+  assert.match(css, /@keyframes nexus-spin \{/s);
+  assert.doesNotMatch(css, /\.timeline \{/);
+  assert.doesNotMatch(css, /nexus-live/);
   assert.match(css, /@media \(prefers-reduced-motion: reduce\) \{[\s\S]*?\.app \.nexus-enter,[\s\S]*?animation: none/s);
   // Only entries created after load animate: restored history is pre-marked.
   const js = fs.readFileSync("public/nexus.js", "utf8");
@@ -101,4 +104,16 @@ test("connectors panel and status endpoint are wired", () => {
   assert.match(css, /#nexus-connectors \{/);
   assert.ok(fs.existsSync("src/pages/api/connectors/status.js"));
   assert.ok(fs.existsSync("src/lib/connectors.mjs"));
+});
+
+test("live status feed replaces the old progress timeline", () => {
+  const js = fs.readFileSync("public/nexus.js", "utf8");
+  const sw = fs.readFileSync("public/sw.js", "utf8");
+  assert.match(js, /nexus-status-feed/);
+  assert.match(js, /chat-status\.mjs/);
+  assert.doesNotMatch(js, /chat-progress|expandLiveTimelines|ActivityTimeline/);
+  assert.doesNotMatch(sw, /chat-progress/);
+  assert.match(sw, /chat-status\.mjs/);
+  assert.ok(fs.existsSync("public/chat-status.mjs"));
+  assert.ok(!fs.existsSync("public/chat-progress.mjs"));
 });

@@ -146,47 +146,10 @@ addEventListener("DOMContentLoaded", () => {
     childList: true,
     subtree: true,
   });
-  const expandLiveTimelines = () => {
-    for (const timeline of document.querySelectorAll(".answer .timeline")) {
-      const answer = timeline.closest(".answer");
-      const disclosure = timeline.parentElement;
-      const live = answer?.querySelector(".animate-spin");
-      if (live && disclosure?.tagName === "DETAILS") disclosure.open = true;
-      for (const summary of timeline.querySelectorAll("details > summary")) {
-        if (summary.dataset.nexusProgress) continue;
-        summary.dataset.nexusProgress = "1";
-        const label = summary.textContent || "";
-        const icon = /Ran commands|Python/.test(label)
-          ? "›_"
-          : /Searched/.test(label)
-            ? "⌕"
-            : /Explored|Reading a/.test(label)
-              ? "◎"
-              : /ZIP|Creating a|Preparing a|Editing a|Worked on files/.test(label)
-                ? "▣"
-                : /Generating|Creating speech/.test(label)
-                  ? "✦"
-                  : "●";
-        const glyph = document.createElement("span");
-        glyph.className = "nexus-step-icon";
-        glyph.setAttribute("aria-hidden", "true");
-        glyph.textContent = icon;
-        summary.prepend(glyph);
-        if (/\d+\s*ms\s*$/.test(label.trim())) {
-          const done = document.createElement("span");
-          done.className = "nexus-step-done";
-          done.setAttribute("aria-hidden", "true");
-          done.textContent = "✓";
-          summary.prepend(done);
-        }
-      }
-    }
-  };
-  new MutationObserver(expandLiveTimelines).observe(root, {
+  new MutationObserver(() => placeStatusFeeds()).observe(root, {
     childList: true,
     subtree: true,
   });
-  expandLiveTimelines();
   // Blur-to-clear entrance for messages that arrive after load. Entries
   // already on screen (restored history) are marked seen up front so page
   // loads stay still; the class is dropped on animationend so streaming
@@ -229,6 +192,122 @@ addEventListener("DOMContentLoaded", () => {
   });
   loadCapabilities();
 });
+// Live status feed (replaces the old execution-steps timeline): one feed
+// element per running turn, claimed onto that turn's answer element and
+// kept in place across React re-renders by placeStatusFeeds(). Finished
+// working areas collapse to a single tappable line (native <details>).
+const statusRecords = new Map();
+const statusModulePromise = import("./chat-status.mjs").catch(() => null);
+function renderStatusFeed(record) {
+  const { el, mod } = record;
+  const activeItem = record.items.find(
+    (i) => i.type === "work" && i.state === "active",
+  );
+  el.replaceChildren();
+  record.items.forEach((item, index) => {
+    if (item.type === "opening" || item.type === "update") {
+      const p = document.createElement("p");
+      p.className =
+        item.type === "opening" ? "nexus-status-opening" : "nexus-status-update";
+      if (item.type === "update") p.setAttribute("aria-live", "polite");
+      p.textContent = item.text;
+      el.append(p);
+      return;
+    }
+    if (item.type === "terminal") {
+      const p = document.createElement("p");
+      p.className = `nexus-status-terminal is-${item.state}`;
+      p.setAttribute("aria-live", "polite");
+      p.textContent = item.text;
+      el.append(p);
+      return;
+    }
+    const details = document.createElement("details");
+    details.className = `nexus-work is-${item.state}`;
+    details.dataset.i = String(index);
+    details.open = item.state === "active" || record.open.has(index);
+    const summary = document.createElement("summary");
+    const icon = document.createElement("span");
+    icon.className = "nexus-work-icon";
+    icon.setAttribute("aria-hidden", "true");
+    if (item.state === "active") {
+      const spinner = document.createElement("span");
+      spinner.className = "nexus-spinner";
+      icon.append(spinner);
+    } else
+      icon.textContent =
+        item.state === "done" ? "\u2713" : item.state === "failed" ? "\u2715" : "\u25a0";
+    const label = document.createElement("span");
+    label.className = "nexus-work-label";
+    label.textContent = item.label;
+    const time = document.createElement("span");
+    time.className = "nexus-work-time";
+    if (item.state === "active") {
+      time.dataset.nexusElapsed = "";
+      time.textContent = mod.formatElapsed(0);
+    } else time.textContent = mod.formatElapsed(item.durationMs || 0);
+    summary.append(icon, label, time);
+    const body = document.createElement("div");
+    body.className = "nexus-work-body";
+    if (item.outcome) {
+      const p = document.createElement("p");
+      p.className = "nexus-work-outcome";
+      p.textContent = item.outcome;
+      body.append(p);
+    }
+    if (item.detail) {
+      const p = document.createElement("p");
+      p.textContent = item.detail;
+      body.append(p);
+    }
+    const meta = document.createElement("p");
+    meta.className = "nexus-work-meta";
+    meta.textContent =
+      item.state === "active"
+        ? `Started ${new Date(item.startedAt).toLocaleTimeString()}`
+        : `Started ${new Date(item.startedAt).toLocaleTimeString()} \u00b7 took ${mod.formatElapsed(item.durationMs || 0)}`;
+    body.append(meta);
+    details.append(summary, body);
+    el.append(details);
+  });
+  // Keep the elapsed clock ticking only while a step is active.
+  if (activeItem && !record.timer) {
+    record.timer = setInterval(() => {
+      const span = el.querySelector("[data-nexus-elapsed]");
+      if (span && record.feed?.active)
+        span.textContent = mod.formatElapsed(
+          Date.now() - record.feed.active.startedAt,
+        );
+    }, 250);
+  } else if (!activeItem && record.timer) {
+    clearInterval(record.timer);
+    record.timer = null;
+  }
+}
+function placeStatusFeeds() {
+  for (const record of statusRecords.values()) {
+    const { el } = record;
+    if (el.isConnected) {
+      const prose = el.parentElement?.querySelector(":scope > .prose");
+      if (prose && el.nextElementSibling !== prose) prose.before(el);
+      continue;
+    }
+    const answers = [...document.querySelectorAll(".answer")];
+    const answer =
+      answers.find((a) => a.dataset.nexusStatusClaimed === String(record.id)) ||
+      answers.find(
+        (a) => !a.dataset.nexusStatusClaimed && a.querySelector(".animate-spin"),
+      ) ||
+      answers.filter((a) => !a.dataset.nexusStatusClaimed).at(-1);
+    if (!answer) continue;
+    answer.dataset.nexusStatusClaimed = String(record.id);
+    record.answer = answer;
+    const grow = answer.querySelector("div.min-w-0.grow") || answer;
+    const prose = grow.querySelector(":scope > .prose");
+    if (prose) grow.insertBefore(el, prose);
+    else grow.append(el);
+  }
+}
 window.nexusAbort = (id) => nexusRuns.get(id)?.abort();
 async function applyZipEdits(text, state, source) {
   if (!source?.editing) return text;
@@ -260,16 +339,68 @@ window.nexusChat = async (id, update, body) => {
   const attached=archives.get(localFiles);
   const images = pendingImages;
   pendingImages = [];
-  let timeline;
+  let feed = null;
+  let statusRecord = null;
   try {
-    const { ActivityTimeline, activityLabel, kindForTool } = await import("./chat-progress.mjs");
-    timeline = new ActivityTimeline((steps) => update(id, { steps }));
-    timeline.start("Preparing your request", "Checking chat context and attachments.");
+    const statusMod = await statusModulePromise;
+    if (statusMod) {
+      const el = document.createElement("section");
+      el.className = "nexus-status-feed";
+      el.setAttribute("aria-label", "Live status");
+      statusRecord = {
+        id,
+        el,
+        open: new Set(),
+        timer: null,
+        answer: null,
+        items: [],
+        mod: statusMod,
+        feed: null,
+      };
+      el.addEventListener(
+        "toggle",
+        (event) => {
+          const d = event.target.closest?.(".nexus-work");
+          if (!d || !el.contains(d)) return;
+          const i = Number(d.dataset.i);
+          if (d.open) statusRecord.open.add(i);
+          else statusRecord.open.delete(i);
+        },
+        true,
+      );
+      feed = new statusMod.StatusFeed((items) => {
+        statusRecord.items = items;
+        renderStatusFeed(statusRecord);
+        placeStatusFeeds();
+      });
+      statusRecord.feed = feed;
+      statusRecords.set(id, statusRecord);
+      const lastMessage = body.messages?.at(-1);
+      const promptText =
+        typeof lastMessage?.content === "string"
+          ? lastMessage.content
+          : Array.isArray(lastMessage?.content)
+            ? lastMessage.content.find((part) => part?.type === "text")?.text || ""
+            : "";
+      feed.open(
+        statusMod.openingLine({
+          prompt: promptText,
+          hasZip: !!attached || !!hadZip,
+          attachments: localFiles?.length || 0,
+        }),
+      );
+      feed.start("Preparing your request", "Checking chat context and attachments.");
+      placeStatusFeeds();
+    }
     const source = await prepare(body, state, attached,hadZip);
+    feed?.finish("Request and attachments are ready to send.");
     void loadCapabilities(body.model);
     const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(240000)]);
     for(let pass=0;pass<2;pass++) {
-    timeline.start("Waiting for AI response", "Request sent to the selected model.");
+    feed?.start(
+      "Waiting for the model",
+      `Request sent to ${body.model || "the selected model"}.`,
+    );
     const serialized = JSON.stringify({ ...withImages(body, images), stream: true });
     if(new TextEncoder().encode(serialized).length>4194304) throw Error('Chat exceeds 4 MiB. Remove images or narrow the ZIP; the manifest was not truncated.');
     const r = await fetch("/api/guest/chat", {
@@ -306,20 +437,28 @@ window.nexusChat = async (id, update, body) => {
     const result = await consumeNdjson(r.body, (e) => {
       if (e.step || e.artifact || e.job) usedTool = true;
       if (e.progress?.phase === "started")
-        timeline.start(
-          activityLabel(e.progress.tool),
+        feed?.start(
+          statusRecord?.mod.statusLabel(e.progress.tool),
           typeof e.progress.detail === "string" && e.progress.detail
             ? e.progress.detail.slice(0, 200)
             : "Running this action…",
-          undefined,
-          kindForTool(e.progress.tool),
         );
-      else if (e.progress?.phase === "completed") timeline.finish("Complete");
+      else if (e.progress?.phase === "completed")
+        feed?.finish(
+          typeof e.progress.detail === "string" && e.progress.detail
+            ? e.progress.detail
+            : "Done.",
+        );
       else if (e.progress?.phase === "failed")
-        timeline.finish("Action did not complete; see the reply for details.");
+        feed?.finish(
+          typeof e.progress.detail === "string" && e.progress.detail
+            ? e.progress.detail
+            : "That step didn't complete.",
+          "failed",
+        );
       if (e.error) throw Error(text && !source?.editing ? text + "\n" + e.error : e.error);
       if (e.done) {
-        timeline.finish("Response ready");
+        feed?.finish("Response received.");
         return true;
       }
       if (e.mode) setMode(e.mode);
@@ -353,7 +492,7 @@ window.nexusChat = async (id, update, body) => {
         text += e.delta;
         if (!responseStarted && !e.notice) {
           responseStarted = true;
-          timeline.start("Writing the response", "The model is composing its reply.");
+          feed?.start("Writing the response", "The model is composing its reply.");
         }
       }
       if (!source?.editing) update(id, { text });
@@ -368,15 +507,25 @@ window.nexusChat = async (id, update, body) => {
       throw Error('Incomplete ZIP read request. Ask for one exact path.');
     }
     const finalText = await applyZipEdits(text, state, source);
-    timeline.finish("Response ready");
+    feed?.finish("Response ready.");
     if (finalText !== text) update(id, { text: finalText });
     remember(state);
     return { ...result, text: finalText };
     }
   } catch (error) {
-    timeline?.finish(error.name === "AbortError" ? "Cancelled" : "Stopped early");
+    feed?.endRun(
+      error.name === "AbortError" ? "stopped" : "failed",
+      error.name === "AbortError"
+        ? ""
+        : String(error.message || "Something went wrong."),
+    );
     throw error;
   } finally {
+    if (statusRecord) {
+      clearInterval(statusRecord.timer);
+      statusRecord.timer = null;
+      statusRecords.delete(id);
+    }
     nexusRuns.delete(id);
   }
 };

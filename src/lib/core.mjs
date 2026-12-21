@@ -336,11 +336,18 @@ async function readCompletion(auth, payload, emit) {
 // Short, user-safe summary shown next to a running tool step. Deliberately
 // excludes raw code, prompts and credentials: file names, hosts and line
 // counts only, plus one bounded line of the model's own narration.
+function progressClip(value, max) {
+  const text = String(value ?? "").replace(/\s+/g, " ").trim();
+  return text.length > max ? text.slice(0, max - 1) + "…" : text;
+}
+function progressBytes(bytes) {
+  if (!Number.isFinite(bytes) || bytes < 0) return "";
+  return bytes < 1024
+    ? ` (${bytes} B)`
+    : ` (${(bytes / 1024).toFixed(1).replace(/\.0$/, "")} KB)`;
+}
 function progressDetail(name, args, narration) {
-  const clip = (value, max) => {
-    const text = String(value ?? "").replace(/\s+/g, " ").trim();
-    return text.length > max ? text.slice(0, max - 1) + "…" : text;
-  };
+  const clip = progressClip;
   let summary = "";
   if (name === "create_file" || name === "edit_file")
     summary = clip(args?.name, 80);
@@ -370,6 +377,51 @@ function progressDetail(name, args, narration) {
       : "";
   return [summary, note].filter(Boolean).join(" · ").slice(0, 200);
 }
+// Short, user-safe outcome shown when a tool step finishes ("what was
+// done / found"). Built only from bounded result metadata.
+function progressOutcome(name, data) {
+  let text = "";
+  if (Array.isArray(data))
+    text =
+      name === "web_search"
+        ? `Found ${data.length} result${data.length === 1 ? "" : "s"}.`
+        : "Done.";
+  else if (data && typeof data === "object") {
+    if (data.committed) text = String(data.committed);
+    else if (data.deployed) text = String(data.deployed);
+    else if (name === "create_file")
+      text = `Created ${progressClip(data.name, 80)}${progressBytes(data.bytes)}.`;
+    else if (name === "edit_file")
+      text = `Updated ${progressClip(data.name, 80)}${progressBytes(data.bytes)}.`;
+    else if (name === "create_zip")
+      text = `Built ${progressClip(data.name || "Nexus-files.zip", 80)} with ${data.files || 0} file${data.files === 1 ? "" : "s"}${progressBytes(data.bytes)}.`;
+    else if (name === "fetch_url") {
+      let where = progressClip(data.title, 80);
+      if (!where) {
+        try {
+          where = new URL(data.url).hostname;
+        } catch {
+          where = "the page";
+        }
+      }
+      text = `Read ${where}.`;
+    } else if (name === "fetch_file")
+      text = `Read ${progressClip(data.name, 80)}${progressBytes(data.size)}.`;
+    else if (name === "run_code")
+      text = data.files?.length
+        ? `Ran Python and created ${data.files.map((f) => progressClip(f, 40)).join(", ")}.`
+        : "Ran Python code.";
+    else if (data.downloaded && data.name)
+      text = `Created ${progressClip(data.name, 80)}.`;
+    else if (data.status === "queued")
+      text = "Queued; it will appear in the Files panel.";
+    else if (data.status) text = String(data.status);
+    else if (data.name)
+      text = `Created ${progressClip(data.name, 80)}${progressBytes(data.bytes)}.`;
+  }
+  return progressClip(text || "Done.", 200);
+}
+
 export async function turn(payload, tools, model, emit, available = new Map()) {
   const archiveEdit = payload.archiveEdit === true;
   if (archiveEdit) {
@@ -749,12 +801,26 @@ export async function turn(payload, tools, model, emit, available = new Map()) {
         });
         if (runningTool) {
           runningTool = false;
-          emit({ progress: { tool: c.function.name, phase: "completed" } });
+          emit({
+            progress: {
+              tool: c.function.name,
+              phase: "completed",
+              detail: progressOutcome(c.function.name, data),
+            },
+          });
         }
       } catch (e) {
         if (runningTool) {
           runningTool = false;
-          emit({ progress: { tool: c.function.name, phase: "failed" } });
+          emit({
+            progress: {
+              tool: c.function.name,
+              phase: "failed",
+              detail: e.safe
+                ? progressClip(e.message, 160)
+                : "This step didn't complete.",
+            },
+          });
         }
         data = {
           error: e.safe
