@@ -174,7 +174,24 @@ test("streamed tool fragments feed the following model request", async (t) => {
     (p, e) => complete({}, p, e),
     (e) => args.push(e),
   );
-  assert.deepEqual(args, [{ step: "echo" }, { delta: "finished" }]);
+  assert.deepEqual(args, [
+    { step: "echo", progress: { tool: "echo", phase: "started" } },
+    { progress: { tool: "echo", phase: "completed" } },
+    { delta: "finished" },
+  ]);
+});
+test("tool failures close their live progress step", async () => {
+  const events = [];
+  let calls = 0;
+  await turn(
+    { model: "mock", messages: [{ role: "user", content: "hello" }] },
+    [tool("echo", "test", { x: string() }, ["x"], () => { throw Error("private detail"); })],
+    async () => calls++ === 0 ? call({ x: "ok" }) : { content: "done" },
+    (event) => events.push(event),
+  );
+  assert.ok(events.some((event) => event.progress?.phase === "started"));
+  assert.ok(events.some((event) => event.progress?.phase === "failed"));
+  assert.ok(events.every((event) => !JSON.stringify(event).includes("private detail")));
 });
 test("plain chat fallback", async (t) => {
   t.mock.method(globalThis, "fetch", async (url, o) =>

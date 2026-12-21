@@ -235,7 +235,7 @@ test("upload and fallback chat", async (t) => {
   assert.equal((await call(chat, { body })).statusCode, 422);
 });
 import { limited } from "../src/lib/http.mjs";
-test("HTML file requests receive at least an 8000-token budget and complete a downloadable artifact", async (t) => {
+test("HTML file requests receive the maximum 16000-token budget and complete a downloadable artifact", async (t) => {
   process.env.ARENA_API_KEY = "fixture";
   t.after(() => delete process.env.ARENA_API_KEY);
   const sent = [];
@@ -280,7 +280,9 @@ test("HTML file requests receive at least an 8000-token budget and complete a do
     },
   });
   assert.equal(result.statusCode, 200);
-  assert.equal(sent[0].max_tokens, 8000);
+  assert.equal(sent[0].max_tokens, 16000);
+  assert.equal(result.data.artifacts.length,1);
+  assert.equal(Buffer.from(result.data.artifacts[0].data,"base64").toString(),"<!doctype html><h1>Sample</h1>");
   assert.ok(result.data.text.includes("Files panel: index.html"));
   assert.ok(result.data.text.includes("Created index.html."));
 });

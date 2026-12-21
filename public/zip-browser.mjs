@@ -1,3 +1,4 @@
+import { sensitive } from "./archive-policy.mjs";
 const TEXT_EXTENSIONS =
   "txt md csv json js jsx ts tsx py sql java css html log cpp rs go xml yaml yml tsv jsonl toml ini cfg sh c h hpp php rb kt swift htm svg ipynb".split(
     " ",
@@ -80,17 +81,23 @@ function manifest(bytes) {
     expanded += size;
     if (/[\x00-\x1f]/.test(name) || items.some((x) => x.name === name))
       fail("Duplicate or invalid ZIP entry name.");
-    items.push({ name, size, crc: view.getUint32(p+16,true), type: name.endsWith("/") ? "directory" : "file" });
+    items.push({ name, size, offset, central:p, end, dataEnd:offset+30+nl+view.getUint16(offset+28,true)+compressed, crc: view.getUint32(p+16,true), type: name.endsWith("/") ? "directory" : "file" });
     p = end;
   }
   if (p !== eocd) fail("Corrupt ZIP directory size.");
   if (expanded > MAX_EXPANDED)
     fail(`ZIP expands to ${expanded} bytes; limit is ${MAX_EXPANDED} bytes.`);
+  const ordered = [...items].sort((a,b)=>a.offset-b.offset);
+  ordered.forEach((entry,index)=>{
+    entry.localEnd = ordered[index+1]?.offset ?? dirOffset;
+    if (entry.dataEnd > entry.localEnd) fail("Overlapping ZIP entries.");
+  });
   return { items, expanded };
 }
 
 function safeEntryName(value) {
-  const name = String(value || "").replaceAll("\\", "/");
+  const name = typeof value === "string" ? value : "";
+  if (name.includes("\\") || name.split("/").some(part => !part || part === "." || part === "__proto__")) fail("Invalid or unsafe ZIP path.");
   if (
     !name ||
     name.length > 2000 ||
@@ -110,45 +117,68 @@ export async function editLocalZip(file, operations) {
   const bytes = new Uint8Array(await file.arrayBuffer());
   const info = manifest(bytes);
   const entries = unzipSync(bytes);
-  for (const item of info.items) if(!Object.hasOwn(entries,item.name)||entries[item.name].length!==item.size) fail("Corrupt ZIP entry.");
-  const before = new Set(info.items.filter((entry) => entry.type === "file").map((entry) => entry.name));
+  for (const item of info.items) checkData(entries[item.name], item);
+  const before = new Set(info.items.filter(item=>item.type === "file").map(item=>item.name));
   const touched = new Set();
-  for (const operation of operations) {
-    if (!operation || !["replace", "add", "rename"].includes(operation.type))
-      fail("ZIP edit operation must be replace, add, or rename.");
-    const path = safeEntryName(operation.path);
-    if (operation.type === "replace") {
-      if (!textExt.test(path)) fail(`Only supported text entries can be replaced as text: ${path}`);
-      if (!before.has(path) || !Object.hasOwn(entries, path)) fail(`Cannot replace missing ZIP entry: ${path}`);
-      if (typeof operation.content !== "string" || operation.content.length > 2_000_000) fail(`Replacement content for ${path} must be text up to 2,000,000 characters.`);
-      entries[path] = new TextEncoder().encode(operation.content);
-      touched.add(path);
-    } else if (operation.type === "add") {
-      if (!textExt.test(path)) fail(`Only supported text entries can be added as text: ${path}`);
-      if (before.has(path) || Object.hasOwn(entries, path)) fail(`Cannot add ${path}; that ZIP path already exists.`);
-      if (typeof operation.content !== "string" || operation.content.length > 2_000_000) fail(`Added content for ${path} must be text up to 2,000,000 characters.`);
-      entries[path] = new TextEncoder().encode(operation.content);
-      touched.add(path);
-    } else {
-      const to = safeEntryName(operation.to);
-      if (!textExt.test(path) || !textExt.test(to)) fail(`Only supported text entries can be renamed: ${path}`);
-      if (!before.has(path) || !Object.hasOwn(entries, path)) fail(`Cannot rename missing ZIP entry: ${path}`);
-      if (before.has(to) || Object.hasOwn(entries, to)) fail(`Cannot rename to ${to}; that ZIP path already exists.`);
-      entries[to] = entries[path];
-      delete entries[path];
-      touched.add(path);
-      touched.add(to);
+  const changes = Object.create(null);
+  for (const op of operations) {
+    if (!op || !["replace", "add", "rename"].includes(op.type) ||
+        Object.keys(op).some(key=>!["type","path",op.type === "rename" ? "to" : "content"].includes(key)))
+      fail("Invalid ZIP edit operation.");
+    const path = safeEntryName(op.path);
+    const target = op.type === "rename" ? safeEntryName(op.to) : path;
+    if (sensitive.test(path) || sensitive.test(target)) fail("Sensitive entry edits are blocked.");
+    if (!textExt.test(path) || !textExt.test(target)) fail("Only supported text entries can be modified.");
+    if (touched.has(path) || touched.has(target)) fail(`Duplicate ZIP operation: ${path}`);
+    if (op.type !== "add") {
+      if (!before.has(path)) fail(`Cannot ${op.type} missing ZIP entry: ${path}`);
+      if (decode(entries[path]) === null) fail(`Cannot modify binary entry: ${path}`);
+    }
+    if (op.type !== "replace" && Object.hasOwn(entries,target)) fail(`ZIP entry already exists: ${target}`);
+    if (op.type === "rename") changes[target] = entries[path];
+    else {
+      if (typeof op.content !== "string" || op.content.length > 2_000_000 || op.content.includes("\0")) fail("Expected text up to 2,000,000 characters.");
+      const data = new TextEncoder().encode(op.content);
+      if (decode(data) !== op.content) fail("Invalid Unicode text.");
+      changes[target] = data;
+    }
+    touched.add(path);
+    touched.add(target);
+  }
+  const keep = info.items.filter(item=>!touched.has(item.name));
+  const expanded = keep.reduce((n,item)=>n+item.size,0)+Object.values(changes).reduce((n,data)=>n+data.length,0);
+  if (expanded > MAX_EXPANDED) fail(`Edited ZIP expands to ${expanded} bytes; limit is ${MAX_EXPANDED} bytes.`);
+  const patch = zipSync(changes, {level:6});
+  // Preserve untouched local records, including compressed data and descriptors.
+  // Only the local offset in each copied central record needs rewriting.
+  const locals = [], directory = [];
+  let offset = 0, size = 0;
+  function append(source, items) {
+    for (const item of items) {
+      const local = source.subarray(item.offset,item.localEnd);
+      const row = source.slice(item.central,item.end);
+      new DataView(row.buffer).setUint32(42,offset,true);
+      locals.push(local); directory.push(row);
+      offset += local.length; size += row.length;
     }
   }
-  let expanded = 0;
-  for (const [name, value] of Object.entries(entries)) {
-    expanded += value.byteLength;
-    if (expanded > MAX_EXPANDED) fail(`Edited ZIP expands to ${expanded} bytes; limit is ${MAX_EXPANDED} bytes.`);
-    safeEntryName(name);
+  append(bytes,keep);
+  append(patch,manifest(patch).items);
+  if (locals.length > MAX_ENTRIES) fail(`Edited ZIP exceeds the ${MAX_ENTRIES} entry limit.`);
+  if (offset+size+22 > MAX_FILE) fail(`Edited ZIP exceeds output limit of ${MAX_FILE} bytes.`);
+  const footer = new DataView(new ArrayBuffer(22));
+  footer.setUint32(0,0x06054b50,true);
+  footer.setUint16(8,locals.length,true); footer.setUint16(10,locals.length,true);
+  footer.setUint32(12,size,true); footer.setUint32(16,offset,true);
+  const archive = new Uint8Array(await new Blob([...locals,...directory,footer]).arrayBuffer());
+  const checked = manifest(archive);
+  const rebuilt = unzipSync(archive);
+  for (const item of checked.items) {
+    const actual = rebuilt[item.name];
+    checkData(actual,item);
+    const expected = changes[item.name] ?? entries[item.name];
+    if (expected.length !== actual.length || actual.some((v,i)=>v!==expected[i])) fail("ZIP output failed byte verification.");
   }
-  const archive = zipSync(entries, { level: 6 });
-  manifest(archive);
-  if (archive.length > MAX_FILE) fail(`Edited ZIP is ${archive.length} bytes; output limit is ${MAX_FILE} bytes.`);
   return {
     blob: new Blob([archive], { type: "application/zip" }),
     bytes: archive.length,
@@ -278,14 +308,16 @@ export async function pythonArchiveMount(file, maxJsonChars = 100_000) {
 }
 
 const generated = /(?:^|\/)(?:dist|build|node_modules|\.next)\/|(?:\.min|[-.](?=[\w-]*\d)[\w-]{8,}|[.-][a-f\d]{8,}|[-.][\w-]{8}(?=\.(?:css|m?js)$))\.(?:css|m?js)$/i;
-const sensitive = /(?:^|\/)(?:\.env(?:\..*)?|id_rsa|credentials\.json|[^/]+\.(?:pem|key))$/i;
 const crcTable = Array.from({length:256},(_,i)=>{
   for(let k=0;k<8;k++) i=(i>>>1)^((i&1)?0xedb88320:0);
   return i;
 });
 function extract(bytes,entry){
   const data=unzipSync(bytes,{filter:e=>e.name===entry.name})[entry.name];
-  if(!data || data.length!==entry.size) fail("Corrupt ZIP entry size.");
+  return checkData(data,entry);
+}
+function checkData(data,entry){
+  if(!(data instanceof Uint8Array) || data.length!==entry.size) fail("Corrupt ZIP entry size.");
   let crc=-1;
   for(const b of data) crc=(crc>>>8)^crcTable[(crc^b)&255];
   if((~crc>>>0)!==entry.crc) fail("Corrupt ZIP entry checksum.");
@@ -478,7 +510,7 @@ export async function processLocalFile(file, query='', cursor=null) {
       }
       return chunk(exact.name,decode(content),query,`entry ${entryList.indexOf(exact)+1}`);
     }
-    if(!extension && /(?:^|[\s`"'])(?:[\w.-]+\/)+[\w.-]+|\b(?:open|read|load|show)\s+[^\s]+\.\w+\b/i.test(query))return {local:true,text:'ZIP path not found. Use the exact manifest path or entry number.'};
+    if(!extension && /(?:^|[\s`"'])(?:[\w.-]+\/)+[\w.-]+|\b(?:open|read|load|show)\s+[^\s]+\.\w+\b/i.test(query))return {local:true,text:`ZIP path not found: ${query.match(/(?:open|read|load|show)\s+([^\s]+)/i)?.[1] || 'requested path'}. Use the exact manifest path or entry number.`};
     const ui=/\b(ui|ux|interface|frontend|front.end|layout|styling|styles?|css|design)\b/i.test(query);
     const review=/\b(review|analyze|inspect)\b/i.test(query);
     const key=ui?/(^|\/)(?:workspace|index|layout|page|app|main|nexus|globals?|styles?|next\.config)\.(?:html|[jt]sx?|mjs|css)$/i:/(^|\/)(?:readme(?:\.\w+)?|package\.json|pyproject\.toml|requirements\.txt|cargo\.toml|(?:app|main|index|server|page)\.\w+)$/i;
@@ -561,4 +593,19 @@ export async function processLocalFile(file, query='', cursor=null) {
       )
       .join("\n");
   return { text: loadedSection(text, query), local: true };
+}
+
+// This is deliberately not the natural-language selector: a model-supplied path
+// must never be interpreted as a command, basename match, search or range.
+export async function readExactEntry(file, path, start = 1) {
+  if (!file || file.size > MAX_FILE) fail("Missing or oversized ZIP; attach a smaller archive.");
+  if (!Number.isSafeInteger(start) || start < 1) fail("Invalid character offset.");
+  safeEntryName(path);
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  const {items} = manifest(bytes);
+  const index = items.findIndex(item=>item.name === path && item.type === "file");
+  if (index < 0) return `ZIP path not found: ${path}. Choose an exact file path.`;
+  if (sensitive.test(path)) return `${path}: sensitive content omitted.`;
+  if (!textExt.test(path)) return `${path}: unsupported binary or file type.`;
+  return chunk(path,decode(extract(bytes,items[index])),`characters ${start}`,`entry ${index+1}`).text;
 }

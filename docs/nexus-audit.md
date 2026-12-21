@@ -1,0 +1,14 @@
+# NEXUS snapshot audit
+
+Source: `Nexus-arena-0dfe6d98-nexus.zip`. The snapshot has no `.git` history. Findings below are based on source inspection and deterministic fixtures, not live provider or Google account tests. The compiled UI and runtime assets were retained; changes use the browser overlay.
+
+| Observed problem / root cause | Change | Regression evidence |
+|---|---|---|
+| 16k was already requested for HTML. Parameter rejections were treated like schema rejections; truncation retry could occur after a tool. Non-stream responses dropped artifacts. | Recognize explicit cap/field errors, negotiate once, retain one pre-side-effect compact retry, validate whole call batches, guard repeated generation and return artifacts. | `routes`, `core`, `chat-interruption`, `runtime-recovery` tests: budget, recovery, truncation, malformed batch, delivery, no replay. |
+| Cached chat-only observations discarded calls even when schemas were sent. UI omitted setup reasons. | Honor valid calls, label schema transport and count, expose registration and runtime guidance through session and Files. | `runtime-recovery` and `core`: cached model, missing logs, configured/unconfigured tools. |
+| Wheel setup already created directories and verified hashes; direct writes were vulnerable to interruption and runtime detection only checked WASM. | Shared pin parsing, temporary file and rename, multiple runtime checks, restart guidance. | `runtime-recovery` offline network/hash cases, `python` real worker tests. Clean install and repeat each verified 15 wheels. |
+| ZIP recovery depended on a history hint. Model could not request its own exact entry. Manifest plus preview could exceed a message. | Restore by chat, retain full list, bound excerpts and serialized requests, allow one exact read, filter sensitive paths in browser, server and mounts. | `archive-context`, `browser-files`; Chromium overlay smoke check with IndexedDB reload and mocked chat. |
+| Confirmation errors could mask 404/login or treat 5xx as 429. Cache trusted signature-like bytes. | Preserve resource keys, validate confirmation targets and redirect hops, distinguish errors, verify ZIP before bounded caching. | `web`, `files`, `sections`: mocked redirect, token, failures, malformed ZIP, eviction and exact missing path. |
+| Fetched edits required an attached ZIP. Text extensions alone allowed binary replacement. Model prose could claim success after failure. | Select one current source, verify operations and input CRCs, reuse untouched compressed records, compare rebuilt bytes and issue success only after browser output. | `archive-context`, `browser-files`, `runtime-recovery`: both source types, stale selection, byte equality, count limit and invalid operations. |
+
+No proof of an undisclosed model cap, guaranteed semantic completeness, or unrestricted provider access is implied. No production deployment or Git commit was performed.

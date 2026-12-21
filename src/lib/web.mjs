@@ -4,7 +4,7 @@ import { get as http } from "node:http";
 import ipaddr from "ipaddr.js";
 import { load } from "cheerio";
 import { request, retry, tool, string } from "./core.mjs";
-import { MAX_FILE_BYTES } from "./sections.mjs";
+import { MAX_FILE_BYTES, validatedArchive } from "./sections.mjs";
 export const fail = (message) => {
   throw Object.assign(Error(message), { safe: true, stop: true });
 };
@@ -24,11 +24,16 @@ export function direct(raw) {
   }
   if (!["https:", "http:"].includes(u.protocol))
     fail("Provide a public HTTP(S) file-sharing URL.");
+  if (u.port || u.username || u.password) fail("Blocked address or port.");
   if (u.hostname === "drive.google.com") {
     const id =
       u.pathname.match(/\/d\/([\w-]+)/)?.[1] || u.searchParams.get("id");
-    if (id)
-      return `https://drive.google.com/uc?export=download&id=${encodeURIComponent(id)}`;
+    if (id) {
+      const target = new URL("https://drive.google.com/uc?export=download");
+      target.searchParams.set("id", id);
+      for (const key of ["resourcekey", "confirm", "uuid"]) if (u.searchParams.has(key)) target.searchParams.set(key, u.searchParams.get(key));
+      return target.href;
+    }
   }
   if (["www.dropbox.com", "dropbox.com"].includes(u.hostname))
     u.searchParams.set("dl", "1");
@@ -44,7 +49,7 @@ export function direct(raw) {
 export async function download(
   raw,
   resolve = lookup,
-  { maxBytes = MAX_FILE_BYTES, timeoutMs = 60000 } = {},
+  { maxBytes = MAX_FILE_BYTES, timeoutMs = 60000, transport } = {},
 ) {
   const signal = AbortSignal.timeout(timeoutMs);
   for (let n = 0; n < 5; n++) {
@@ -77,7 +82,7 @@ export async function download(
     const r = await retry(
       () =>
         new Promise((ok, bad) => {
-          const req = (u.protocol === "https:" ? https : http)(
+          const req = (transport || (u.protocol === "https:" ? https : http))(
             u,
             {
               signal,
@@ -134,6 +139,7 @@ export async function download(
       }
       chunks.push(chunk);
     }
+    if (Number.isFinite(announcedSize) && bytes !== announcedSize) fail("Incomplete download. Retry with a direct public link.");
     return {
       url: u.href,
       type: r.headers["content-type"] || "",
@@ -148,7 +154,7 @@ export async function download(
 }
 
 const sharingHost = (host) =>
-  host === "drive.google.com" ||
+  isDrive(host) ||
   host === "dropbox.com" ||
   host.endsWith(".dropbox.com") ||
   host === "1drv.ms" ||
@@ -214,13 +220,28 @@ export function loginProtectedPage(html) {
 }
 const archiveCache = new Map();
 const archiveLike = (file) => String(file.name || file.url || "").toLowerCase().split(/[?#]/, 1)[0].endsWith(".zip") || String(file.type || "").toLowerCase().includes("application/zip") || (file.buffer?.[0] === 0x50 && file.buffer?.[1] === 0x4b);
+const isDrive = host => ["drive.google.com", "drive.usercontent.google.com"].includes(host);
 function zipFailure(error) {
-  if (error?.safe && /private|password|blocked|requires a login/i.test(error.message || "")) return error;
-  if (error?.statusCode === 429 || error?.status === 429 || /rate limit|busy/i.test(error?.message || ""))
-    return Object.assign(Error("Google Drive rate limit reached while downloading this ZIP. Wait before retrying or provide another public link."), { safe: true, stop: true });
-  if (error?.name === "TimeoutError" || error?.name === "AbortError" || /timed out/i.test(error?.message || ""))
-    return Object.assign(Error("Google Drive ZIP download timed out. Try again or use a direct public download link."), { safe: true, stop: true });
-  return Object.assign(Error("Could not download the public ZIP from Google Drive. Check the link's sharing permissions or provide another direct download URL."), { safe: true, stop: true });
+  if (error?.safe) return error;
+  const status = error?.statusCode || error?.status;
+  let message = "Could not download the public ZIP from Google Drive. Check sharing or upload the file.";
+  if (status === 429) message = "Google Drive rate limit reached. Wait before retrying or upload the ZIP.";
+  else if (status === 404) message = "Shared file not found (HTTP 404). Check the public link.";
+  else if ([401,403].includes(status)) message = "Login or permission required. Upload the file or share a public link.";
+  else if (["TimeoutError", "AbortError"].includes(error?.name) || /timed out/i.test(error?.message))
+    message = "Google Drive ZIP download timed out. Retry or upload the file.";
+  return Object.assign(Error(message), {safe:true, stop:true});
+}
+function rememberDownload(key, file) {
+  if (archiveLike(file) && !/\.(?:xlsx|docx|pptx|epub|odt|ods)$/i.test(file.name || "") && validatedArchive(file.buffer)) {
+    archiveCache.set(key, {file, until: Date.now() + 300000});
+    const bytes = () => [...archiveCache.values()].reduce((total,row) => total + row.file.buffer.length, 0);
+    while (archiveCache.size > 3 || bytes() > MAX_FILE_BYTES) archiveCache.delete(archiveCache.keys().next().value);
+  }
+  return file;
+}
+function driveTarget(url) {
+  return url.protocol === "https:" && !url.port && !url.username && !url.password && isDrive(url.hostname) && ["/uc", "/download"].includes(url.pathname);
 }
 export function driveConfirmationCandidates(html, baseUrl) {
   const $ = load(html);
@@ -230,10 +251,10 @@ export function driveConfirmationCandidates(html, baseUrl) {
     if (!action) return;
     try {
       const url = new URL(action, baseUrl);
-      if (!["drive.google.com", "drive.usercontent.google.com"].includes(url.hostname)) return;
+      if (!driveTarget(url) || !/^get$/i.test($(form).attr("method") || "get")) return;
       $(form).find("input[name]").each((__, input) => {
         const name = $(input).attr("name"), value = $(input).attr("value");
-        if (name && value) url.searchParams.set(name, value);
+        if (["id","uuid","export","confirm","resourcekey","at","authuser"].includes(name) && value) url.searchParams.set(name, value);
       });
       if (url.searchParams.has("confirm")) output.push(url.href);
     } catch { /* ignore malformed untrusted forms */ }
@@ -246,48 +267,39 @@ export async function resolveSharedFile(raw, fetchFile = download) {
   const cached = archiveCache.get(cacheKey);
   if (cached?.until > Date.now()) return cached.file;
   archiveCache.delete(cacheKey);
-  let result;
-  try { result = await fetchFile(start.href); }
-  catch (error) { if (start.hostname === "drive.google.com") throw zipFailure(error); throw error; }
-  if (
-    !/^(text\/html|application\/xhtml\+xml)/i.test(result.type) ||
-    !sharingHost(start.hostname)
-  ) {
-    if (archiveLike(result)) {
-      archiveCache.set(cacheKey, { file: result, until: Date.now() + 5 * 60_000 });
-      while (archiveCache.size > 3) archiveCache.delete(archiveCache.keys().next().value);
-    }
-    return result;
-  }
-  const html = result.buffer.toString("utf8");
-  if (loginProtectedPage(html))
-    fail(
-      "This sharing link requires a login or password. Upload the file or share a public link instead.",
-    );
-  const candidates = [
-    ...(start.hostname === "drive.google.com" ? driveConfirmationCandidates(html, result.url) : []),
-    ...sharingCandidates(html, result.url),
-  ];
+  const drive = isDrive(start.hostname);
+  const queue = [start.href], visited = new Set();
   let lastError;
-  for (const candidate of [...new Set(candidates)]) {
-    try {
-      const file = await fetchFile(candidate);
-      if (!/^(text\/html|application\/xhtml\+xml)/i.test(file.type)) {
-        if (archiveLike(file)) {
-          archiveCache.set(cacheKey, { file, until: Date.now() + 5 * 60_000 });
-          while (archiveCache.size > 3) archiveCache.delete(archiveCache.keys().next().value);
-        }
-        return file;
-      }
-    } catch (error) {
+  while (queue.length && visited.size < (drive ? 4 : 13)) {
+    const url = queue.shift();
+    if (visited.has(url)) continue;
+    visited.add(url);
+    let file;
+    try { file = await fetchFile(url); }
+    catch (error) {
+      if (drive) throw zipFailure(error);
+      if (url === start.href || error.safe) throw error;
       lastError = error;
-      if (error.safe && /private address|Blocked address/.test(error.message)) throw error;
+      continue;
     }
+    if (!/^(text\/html|application\/xhtml\+xml)/i.test(file.type) || !sharingHost(start.hostname))
+      return rememberDownload(cacheKey, file);
+    const html = file.buffer.toString("utf8");
+    const base = file.url || url;
+    if (loginProtectedPage(html) || new URL(base).hostname === "accounts.google.com")
+      fail("This sharing link requires a login or password. Upload the file or share a public link instead.");
+    if (drive) {
+      const text = load(html)("body").text();
+      if (/too many users|download quota|quota exceeded/i.test(text)) throw zipFailure({status:429});
+      if (/file (?:you have requested )?does not exist|file not found/i.test(text)) throw zipFailure({status:404});
+      queue.push(...driveConfirmationCandidates(html, base), ...sharingCandidates(html, base).filter(value => {
+        const target = new URL(value);
+        return driveTarget(target) && target.searchParams.has("confirm");
+      }));
+    } else if (url === start.href) queue.push(...sharingCandidates(html, base));
   }
-  if (start.hostname === "drive.google.com" && lastError) throw zipFailure(lastError);
-  fail(
-    "Could not resolve this sharing page to a direct public file URL. Provide a direct download link or upload the file.",
-  );
+  if (drive) throw zipFailure(lastError);
+  fail("Could not resolve this sharing page to a direct public file URL. Provide a direct download link or upload the file.");
 }
 
 export function readable({ url, buffer, type }) {
@@ -327,7 +339,7 @@ export function readable({ url, buffer, type }) {
   };
 }
 export async function search({ query, max_results = 5 }) {
-  const key = process.env.TAVILY_API_KEY;
+  const key = process.env.TAVILY_API_KEY?.trim();
   const r = await request("https://api.tavily.com/search", {
     method: "POST",
     headers: {

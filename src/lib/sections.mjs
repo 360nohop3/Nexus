@@ -1,3 +1,5 @@
+import { sensitive } from "../../public/archive-policy.mjs";
+import { crc32 } from "node:zlib";
 export const TEXT_EXTENSIONS =
   "txt md csv json js jsx ts tsx py sql java css html log cpp rs go xml yaml yml tsv jsonl toml ini cfg sh c h hpp php rb kt swift htm svg ipynb".split(
     " ",
@@ -88,7 +90,7 @@ function findDirectory(buffer) {
       throw safeError(
         `ZIP64 is unsupported; this archive is ${buffer.length} bytes (standard ZIP limit: ${MAX_FILE_BYTES} bytes).`,
       );
-    if (offset + size > p || offset + size > buffer.length)
+    if (offset + size !== p || p + 22 + buffer.readUInt16LE(p+20) !== buffer.length)
       throw safeError("The ZIP file is corrupted.");
     return { count, offset, size };
   }
@@ -123,7 +125,7 @@ export function inspectZip(buffer) {
     const externalAttributes = buffer.readUInt32LE(cursor + 38);
     const end = cursor + 46 + nameLength + extraLength + commentLength;
     if (end > buffer.length) throw safeError("The ZIP file is corrupted.");
-    if (flags & 1)
+    if (flags & 0x41)
       throw safeError(
         "This ZIP is password-protected. Upload an unprotected copy.",
       );
@@ -143,6 +145,17 @@ export function inspectZip(buffer) {
     const unixMode = externalAttributes >>> 16;
     if ((unixMode & 0xf000) === 0xa000)
       throw safeError("The ZIP contains a symbolic link and was blocked.");
+    const offset = buffer.readUInt32LE(cursor + 42);
+    const compressed = buffer.readUInt32LE(cursor + 20);
+    const method = buffer.readUInt16LE(cursor + 10);
+    if (items.some(item => item.name === name) || rawName !== name || /[\x00-\x1f]/.test(name) ||
+        ![0, 8].includes(method) || (method === 0 && compressed !== uncompressedSize) ||
+        offset + 30 > dir.offset || buffer.readUInt32LE(offset) !== 0x04034b50 ||
+        buffer.readUInt16LE(offset+6) !== flags || buffer.readUInt16LE(offset+8) !== method ||
+        buffer.readUInt16LE(offset+26) !== nameLength ||
+        buffer.toString("utf8", offset+30, offset+30+nameLength) !== name ||
+        offset+30+nameLength+buffer.readUInt16LE(offset+28)+compressed > dir.offset)
+      throw safeError("Duplicate, corrupted or unsupported ZIP entry.");
     const directory = name.endsWith("/");
     expanded += uncompressedSize;
     items.push({
@@ -150,9 +163,10 @@ export function inspectZip(buffer) {
       type: directory ? "directory" : "file",
       size: uncompressedSize,
     });
+    Object.defineProperty(items.at(-1), "crc", { value: buffer.readUInt32LE(cursor+16) });
     cursor = end;
   }
-  if (cursor > dir.offset + dir.size)
+  if (cursor !== dir.offset + dir.size)
     throw safeError("The ZIP central directory is corrupted.");
   if (expanded > MAX_ZIP_EXPANDED_BYTES)
     throw safeError(
@@ -182,6 +196,7 @@ export function openZipEntry(buffer, name) {
   )
     throw safeError("ZIP entry paths must be relative and cannot traverse directories.");
   const read = (archive, entryName) => {
+    if (sensitive.test(entryName)) throw safeError("Sensitive ZIP entry omitted; choose a non-secret file.");
     const { items } = inspectZip(archive);
     const item = items.find(
       (entry) => entry.name === entryName && entry.type === "file",
@@ -196,7 +211,7 @@ export function openZipEntry(buffer, name) {
       });
       const data = entries[item.name];
       if (!data) throw safeError("The ZIP entry could not be opened.");
-      if (data.byteLength !== item.size)
+      if (data.byteLength !== item.size || crc32(data) !== item.crc)
         throw safeError(
           "The ZIP entry is corrupted or has an inconsistent size.",
         );
@@ -234,7 +249,7 @@ export function searchZipEntries(buffer, query) {
   const textItems = info.items.filter(
     (item) =>
       item.type === "file" &&
-      TEXT_EXTENSIONS.includes(item.name.toLowerCase().split(".").pop()) &&
+      !sensitive.test(item.name) && TEXT_EXTENSIONS.includes(item.name.toLowerCase().split(".").pop()) &&
       item.size <= 2_000_000,
   );
   const eligible = new Set(textItems.map((item) => item.name));
@@ -247,7 +262,7 @@ export function searchZipEntries(buffer, query) {
   const contentMatches = [];
   for (const item of textItems) {
     const data = extracted[item.name];
-    if (!data || data.byteLength !== item.size) continue;
+    if (!data || data.byteLength !== item.size || crc32(data) !== item.crc || data.includes(0)) continue;
     const text = Buffer.from(data).toString("utf8");
     const index = text.toLocaleLowerCase().indexOf(lower);
     if (index < 0) continue;
@@ -265,7 +280,7 @@ export function searchZipEntries(buffer, query) {
     skippedTextEntries: info.items.filter(
       (item) =>
         item.type === "file" &&
-        TEXT_EXTENSIONS.includes(item.name.toLowerCase().split(".").pop()) &&
+        !sensitive.test(item.name) && TEXT_EXTENSIONS.includes(item.name.toLowerCase().split(".").pop()) &&
         item.size > 2_000_000,
     ).length,
   };
@@ -305,4 +320,18 @@ export function makeZip(files) {
       `ZIP output is ${zip.length} bytes; tool-output limit is ${MAX_ARTIFACT_BYTES} bytes.`,
     );
   return zip;
+}
+
+export function validatedArchive(buffer) {
+  const info = inspectZip(buffer);
+  // Large archives remain available for bounded reads, not resident inflated copies.
+  if (info.expandedBytes > 32_000_000) return false;
+  try {
+    const files = unzipSync(buffer);
+    for (const item of info.items) {
+      const data = files[item.name];
+      if (!Object.hasOwn(files, item.name) || data.length !== item.size || crc32(data) !== item.crc) throw Error();
+    }
+    return true;
+  } catch { throw safeError("Corrupt ZIP download: checksum or entry size mismatch. Obtain a complete copy."); }
 }
