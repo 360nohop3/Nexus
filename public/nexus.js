@@ -618,55 +618,307 @@ window.nexusPoll = async ({ kind, id }) => {
     msg.textContent = e.message || "Unable to load media.";
   }
 };
-/* Liquid Glass refraction: generate the displacement map the #nexus-glass
-   SVG filter consumes (a pillow height-field gradient — centre neutral,
-   rim bent inward, so backdrops magnify and warp at the edges like real
-   glass), hand it to <feImage>, then arm the .nexus-refract class that
-   switches glass surfaces from blur-only to true url() refraction.
-   Any failure leaves the plain frosted-glass fallback untouched. */
+/* Liquid Glass refraction engine (Apple-style): every glass surface gets a
+   fitted SVG displacement filter — an SDF rounded-rect displacement map
+   (rim-band vectors grow with depth squared, centre neutral), three
+   displaced channel passes screen-blended for chromatic aberration, and
+   an edge-masked composite so the centre stays optically clear: no blur
+   anywhere in the refraction path. Filters are cached by size bucket in
+   one shared hidden SVG; a MutationObserver registers surfaces the app
+   renders later (dropdowns, modals, toasts, tiles) and a ResizeObserver
+   refits them when geometry changes. Unsupported browsers never enter:
+   the frosted glass CSS underneath remains the fallback. */
 (() => {
-  const arm = () => {
-    try {
-      const map = document.getElementById("nexus-glass-map");
-      if (!map) return;
-      const S = 256;
-      const canvas = document.createElement("canvas");
-      canvas.width = canvas.height = S;
-      const ctx = canvas.getContext("2d");
-      if (!ctx) return;
-      const img = ctx.createImageData(S, S);
-      const smooth = (a, b, x) => {
-        const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
-        return t * t * (3 - 2 * t);
-      };
-      const fall = (t) => smooth(0, 0.3, t) * smooth(1, 0.7, t);
-      const height = (u, v) => fall(u) * fall(v);
-      const e = 1 / S;
-      const data = img.data;
-      for (let y = 0; y < S; y++) {
-        for (let x = 0; x < S; x++) {
-          const u = x / S;
-          const v = y / S;
-          const gx =
-            height(Math.min(1, u + e), v) - height(Math.max(0, u - e), v);
-          const gy =
-            height(u, Math.min(1, v + e)) - height(u, Math.max(0, v - e));
-          const i = (y * S + x) * 4;
-          data[i] = 128 + Math.max(-127, Math.min(127, Math.round(gx * 2600)));
-          data[i + 1] =
-            128 + Math.max(-127, Math.min(127, Math.round(gy * 2600)));
-          data[i + 2] = 128;
-          data[i + 3] = 255;
-        }
-      }
-      ctx.putImageData(img, 0, 0);
-      map.setAttribute("href", canvas.toDataURL("image/png"));
-      document.documentElement.classList.add("nexus-refract");
-    } catch {}
+  let supported = false;
+  try {
+    supported = CSS.supports("backdrop-filter", 'url("#nexus-lg")');
+  } catch {}
+  if (!supported) return;
+  const NS = "http://www.w3.org/2000/svg";
+  const TARGETS = [
+    ".composer",
+    ".controls .model",
+    ".controls .mode",
+    ".controls .attach",
+    ".controls .send",
+    ".sidebar nav .new",
+    ".app header .workspace",
+    ".suggestions button",
+    ".primary",
+    ".sidebar",
+    ".app header",
+    ".inspector",
+    ".timeline",
+    ".card",
+    ".tiles article",
+    ".question",
+    ".dropdown",
+    ".modal",
+    ".toast",
+    ".filters > *",
+    ".finder",
+    ".brand > svg",
+    ".answer > svg",
+    ".tiles .symbol",
+    ".runner input",
+    ".runner textarea",
+    ".runner select",
+    "#nexus-results",
+    "#nexus-files-toggle",
+  ];
+  const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+  const smooth = (a, b, x) => {
+    const t = clamp((x - a) / (b - a), 0, 1);
+    return t * t * (3 - 2 * t);
   };
+  // Signed distance (positive inside) to a rounded-rect edge.
+  const depthAt = (x, y, w, h, r) => {
+    const qx = Math.abs(x - w / 2) - (w / 2 - r);
+    const qy = Math.abs(y - h / 2) - (h / 2 - r);
+    const ox = Math.max(qx, 0);
+    const oy = Math.max(qy, 0);
+    return -(Math.hypot(ox, oy) + Math.min(Math.max(qx, qy), 0) - r);
+  };
+  const svgEl = (tag, attrs = {}, parent) => {
+    const el = document.createElementNS(NS, tag);
+    for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v);
+    if (parent) parent.appendChild(el);
+    return el;
+  };
+  const mapCache = new Map();
+  const filterCache = new Map();
+  let filterSeq = 0;
+  function buildMap(w, h, r) {
+    const minD = Math.min(w, h);
+    const rim = clamp(minD * 0.3, 10, 30);
+    const scale = -clamp(minD * 0.55 + 16, 26, 64);
+    const maxOff = Math.abs(scale) * 0.5;
+    const pad = Math.ceil(maxOff) + 2;
+    const ds = Math.min(1, 420 / Math.max(w + pad * 2, h + pad * 2));
+    const cw = Math.max(8, Math.round((w + pad * 2) * ds));
+    const ch = Math.max(8, Math.round((h + pad * 2) * ds));
+    const canvas = document.createElement("canvas");
+    canvas.width = cw;
+    canvas.height = ch;
+    const ctx = canvas.getContext("2d");
+    const img = ctx.createImageData(cw, ch);
+    const data = img.data;
+    const eps = 1.5;
+    for (let cy = 0; cy < ch; cy++) {
+      for (let cx = 0; cx < cw; cx++) {
+        const x = cx / ds - pad;
+        const y = cy / ds - pad;
+        const i = (cy * cw + cx) * 4;
+        const depth = depthAt(x, y, w, h, r);
+        if (depth <= 0) {
+          data[i] = 128;
+          data[i + 1] = 128;
+          data[i + 2] = 0;
+          data[i + 3] = 255;
+          continue;
+        }
+        // Depth gradient points inward; refraction pushes outward, so with
+        // the negative scale below the sampler pulls inward: magnification.
+        let gx =
+          (depthAt(x + eps, y, w, h, r) - depthAt(x - eps, y, w, h, r)) /
+          (2 * eps);
+        let gy =
+          (depthAt(x, y + eps, w, h, r) - depthAt(x, y - eps, w, h, r)) /
+          (2 * eps);
+        const len = Math.hypot(gx, gy);
+        if (len < 1e-4) {
+          gx = 0;
+          gy = 0;
+        } else {
+          gx = -gx / len;
+          gy = -gy / len;
+        }
+        const grow = Math.min(1, (depth / rim) * (depth / rim));
+        const fade = 1 - smooth(rim * 1.1, rim * 1.7, depth);
+        const m = grow * fade;
+        data[i] = 128 + Math.round(clamp(gx * m, -1, 1) * 127);
+        data[i + 1] = 128 + Math.round(clamp(gy * m, -1, 1) * 127);
+        const mask =
+          smooth(0, rim * 0.5, depth) *
+          (1 - smooth(rim * 0.85, rim * 1.6, depth));
+        data[i + 2] = Math.round(mask * 255);
+        data[i + 3] = 255;
+      }
+    }
+    ctx.putImageData(img, 0, 0);
+    return { uri: canvas.toDataURL("image/png"), scale, pad };
+  }
+  function buildFilter(w, h, r) {
+    const key = `${w}x${h}x${Math.round(r)}`;
+    const cached = filterCache.get(key);
+    if (cached) return cached;
+    const host = document.getElementById("nexus-lg-filters");
+    if (!host) return null;
+    let map = mapCache.get(key);
+    if (!map) {
+      map = buildMap(w, h, r);
+      mapCache.set(key, map);
+    }
+    const id = `nexus-lg-${++filterSeq}`;
+    const pctX = Math.ceil((map.pad / w) * 100);
+    const pctY = Math.ceil((map.pad / h) * 100);
+    const filter = svgEl(
+      "filter",
+      {
+        id,
+        x: `-${pctX}%`,
+        y: `-${pctY}%`,
+        width: `${100 + pctX * 2}%`,
+        height: `${100 + pctY * 2}%`,
+        "color-interpolation-filters": "sRGB",
+      },
+      host,
+    );
+    const img = svgEl(
+      "feImage",
+      {
+        x: "0",
+        y: "0",
+        width: "100%",
+        height: "100%",
+        preserveAspectRatio: "none",
+        result: "map",
+      },
+      filter,
+    );
+    img.setAttribute("href", map.uri);
+    img.setAttributeNS("http://www.w3.org/1999/xlink", "xlink:href", map.uri);
+    // Edge mask from the map's blue (rim intensity) channel.
+    svgEl(
+      "feColorMatrix",
+      {
+        in: "map",
+        type: "matrix",
+        values:
+          "0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0 0",
+        result: "mask",
+      },
+      filter,
+    );
+    // Three displaced channel passes: successive scales give the prismatic
+    // chromatic fringe at the rim.
+    const passes = [
+      [
+        "red",
+        map.scale,
+        "1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0",
+      ],
+      [
+        "green",
+        map.scale * 0.9,
+        "0 0 0 0 0 0 1 0 0 0 0 0 0 0 0 0 0 0 1 0",
+      ],
+      [
+        "blue",
+        map.scale * 0.8,
+        "0 0 0 0 0 0 0 0 0 0 0 0 1 0 0 0 0 0 1 0",
+      ],
+    ];
+    for (const [name, s, matrix] of passes) {
+      svgEl(
+        "feDisplacementMap",
+        {
+          in: "SourceGraphic",
+          in2: "map",
+          scale: String(s),
+          xChannelSelector: "R",
+          yChannelSelector: "G",
+          result: `disp-${name}`,
+        },
+        filter,
+      );
+      svgEl(
+        "feColorMatrix",
+        { in: `disp-${name}`, type: "matrix", values: matrix, result: name },
+        filter,
+      );
+    }
+    svgEl("feBlend", { in: "red", in2: "green", mode: "screen", result: "rg" }, filter);
+    svgEl("feBlend", { in: "rg", in2: "blue", mode: "screen", result: "rgb" }, filter);
+    svgEl("feComposite", { in: "rgb", in2: "mask", operator: "in", result: "edge" }, filter);
+    const inv = svgEl(
+      "feComponentTransfer",
+      { in: "mask", result: "inv-mask" },
+      filter,
+    );
+    svgEl("feFuncA", { type: "table", tableValues: "1 0" }, inv);
+    svgEl(
+      "feComposite",
+      { in: "SourceGraphic", in2: "inv-mask", operator: "in", result: "center" },
+      filter,
+    );
+    svgEl("feComposite", { in: "edge", in2: "center", operator: "over" }, filter);
+    filterCache.set(key, id);
+    return id;
+  }
+  const registered = new WeakSet();
+  let ro = null;
+  function applyTo(el) {
+    const rect = el.getBoundingClientRect();
+    const w = Math.round(rect.width);
+    const h = Math.round(rect.height);
+    if (w < 10 || h < 10) return;
+    let r = parseFloat(getComputedStyle(el).borderTopLeftRadius) || 0;
+    r = clamp(r, 0, Math.min(w, h) / 2);
+    const bw = Math.max(16, Math.round(w / 8) * 8);
+    const bh = Math.max(16, Math.round(h / 8) * 8);
+    const id = buildFilter(bw, bh, r);
+    if (!id) return;
+    if (
+      el.dataset.nexusLg === id &&
+      el.style.backdropFilter.includes(`url("#${id}")`)
+    ) {
+      registered.add(el);
+      return;
+    }
+    el.style.backdropFilter = `url("#${id}") saturate(1.18)`;
+    el.dataset.nexusLg = id;
+    registered.add(el);
+    if (ro) ro.observe(el);
+  }
+  ro = new ResizeObserver((entries) => {
+    for (const entry of entries) applyTo(entry.target);
+  });
+  let queued = false;
+  function scan() {
+    if (queued) return;
+    queued = true;
+    requestAnimationFrame(() => {
+      queued = false;
+      if (!document.getElementById("nexus-lg-filters")) return;
+      for (const sel of TARGETS) {
+        document.querySelectorAll(sel).forEach((el) => {
+          const id = el.dataset?.nexusLg;
+          if (
+            !registered.has(el) ||
+            !id ||
+            !el.style.backdropFilter.includes(`url("#${id}")`)
+          ) {
+            applyTo(el);
+          }
+        });
+      }
+    });
+  }
+  const mo = new MutationObserver(scan);
+  function start() {
+    if (!document.body || !document.getElementById("nexus-lg-filters")) return;
+    mo.observe(document.body, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ["style", "class"],
+    });
+    scan();
+  }
   if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", arm, { once: true });
+    document.addEventListener("DOMContentLoaded", start, { once: true });
   } else {
-    arm();
+    start();
   }
 })();
