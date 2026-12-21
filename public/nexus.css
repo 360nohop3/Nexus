@@ -1,0 +1,174 @@
+#nexus-results {
+  position: fixed;
+  right: 18px;
+  bottom: 18px;
+  z-index: 1000;
+  width: min(330px, 90vw);
+  max-height: 60vh;
+  overflow: auto;
+  color: #f2faf7;
+  font-size: 14px;
+}
+#nexus-results > div {
+  background: #161c1b;
+  border: 1px solid #40504d;
+  border-radius: 15px;
+  padding: 14px;
+  margin-top: 8px;
+  overflow-wrap: anywhere;
+}
+#nexus-results button {
+  float: right;
+  font-size: 20px;
+  width: 28px;
+  cursor: pointer;
+}
+#nexus-results a {
+  color: #98e9cd;
+}
+#nexus-results :is(video, img, audio) {
+  display: block;
+  width: 100%;
+  max-height: 38vh;
+  object-fit: contain;
+  margin-bottom: 10px;
+  border-radius: 9px;
+}
+.app:not(.light) .landscape {
+  mix-blend-mode: screen;
+}
+.landscape img {
+  mask-image: radial-gradient(
+    ellipse 50% 54% at center,
+    black 53%,
+    transparent 100%
+  );
+}
+#nexus-files-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  border: 1px solid #85e7c448;
+  background: #81e6c413;
+  border-radius: 9px;
+  color: #87dec2;
+  font:
+    500 13px Geist,
+    system-ui,
+    sans-serif;
+  cursor: pointer;
+  height: 33px;
+  width: auto;
+  padding: 0 12px;
+  margin: 0 10px;
+  white-space: nowrap;
+}
+#nexus-files-toggle:is(:hover, [aria-expanded="true"]) {
+  background: #84e3c4;
+  color: #11251f;
+}
+body > #nexus-files-toggle {
+  position: fixed;
+  top: 18px;
+  right: 260px;
+  z-index: 35;
+}
+.light #nexus-files-toggle {
+  color: #196958;
+  border-color: #19695855;
+}
+#nexus-results {
+  top: 69px;
+  bottom: auto;
+  right: 22px;
+  width: min(410px, calc(100vw - 28px));
+  max-height: calc(100dvh - 96px);
+  border: 1px solid #ffffff20;
+  border-radius: 20px;
+  padding: 21px;
+  color: #ecf2f0;
+  background: #111616;
+  box-shadow: 0 20px 70px #0008;
+  font:
+    14px/1.5 Geist,
+    system-ui,
+    sans-serif;
+  box-sizing: border-box;
+}
+#nexus-results[hidden],
+#nexus-results p[hidden] {
+  display: none;
+}
+#nexus-results header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 21px;
+  margin-bottom: 4px;
+}
+#nexus-results button {
+  color: #abc0bb;
+  background: none;
+  border: 0;
+  line-height: 1.2;
+}
+#nexus-results small {
+  color: #8ce9cb;
+  font-size: 12px;
+}
+#nexus-results p {
+  padding: 32px 10px;
+  text-align: center;
+  color: #aab5b2;
+}
+#nexus-results summary {
+  cursor: pointer;
+  color: #ced8d6;
+  font-weight: 500;
+}
+#nexus-results details {
+  border-top: 1px solid #ffffff18;
+  margin-top: 18px;
+  padding-top: 16px;
+}
+#nexus-results dl > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 18px;
+  margin-top: 12px;
+  font-size: 12px;
+  color: #9facaa;
+}
+#nexus-results dd {
+  text-align: right;
+  color: #dbe5e2;
+  margin: 0;
+}
+#nexus-results a {
+  font-weight: 500;
+  text-decoration: none;
+}
+#nexus-results a:hover {
+  text-decoration: underline;
+}
+@media (max-width: 760px) {
+  #nexus-files-toggle {
+    margin: 0 3px;
+    padding: 0 8px;
+    font-size: 12px;
+  }
+  body > #nexus-files-toggle {
+    top: auto;
+    right: 14px;
+    bottom: 95px;
+  }
+  #nexus-results {
+    top: auto;
+    bottom: 12px;
+    right: 14px;
+    max-height: 78dvh;
+  }
+  #nexus-files-toggle svg {
+    display: none;
+  }
+}

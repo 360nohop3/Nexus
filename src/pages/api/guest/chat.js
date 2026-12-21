@@ -1,0 +1,113 @@
+import { previousFiles } from "../../../lib/artifacts.mjs";
+import { intent } from "../../../lib/intent.mjs";
+import { invalid } from "../../../lib/http.mjs";
+import { limited } from "../../../lib/http.mjs";
+// Image data URLs make requests larger than the 1 MB default; Vercel allows 4.5 MB.
+export const config = {
+  maxDuration: 240,
+  api: { bodyParser: { sizeLimit: "4mb" } },
+};
+import { allowed } from "../../../lib/access.mjs";
+import { complete, turn } from "../../../lib/core.mjs";
+import { registry } from "../../../lib/tools.mjs";
+import { validateMessages } from "../../../lib/messages.mjs";
+import { credentials, failure, arenaMessage } from "../../../lib/arena.js";
+const validNumber = (value, min, max) =>
+  value == null ||
+  (typeof value === "number" &&
+    Number.isFinite(value) &&
+    value >= min &&
+    value <= max);
+
+export default async function handler(req, res) {
+  if (!allowed(req, res)) return;
+  if (invalid(req, res)) return;
+  if (limited(req, res, "chat")) return;
+  res.setHeader("Cache-Control", "no-store");
+  if (req.method !== "POST")
+    return res.status(405).json({ error: "Method not allowed" });
+  const auth = credentials(res);
+  if (!auth) return;
+  const body = req.body || {};
+  const { model, messages, temperature, top_p, max_tokens } = body;
+  if (typeof model !== "string" || !model.trim() || model.length > 200)
+    return res.status(400).json({ error: "Choose a valid model." });
+  const checked = validateMessages(messages);
+  if (checked.error) return res.status(400).json({ error: checked.error });
+  if (
+    !validNumber(temperature, 0, 2) ||
+    !validNumber(top_p, 0, 1) ||
+    (max_tokens != null &&
+      (!Number.isInteger(max_tokens) || max_tokens < 128 || max_tokens > 16000))
+  )
+    return res
+      .status(400)
+      .json({ error: "Invalid chat settings or request size." });
+  const streaming = body.stream === true;
+  let text = "";
+  function emit(event) {
+    if (res.destroyed) throw Error("Cancelled");
+    if (event.delta) text += event.delta;
+    if (streaming) res.write(JSON.stringify(event) + "\n");
+  }
+  try {
+    const fileTask = intent(checked.text) === "create_file";
+    const payload = {
+      model,
+      messages: checked.messages,
+      // Match the UI's 16k setting. File generation gets at least 8k by default;
+      // explicit larger settings are honored, while smaller values cannot truncate artifacts prematurely.
+      max_tokens: fileTask ? Math.max(8000, max_tokens || 0) : max_tokens || 4000,
+      ...(temperature == null ? {} : { temperature }),
+      ...(top_p == null ? {} : { top_p }),
+    };
+    if (streaming) res.setHeader("Content-Type", "application/x-ndjson");
+    const usage = await turn(
+      payload,
+      registry(checked.text, {
+        archiveFiles: Array.isArray(body.archiveFiles) ? body.archiveFiles : [],
+      }),
+      (p, e) => complete(auth, p, e),
+      emit,
+      intent(checked.text) === "create_zip"
+        ? previousFiles(body.outputs)
+        : new Map(),
+    );
+    if (streaming) {
+      emit({ done: true, usage, model });
+      res.end();
+    } else res.json({ text, usage, model });
+  } catch (e) {
+    if (res.destroyed) return;
+    const code =
+      typeof e.code === "string" && /^[A-Z0-9_]{1,48}$/.test(e.code)
+        ? e.code
+        : Number.isInteger(e.status)
+          ? `HTTP_${e.status}`
+          : e.name === "SyntaxError"
+            ? "INVALID_PROVIDER_JSON"
+            : "UNEXPECTED_CHAT_FAILURE";
+    console.error(
+      JSON.stringify({
+        event: "chat_failure",
+        code,
+        ...(Number.isInteger(e.status) ? { status: e.status } : {}),
+        responseStarted: !!res.headersSent,
+      }),
+    );
+    if (!res.headersSent && checked.images && [400, 422].includes(e.status))
+      return res.status(422).json({
+        error:
+          "The model rejected the image. Choose a model that supports images, or remove the attachment.",
+      });
+    if (Number.isInteger(e.status) && e.status >= 400 && e.status <= 599) {
+      if (!res.headersSent) return failure(res, e.status);
+      return res.end(JSON.stringify({ error: arenaMessage(e.status), code }) + "\n");
+    }
+    const error = e.safe
+      ? e.message
+      : "Nexus could not finish the chat. Please retry.";
+    if (res.headersSent) res.end(JSON.stringify({ error, code }) + "\n");
+    else res.status(502).json({ error, code });
+  }
+}
