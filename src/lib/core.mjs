@@ -409,6 +409,7 @@ export async function turn(payload, tools, model, emit, available = new Map()) {
   if (mode === "none" || archiveEdit) mode = "unknown";
   const fileTask = archiveEdit || ["create_zip", "create_file"].includes(target);
   let negotiated = false, delivered = false;
+  const deliveredNames = [];
   const executed = new Set();
   const announce = () => {
     if (announced) return;
@@ -535,6 +536,49 @@ export async function turn(payload, tools, model, emit, available = new Map()) {
             "The previous file-generation attempt reached the output limit. Retry once with a shorter, complete file. Do not omit required closing tags or truncate the tool arguments.",
         });
         continue;
+      }
+      // The file is already in the Files panel, so a failed wrap-up call
+      // must not fail the turn. Reported case: a 73s file generation
+      // succeeded, then Arena returned 403 on the tool-continuation call
+      // and the user saw "Failed" despite having their file. Retry once
+      // as a plain-text call with a tool-free history; if that fails too,
+      // close with a canned confirmation naming the delivered files.
+      if (delivered && !archiveEdit) {
+        const names = deliveredNames.join(", ");
+        let closed = false;
+        if (!visibleText) {
+          try {
+            const final = {
+              ...payload,
+              messages: [
+                messages[0],
+                ...payload.messages,
+                {
+                  role: "system",
+                  content: `The requested file was created (${names || "see Files panel"}) and already delivered to the user. Write one brief closing sentence confirming it is ready in the Files panel. Do not call tools and do not repeat file contents.`,
+                },
+              ],
+            };
+            delete final.tools;
+            delete final.tool_choice;
+            const plain = gate(emit, true, true);
+            const answer = await measured("llm", () => model(final, plain.send));
+            if (fence(answer.content)) throw Error();
+            if (!answer.content?.trim() || answer.tool_calls?.length) throw Error();
+            plain.finish(answer.content);
+            record(answer.usage);
+            closed = true;
+          } catch {
+            closed = false;
+          }
+        }
+        if (!closed)
+          emit({
+            delta: names
+              ? `Done — ${names} ready in the Files panel.`
+              : "Done — your file is ready in the Files panel.",
+          });
+        return Object.keys(totals).length ? totals : undefined;
       }
       if (
         visibleText ||
@@ -705,10 +749,13 @@ export async function turn(payload, tools, model, emit, available = new Map()) {
       if (data?.downloaded) {
         if (c.function.name === target) delivered = true;
         const names = data.name || data.files?.join(", ");
-        if (names)
+        if (names) {
+          const safe = names.replace(/[^\w. /,-]/g, "_");
+          deliveredNames.push(safe);
           emit({
-            delta: `Files panel: ${names.replace(/[^\w. /,-]/g, "_")}\n\n`,
+            delta: `Files panel: ${safe}\n\n`,
           });
+        }
       }
       if (data?.status === "queued")
         emit({

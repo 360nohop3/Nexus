@@ -49,10 +49,15 @@ test('truncated second argument blocks the entire batch',async t=>{
   assert.equal(h.events.length,0);
 });
 test('no replay after a completed tool',async t=>{
-  const h=harness(t,[{message:{tool_calls:[call]}},{finish_reason:'length',message:{tool_calls:[call]}}]);
-  await assert.rejects(h.run(),/output limit/);
-  assert.equal(h.requests.length,2);
+  // The wrap-up call after delivery fails (output limit): the turn must not
+  // replay the tool, and must close gracefully via one plain-text call
+  // instead of rejecting despite the file already being delivered.
+  const h=harness(t,[{message:{tool_calls:[call]}},{finish_reason:'length',message:{tool_calls:[call]}},{message:{content:'done'}}]);
+  await h.run();
+  assert.equal(h.requests.length,3);
+  assert.equal(h.requests[2].tools,undefined);
   assert.equal(h.events.filter(e=>e.artifact).length,1);
+  assert.ok(h.events.some(e=>e.delta==='done'));
 });
 test('invalid output bodies do not emit downloads',()=>{
   for (const [name,content] of [['a.json','{'],['a.html','<html>'],['a.zip','bad'],['a.txt',undefined]]) {

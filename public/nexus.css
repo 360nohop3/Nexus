@@ -738,21 +738,51 @@ body > #nexus-files-toggle {
 @keyframes nexus-enter {
   from {
     opacity: 0;
-    filter: blur(10px);
-    transform: translateY(10px);
+    filter: blur(12px);
+    transform: translateY(14px) scale(0.995);
   }
   to {
     opacity: 1;
     filter: blur(0);
-    transform: translateY(0);
+    transform: translateY(0) scale(1);
   }
 }
 .app .nexus-enter {
-  animation: nexus-enter 0.7s cubic-bezier(0.22, 0.61, 0.36, 1) both;
+  animation: nexus-enter 0.8s cubic-bezier(0.22, 0.61, 0.36, 1) both;
   will-change: opacity, filter, transform;
 }
+/* The streamed text itself decodes from blur a beat behind the container,
+   so the response feels like it is resolving into focus as tokens arrive. */
+@keyframes nexus-decode {
+  from {
+    filter: blur(8px);
+  }
+  to {
+    filter: blur(0);
+  }
+}
+.app .nexus-enter .prose {
+  animation: nexus-decode 0.8s cubic-bezier(0.22, 0.61, 0.36, 1) both;
+}
+/* While the model is still generating (the bundle marks the live spinner
+   with .animate-spin inside the activity timeline), the timeline gently
+   pulses so it is obvious Nexus is still working. */
+@keyframes nexus-live {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.68;
+  }
+}
+.app .answer:has(.animate-spin) .timeline {
+  animation: nexus-live 1.8s ease-in-out infinite;
+}
 @media (prefers-reduced-motion: reduce) {
-  .app .nexus-enter {
+  .app .nexus-enter,
+  .app .nexus-enter .prose,
+  .app .answer:has(.animate-spin) .timeline {
     animation: none;
     will-change: auto;
   }

@@ -194,14 +194,25 @@ addEventListener("DOMContentLoaded", () => {
   const seenEntries = new WeakSet(
     document.querySelectorAll(".answer, .question"),
   );
+  const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
   const animateNewEntries = () => {
     for (const entry of document.querySelectorAll(".answer, .question")) {
       if (seenEntries.has(entry)) continue;
       seenEntries.add(entry);
       entry.classList.add("nexus-enter");
+      // Inline animation as well as the class: React re-renders during
+      // streaming can rewrite className, but the inline style survives, so
+      // the blur-in is not cut short mid-stream. Skipped when the user
+      // prefers reduced motion (CSS disables the class version too).
+      if (!reduceMotion.matches)
+        entry.style.animation =
+          "nexus-enter 0.8s cubic-bezier(0.22, 0.61, 0.36, 1) both";
       entry.addEventListener(
         "animationend",
-        () => entry.classList.remove("nexus-enter"),
+        () => {
+          entry.classList.remove("nexus-enter");
+          entry.style.animation = "";
+        },
         { once: true },
       );
     }

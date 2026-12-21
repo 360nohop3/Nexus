@@ -293,6 +293,94 @@ test("provider timeout during a file task retries once with a shrunken budget", 
   assert.ok(events.some((event) => event.delta === "Files panel: index.html\n\n"));
   assert.ok(events.some((event) => event.delta === "Created index.html"));
 });
+test("failed wrap-up call after file delivery falls back to a plain closing call", async () => {
+  // Regression: file generation succeeded (73s), then Arena returned 403 on
+  // the tool-continuation call and the whole turn was marked Failed even
+  // though index.html was already in the Files panel.
+  let attempts = 0;
+  const events = [];
+  const fileTool = tool(
+    "create_file",
+    "Create a file",
+    { name: string(), content: string() },
+    ["name", "content"],
+    ({ name }) => ({ name, downloaded: true }),
+  );
+  await turn(
+    {
+      model: "mock",
+      max_tokens: 16000,
+      messages: [{ role: "user", content: "Make me a saas" }],
+    },
+    [fileTool],
+    async (payload) => {
+      attempts++;
+      if (attempts === 1)
+        return {
+          tool_calls: [
+            {
+              id: "file",
+              function: {
+                name: "create_file",
+                arguments: JSON.stringify({ name: "index.html", content: "<h1>Hi</h1>" }),
+              },
+            },
+          ],
+        };
+      if (attempts === 2) {
+        assert.ok(payload.messages.some((m) => m.role === "tool"));
+        throw Object.assign(Error("Arena denied access (403)"), { status: 403 });
+      }
+      // Plain fallback: no tools, no tool history, brief closing only.
+      assert.equal(payload.tools, undefined);
+      assert.ok(!payload.messages.some((m) => m.role === "tool"));
+      assert.match(payload.messages.at(-1).content, /confirming it is ready in the Files panel/);
+      return { content: "Your SaaS page is ready — index.html is in the Files panel." };
+    },
+    (event) => events.push(event),
+  );
+  assert.equal(attempts, 3);
+  assert.ok(events.some((event) => event.delta === "Files panel: index.html\n\n"));
+  assert.ok(events.some((event) => event.delta === "Your SaaS page is ready — index.html is in the Files panel."));
+});
+test("failed wrap-up after delivery still closes gracefully when the plain call also fails", async () => {
+  let attempts = 0;
+  const events = [];
+  const fileTool = tool(
+    "create_file",
+    "Create a file",
+    { name: string(), content: string() },
+    ["name", "content"],
+    ({ name }) => ({ name, downloaded: true }),
+  );
+  await turn(
+    {
+      model: "mock",
+      max_tokens: 16000,
+      messages: [{ role: "user", content: "Make me a saas" }],
+    },
+    [fileTool],
+    async () => {
+      attempts++;
+      if (attempts === 1)
+        return {
+          tool_calls: [
+            {
+              id: "file",
+              function: {
+                name: "create_file",
+                arguments: JSON.stringify({ name: "index.html", content: "<h1>Hi</h1>" }),
+              },
+            },
+          ],
+        };
+      throw Object.assign(Error("Arena denied access (403)"), { status: 403 });
+    },
+    (event) => events.push(event),
+  );
+  assert.equal(attempts, 3);
+  assert.ok(events.some((event) => event.delta === "Done — index.html ready in the Files panel."));
+});
 test("saas requests are file tasks with one compact retry after truncation", async () => {
   let attempts = 0;
   const events = [];
