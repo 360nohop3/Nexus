@@ -193,6 +193,69 @@ test("file-generation output truncation gets one compact retry", async () => {
   assert.ok(events.some((event) => event.delta === "Created index.html"));
   assert.equal(result, undefined);
 });
+test("repeated tool-call truncation retries compactly with escalating instructions", async () => {
+  // Reported screenshot: narration, then the file tool call cut at the
+  // 4000-token cap; one vague retry re-sent a near-identical oversized
+  // call and the turn failed outright. Tool truncations now get two
+  // retries, the second significantly stronger, carrying any streamed
+  // narration as the assistant turn so it is not repeated.
+  let attempts = 0;
+  const events = [];
+  const fileTool = tool(
+    "create_file",
+    "Create a file",
+    { name: string(), content: string() },
+    ["name", "content"],
+    ({ name }) => ({ name, downloaded: true }),
+  );
+  const truncated = (partialContent) =>
+    Object.assign(Error("truncated"), {
+      code: "OUTPUT_TRUNCATED",
+      safe: true,
+      partialContent,
+      partialToolCall: true,
+    });
+  await turn(
+    {
+      model: "mock",
+      max_tokens: 4000,
+      messages: [{ role: "user", content: "Create a sample website html" }],
+    },
+    [fileTool],
+    async (payload) => {
+      attempts++;
+      if (attempts === 1) throw truncated("Building now. ");
+      if (attempts === 2) {
+        assert.equal(payload.messages.at(-2).role, "assistant");
+        assert.equal(payload.messages.at(-2).content, "Building now. ");
+        assert.match(payload.messages.at(-1).content, /reached the output limit/);
+        assert.match(payload.messages.at(-1).content, /compact, complete file/);
+        assert.doesNotMatch(payload.messages.at(-1).content, /second time/);
+        throw truncated("Building it now. ");
+      }
+      if (attempts === 3) {
+        assert.match(payload.messages.at(-1).content, /second time/);
+        assert.match(payload.messages.at(-1).content, /significantly smaller/);
+        return {
+          tool_calls: [
+            {
+              id: "file",
+              function: {
+                name: "create_file",
+                arguments: JSON.stringify({ name: "index.html", content: "<h1>Hi</h1>" }),
+              },
+            },
+          ],
+        };
+      }
+      return { content: "Created index.html" };
+    },
+    (event) => events.push(event),
+  );
+  assert.equal(attempts, 4);
+  assert.ok(events.some((event) => event.delta === "Files panel: index.html\n\n"));
+  assert.ok(events.some((event) => event.delta === "Created index.html"));
+});
 test("provider stream error during a file task retries once with a shorter file", async () => {
   // Regression: Arena streamed an error after ~32s generating a SaaS page
   // ("Can you make me a simple saas html") and the turn failed immediately

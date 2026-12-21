@@ -245,7 +245,7 @@ async function readCompletion(auth, payload, emit) {
     if (["length", "max_tokens", "max_output_tokens"].includes(choice.finish_reason))
       throw Object.assign(
         Error(
-          "The model reached its output limit before finishing. Try a shorter request or a model with a larger output limit.",
+          "The model reached its output limit (4000 tokens per response) before finishing. Try a smaller or simpler version.",
         ),
         {
           code: "OUTPUT_TRUNCATED",
@@ -349,7 +349,7 @@ async function readCompletion(auth, payload, emit) {
   if (["length", "max_tokens", "max_output_tokens"].includes(finishReason))
     throw Object.assign(
       Error(
-        "The model reached its output limit before finishing. Try a shorter request or a model with a larger output limit.",
+        "The model reached its output limit (4000 tokens per response) before finishing. Try a smaller or simpler version.",
       ),
       {
         code: "OUTPUT_TRUNCATED",
@@ -503,7 +503,8 @@ export async function turn(payload, tools, model, emit, available = new Map()) {
     force = false,
     invalid = 0,
     generationRetries = 0,
-    continuations = 0;
+    continuations = 0,
+    toolTruncationRetries = 0;
   if (mode === "none" || archiveEdit) mode = "unknown";
   const fileTask = archiveEdit || ["create_zip", "create_file"].includes(target);
   // Arena's hard per-response cap: clamp once here so every retry below
@@ -674,14 +675,22 @@ export async function turn(payload, tools, model, emit, available = new Map()) {
       if (
         e.code === "OUTPUT_TRUNCATED" &&
         !count &&
-        !visibleText &&
-        generationRetries < 1
+        (e.partialToolCall
+          ? toolTruncationRetries < 2
+          : !visibleText && generationRetries < 1)
       ) {
         // Applies to every task, not just file tasks: a long plain answer
-        // (e.g. a game written as chat text) truncated at the small chat
-        // budget used to fail outright. Retry once with a raised budget
-        // and an instruction to finish complete-but-concise.
-        generationRetries++;
+        // (e.g. a game written as chat text) truncated at the chat budget
+        // used to fail outright. A truncation mid-tool-call also retries
+        // even when narration was already streamed (reported screenshot:
+        // narration, then the file tool call cut at the cap, one vague
+        // retry re-sent a near-identical oversized call, then failure).
+        // Tool truncations get two retries with escalating instructions;
+        // already-produced narration is carried as the assistant turn so
+        // the model does not repeat it, while partial tool arguments are
+        // discarded and must be re-issued compactly.
+        if (e.partialToolCall) toolTruncationRetries++;
+        else generationRetries++;
         const field =
           payload.max_tokens != null
             ? "max_tokens"
@@ -693,12 +702,22 @@ export async function turn(payload, tools, model, emit, available = new Map()) {
         const ceiling = budgetCap ?? OUTPUT_CAP;
         if (Number.isFinite(payload[field]) && payload[field] < ceiling)
           payload[field] = Math.min(ceiling, Math.max(payload[field] * 2, OUTPUT_CAP));
-        messages.push({
-          role: "system",
-          content: fileTask
-            ? "The previous file-generation attempt reached the output limit. Retry once with a shorter, complete file. Do not omit required closing tags or truncate the tool arguments."
-            : "The previous response reached the output limit before finishing. Retry once with a complete but more concise answer that finishes within the limit; do not stop mid-way.",
-        });
+        const again = e.partialToolCall && toolTruncationRetries > 1;
+        const instruction =
+          fileTask || e.partialToolCall
+            ? `Your previous response reached the output limit (${OUTPUT_CAP} tokens per response) before finishing${again ? " — this is the second time, so make it significantly smaller: simplify hard, drop optional features, and keep the complete file well under the limit" : ""}. Re-issue the tool call with a compact, complete file that fits in one response. Do not omit required closing tags or truncate the tool arguments.`
+            : "The previous response reached the output limit before finishing. Retry once with a complete but more concise answer that finishes within the limit; do not stop mid-way.";
+        if (e.partialContent) {
+          messages.push(
+            { role: "assistant", content: e.partialContent },
+            {
+              role: "user",
+              content: `${instruction} Do not repeat narration you already wrote.`,
+            },
+          );
+        } else {
+          messages.push({ role: "system", content: instruction });
+        }
         continue;
       }
       // The file is already in the Files panel, so a failed wrap-up call
