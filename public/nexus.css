@@ -10,7 +10,7 @@ body {
 }
 .app {
   --bg: #000000;
-  --side: #050608;
+  --side: #000000;
   --fg: #f4f7fb;
   --secondary: #c9d3e2;
   --muted: #8b98ac;
@@ -18,7 +18,7 @@ body {
   --line: #ffffff14;
   --strong: #ffffff26;
   --hover: #ffffff0a;
-  --glass: #0a0d12f5;
+  --glass: #000000;
   --accent: #2f6bff;
   --on-accent: #ffffff;
   --wash: #2f6bff1a;
@@ -59,7 +59,7 @@ body {
   -webkit-backdrop-filter: none;
 }
 .app:not(.light) .composer {
-  background: #0a0c10;
+  background: #000000;
   border-color: #ffffff1f;
   box-shadow:
     0 12px 40px #00000066,
@@ -160,7 +160,7 @@ body {
   border-radius: 18px;
   padding: 21px;
   color: #eef2f8;
-  background: #05070a;
+  background: #000000;
   box-shadow: 0 24px 70px #000000b3;
   font:
     14px/1.5 Geist,
@@ -168,7 +168,7 @@ body {
     sans-serif;
 }
 #nexus-results > div {
-  background: #0a0d12;
+  background: #000000;
   border: 1px solid #ffffff17;
   border-radius: 14px;
   padding: 14px;
@@ -541,7 +541,7 @@ body > #nexus-files-toggle {
   color: var(--secondary);
 }
 .app .prose pre {
-  background: #05070a;
+  background: #000000;
   border: 1px solid var(--line);
   border-radius: 14px;
 }
@@ -694,5 +694,66 @@ body > #nexus-files-toggle {
     width: 27px;
     height: 27px;
     padding: 5px;
+  }
+}
+
+/* Fully AMOLED dark: every surface is true black in dark mode. Separation
+   comes from hairline borders and blue accents, never grey fills. Light
+   mode is untouched. */
+.app:not(.light) .sidebar,
+.app:not(.light) .inspector,
+.app:not(.light) .composer,
+.app:not(.light) .timeline,
+.app:not(.light) .dropdown,
+.app:not(.light) .modal,
+.app:not(.light) .toast,
+.app:not(.light) .card,
+.app:not(.light) .tiles article,
+.app:not(.light) .filters > *,
+.app:not(.light) .finder,
+.app:not(.light) .prose pre {
+  background: #000000;
+}
+.app:not(.light) .brand > svg,
+.app:not(.light) .answer > svg,
+.app:not(.light) .tiles .symbol {
+  background: #000000;
+}
+.app:not(.light) .recent.selected,
+.app:not(.light) .sidebar nav button:hover {
+  background: #000000;
+}
+#nexus-results {
+  background: #000000;
+}
+#nexus-results > div {
+  background: #000000;
+}
+
+/* New chat entries materialise out of a blur: each freshly added question
+   or answer starts blurred/faded/slightly raised and settles to crisp
+   transparent. nexus.js adds .nexus-enter only to entries created after
+   load (history restored on load is pre-marked seen) and removes it on
+   animationend, so streaming updates never restart the effect. */
+@keyframes nexus-enter {
+  from {
+    opacity: 0;
+    filter: blur(10px);
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    filter: blur(0);
+    transform: translateY(0);
+  }
+}
+.app .nexus-enter {
+  animation: nexus-enter 0.7s cubic-bezier(0.22, 0.61, 0.36, 1) both;
+  will-change: opacity, filter, transform;
+}
+@media (prefers-reduced-motion: reduce) {
+  .app .nexus-enter {
+    animation: none;
+    will-change: auto;
   }
 }

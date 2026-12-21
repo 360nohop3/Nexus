@@ -40,7 +40,7 @@ test("shell theme is white/blue + AMOLED black and loads after the bundle CSS", 
   );
   assert.match(
     fs.readFileSync("public/sw.js", "utf8"),
-    /nexus-shell-v9-blue-amoled-redesign/,
+    /nexus-shell-v10-amoled-blurin/,
   );
 });
 test("redesign is structural: wider sidebar, flat header, editorial home, divided composer", () => {
@@ -63,4 +63,23 @@ test("redesign is structural: wider sidebar, flat header, editorial home, divide
   assert.match(css, /\.app \.controls \{[^}]*border-top: 1px solid var\(--line\)/s);
   assert.match(css, /\.app \.controls \.send \{[^}]*background: var\(--accent\)/s);
   assert.match(css, /\.app \.controls \.send \{[^}]*border-radius: 12px/s);
+});
+test("dark surfaces are fully AMOLED black and new entries animate in from blur", () => {
+  const css = fs.readFileSync("public/nexus.css", "utf8");
+  // Every dark surface token and the explicit dark overrides are pure black;
+  // the old near-black greys are gone entirely.
+  assert.match(css, /\.app \{[^}]*--side: #000000;/s);
+  assert.match(css, /\.app \{[^}]*--glass: #000000;/s);
+  assert.match(css, /\.app:not\(\.light\) \.sidebar,[^}]*background: #000000;/s);
+  assert.doesNotMatch(css, /#050608|#0a0c10|#0a0d12|#05070a/i);
+  // Entrance: blurred + faded + raised settling to crisp, reduced-motion safe.
+  assert.match(css, /@keyframes nexus-enter \{[^}]*filter: blur\(10px\)/s);
+  assert.match(css, /@keyframes nexus-enter \{[\s\S]*?to \{\s*opacity: 1;\s*filter: blur\(0\);/s);
+  assert.match(css, /\.app \.nexus-enter \{[^}]*animation: nexus-enter 0\.7s/s);
+  assert.match(css, /@media \(prefers-reduced-motion: reduce\) \{\s*\.app \.nexus-enter \{\s*animation: none/s);
+  // Only entries created after load animate: restored history is pre-marked.
+  const js = fs.readFileSync("public/nexus.js", "utf8");
+  assert.match(js, /new WeakSet\(\s*document\.querySelectorAll\("\.answer, \.question"\)/s);
+  assert.match(js, /classList\.add\("nexus-enter"\)/);
+  assert.match(js, /classList\.remove\("nexus-enter"\)/);
 });

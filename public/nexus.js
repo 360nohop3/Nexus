@@ -187,6 +187,29 @@ addEventListener("DOMContentLoaded", () => {
     subtree: true,
   });
   expandLiveTimelines();
+  // Blur-to-clear entrance for messages that arrive after load. Entries
+  // already on screen (restored history) are marked seen up front so page
+  // loads stay still; the class is dropped on animationend so streaming
+  // text updates into the same node never replay it.
+  const seenEntries = new WeakSet(
+    document.querySelectorAll(".answer, .question"),
+  );
+  const animateNewEntries = () => {
+    for (const entry of document.querySelectorAll(".answer, .question")) {
+      if (seenEntries.has(entry)) continue;
+      seenEntries.add(entry);
+      entry.classList.add("nexus-enter");
+      entry.addEventListener(
+        "animationend",
+        () => entry.classList.remove("nexus-enter"),
+        { once: true },
+      );
+    }
+  };
+  new MutationObserver(animateNewEntries).observe(root, {
+    childList: true,
+    subtree: true,
+  });
   place();
   filesButton.onclick = () => showPanel(panel.hidden);
   panel.querySelector("header button").onclick = () => showPanel(false);

@@ -3,7 +3,11 @@ export function intent(text) {
   const q = text
     .trim()
     .toLowerCase()
-    .replace(/^please\s+/, "");
+    .replace(/^please\s+/, "")
+    // Conversational openers ("Can you make me a simple saas html") must not
+    // hide the imperative verb the patterns below anchor on; without this the
+    // request was treated as plain chat (small output budget, no file retry).
+    .replace(/^(?:can|could|will|would)\s+you\s+/, "");
   if (
     /\?|\b(?:how to|how do|commands?|tutorial|explain|format|example of|instructions for)\b/.test(
       q,

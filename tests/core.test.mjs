@@ -184,6 +184,56 @@ test("file-generation output truncation gets one compact retry", async () => {
   assert.ok(events.some((event) => event.delta === "Created index.html"));
   assert.equal(result, undefined);
 });
+test("provider stream error during a file task retries once with a shorter file", async () => {
+  // Regression: Arena streamed an error after ~32s generating a SaaS page
+  // ("Can you make me a simple saas html") and the turn failed immediately
+  // because PROVIDER_STREAM_ERROR was not a retried code.
+  let attempts = 0;
+  const events = [];
+  const fileTool = tool(
+    "create_file",
+    "Create a file",
+    { name: string(), content: string() },
+    ["name", "content"],
+    ({ name }) => ({ name, downloaded: true }),
+  );
+  await turn(
+    {
+      model: "mock",
+      messages: [{ role: "user", content: "Can you make me a simple saas html" }],
+    },
+    [fileTool],
+    async (payload) => {
+      attempts++;
+      if (attempts === 1)
+        throw Object.assign(Error("Arena returned an error while generating"), {
+          code: "PROVIDER_STREAM_ERROR",
+          safe: true,
+          status: 503,
+        });
+      if (attempts === 2) {
+        assert.match(payload.messages.at(-1).content, /failed while the provider was generating/);
+        assert.match(payload.messages.at(-1).content, /shorter, complete file/);
+        return {
+          tool_calls: [
+            {
+              id: "file",
+              function: {
+                name: "create_file",
+                arguments: JSON.stringify({ name: "index.html", content: "<h1>Hi</h1>" }),
+              },
+            },
+          ],
+        };
+      }
+      return { content: "Created index.html" };
+    },
+    (event) => events.push(event),
+  );
+  assert.equal(attempts, 3);
+  assert.ok(events.some((event) => event.delta === "Files panel: index.html\n\n"));
+  assert.ok(events.some((event) => event.delta === "Created index.html"));
+});
 test("saas requests are file tasks with one compact retry after truncation", async () => {
   let attempts = 0;
   const events = [];

@@ -450,9 +450,22 @@ export async function turn(payload, tools, model, emit, available = new Map()) {
         continue;
       }
       // Discard the failed gate and retry at most once, before any tool side effects.
+      // A provider stream error mid-generation (often Arena timing out while a
+      // large file tool call is produced) is transient when nothing was shown
+      // yet, so it gets the same single retry; auth-style statuses do not.
+      const transientStreamError =
+        e.code === "PROVIDER_STREAM_ERROR" &&
+        (!Number.isInteger(e.status) || e.status >= 500 || e.status === 429);
       if (!visibleText && !count && !generationRetries &&
-          ["EMPTY_PROVIDER_RESPONSE", "INTERRUPTED_PROVIDER_STREAM", "ARENA_CONNECTION"].includes(e.code)) {
+          (transientStreamError ||
+            ["EMPTY_PROVIDER_RESPONSE", "INTERRUPTED_PROVIDER_STREAM", "ARENA_CONNECTION", "ARENA_TIMEOUT"].includes(e.code))) {
         generationRetries++;
+        if (fileTask && e.code === "PROVIDER_STREAM_ERROR")
+          messages.push({
+            role: "system",
+            content:
+              "The previous file-generation attempt failed while the provider was generating it, likely because the file took too long to produce. Retry once with a shorter, complete file: keep the source compact, put the complete file in the tool call, and do not truncate it.",
+          });
         continue;
       }
       if (
