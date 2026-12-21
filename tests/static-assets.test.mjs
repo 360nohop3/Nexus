@@ -40,7 +40,7 @@ test("shell theme is white/blue + AMOLED black and loads after the bundle CSS", 
   );
   assert.match(
     fs.readFileSync("public/sw.js", "utf8"),
-    /nexus-shell-v11-amoled-blurin2/,
+    /nexus-shell-v12-liquid-glass/,
   );
 });
 test("redesign is structural: wider sidebar, flat header, editorial home, divided composer", () => {
@@ -62,7 +62,7 @@ test("redesign is structural: wider sidebar, flat header, editorial home, divide
   // Composer dock with divided controls row and square blue send.
   assert.match(css, /\.app \.controls \{[^}]*border-top: 1px solid var\(--line\)/s);
   assert.match(css, /\.app \.controls \.send \{[^}]*background: var\(--accent\)/s);
-  assert.match(css, /\.app \.controls \.send \{[^}]*border-radius: 12px/s);
+  assert.match(css, /\.app \.controls \.send \{[^}]*border-radius: 999px/s);
 });
 test("dark surfaces are fully AMOLED black and new entries animate in from blur", () => {
   const css = fs.readFileSync("public/nexus.css", "utf8");
@@ -91,4 +91,34 @@ test("dark surfaces are fully AMOLED black and new entries animate in from blur"
   // Inline animation survives React re-renders rewriting className mid-stream.
   assert.match(js, /entry\.style\.animation =\s*\n?\s*"nexus-enter 0\.8s/s);
   assert.match(js, /entry\.style\.animation = ""/);
+});
+test("liquid glass material is applied across surfaces with rim light and spring physics", () => {
+  const css = fs.readFileSync("public/nexus.css", "utf8");
+  // Material tokens: frosted fill, rim light, specular inset, spring curve.
+  assert.match(css, /--glass-blur: blur\(18px\) saturate\(160%\);/);
+  assert.match(css, /--glass-blur-strong: blur\(26px\) saturate\(180%\);/);
+  assert.match(css, /--glass-rim: rgba\(255, 255, 255, 0\.14\);/);
+  assert.match(css, /--glass-spec: inset 0 1px 0 rgba\(255, 255, 255, 0\.2\)/);
+  assert.match(css, /--spring: cubic-bezier\(0\.175, 0\.885, 0\.32, 1\.35\);/);
+  // Shared frosted backdrop (incl. -webkit prefix) on the major surfaces.
+  assert.match(css, /\.app :is\(\.sidebar, header, \.composer, \.timeline, \.dropdown, \.modal, \.toast, \.card, \.tiles article, \.question, \.inspector\) \{[^}]*backdrop-filter: var\(--glass-blur\);/s);
+  assert.match(css, /-webkit-backdrop-filter: var\(--glass-blur\);/);
+  // Ambient glow exists for the glass to refract, in both modes.
+  assert.match(css, /\.app:not\(\.light\) \{[^}]*radial-gradient\(640px 420px/s);
+  assert.match(css, /\.app\.light \{[^}]*radial-gradient\(640px 420px/s);
+  // Tint reserved for primary actions: pill send + New chat glass.
+  assert.match(css, /--glass-tint: linear-gradient\(135deg, rgba\(74, 130, 255, 0\.95\)/);
+  assert.match(css, /\.app \.controls \.send \{[^}]*background: var\(--glass-tint\)/s);
+  assert.match(css, /\.app \.sidebar nav \.new \{[^}]*border-radius: 999px/s);
+  assert.match(css, /\.app \.controls \.send:hover \{[^}]*transform: scale\(1\.08\)/s);
+  assert.match(css, /\.app \.controls \.send:active \{[^}]*transform: scale\(0\.94\)/s);
+  // Tiles: springy lift + specular sheen sweep on hover.
+  assert.match(css, /\.app \.tiles article:hover \{[^}]*transform: translateY\(-3px\) scale\(1\.015\)/s);
+  assert.match(css, /\.app \.tiles article::after \{[^}]*pointer-events: none/s);
+  assert.match(css, /\.app \.tiles article:hover::after \{[^}]*transform: translateX\(125%\)/s);
+  // Composer focus glow and Files panel glass (outside .app).
+  assert.match(css, /\.app \.composer:focus-within \{[^}]*rgb\(47 107 255 \/ 0\.14\)/s);
+  assert.match(css, /#nexus-results \{[^}]*backdrop-filter: var\(--glass-blur-strong\);/s);
+  // Reduced motion turns the spring physics off.
+  assert.match(css, /@media \(prefers-reduced-motion: reduce\) \{[\s\S]*?\.app \.tiles article:hover,[\s\S]*?transform: none;/s);
 });
