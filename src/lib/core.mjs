@@ -394,7 +394,7 @@ export async function turn(payload, tools, model, emit, available = new Map()) {
   const target = archiveEdit ? undefined : intent(query);
   if (
     target === "create_file" &&
-    /\b(?:html|website|web\s?page|web\s?site|landing\s?page|saas|web[ -]?app|web[ -]?platform|dashboard|app|application)\b/i.test(query)
+    /\b(?:html|website|web\s?page|web\s?site|landing\s?page|saas|web[ -]?app|web[ -]?platform|dashboard|app|application|games?(?!\s+plan)|quiz|timers?|interactive|demo|prototype|javascript|css)\b/i.test(query)
   )
     messages[0].content +=
       "\nFor a website or app request, create one concise, self-contained index.html with inline CSS and JavaScript. Keep the design polished but the source compact, and put the complete file in the create_file tool call.";
@@ -408,7 +408,7 @@ export async function turn(payload, tools, model, emit, available = new Map()) {
     generationRetries = 0;
   if (mode === "none" || archiveEdit) mode = "unknown";
   const fileTask = archiveEdit || ["create_zip", "create_file"].includes(target);
-  let negotiated = false, delivered = false;
+  let negotiated = false, delivered = false, budgetCap;
   const deliveredNames = [];
   const executed = new Set();
   const announce = () => {
@@ -485,8 +485,10 @@ export async function turn(payload, tools, model, emit, available = new Map()) {
         if (e.alternate) {
           delete payload.max_tokens;
           payload.max_completion_tokens = current;
+          budgetCap = current;
         } else if (e.cap >= 128 && e.cap < current) {
           payload[e.field] = e.cap;
+          budgetCap = e.cap;
           if (fileTask) messages.push({role:"system", content:`Output limit: ${e.cap} tokens. Use a compact, complete file or ask to narrow the scope. Never send partial files.`});
         } else throw e;
         continue;
@@ -525,15 +527,31 @@ export async function turn(payload, tools, model, emit, available = new Map()) {
       }
       if (
         e.code === "OUTPUT_TRUNCATED" &&
-        fileTask && !count &&
+        !count &&
         !visibleText &&
         generationRetries < 1
       ) {
+        // Applies to every task, not just file tasks: a long plain answer
+        // (e.g. a game written as chat text) truncated at the small chat
+        // budget used to fail outright. Retry once with a raised budget
+        // and an instruction to finish complete-but-concise.
         generationRetries++;
+        const field =
+          payload.max_tokens != null
+            ? "max_tokens"
+            : payload.max_completion_tokens != null
+              ? "max_completion_tokens"
+              : "max_tokens";
+        // Raise toward the ceiling, but never above a provider cap that
+        // was already negotiated down (budgetCap).
+        const ceiling = budgetCap ?? 16000;
+        if (Number.isFinite(payload[field]) && payload[field] < ceiling)
+          payload[field] = Math.min(ceiling, Math.max(payload[field] * 2, 8000));
         messages.push({
           role: "system",
-          content:
-            "The previous file-generation attempt reached the output limit. Retry once with a shorter, complete file. Do not omit required closing tags or truncate the tool arguments.",
+          content: fileTask
+            ? "The previous file-generation attempt reached the output limit. Retry once with a shorter, complete file. Do not omit required closing tags or truncate the tool arguments."
+            : "The previous response reached the output limit before finishing. Retry once with a complete but more concise answer that finishes within the limit; do not stop mid-way.",
         });
         continue;
       }

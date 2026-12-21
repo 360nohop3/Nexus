@@ -61,7 +61,7 @@ export default async function handler(req, res) {
       ...(archiveEdit ? {archiveEdit} : {}),
       // NEXUS ceiling, not a guarantee of provider capacity.
       // Provider/model limits may still be lower; explicit smaller settings do not reduce this floor.
-      max_tokens: fileTask ? 16000 : max_tokens || 4000,
+      max_tokens: fileTask ? 16000 : max_tokens || 8000,
       ...(temperature == null ? {} : { temperature }),
       ...(top_p == null ? {} : { top_p }),
     };

@@ -333,6 +333,54 @@ test("saas requests receive the maximum 16000-token budget, not the 4000 chat de
   assert.equal(result.data.artifacts.length, 1);
   assert.ok(result.data.text.includes("Files panel: index.html"));
 });
+test("game requests receive the 16000-token file budget, not the chat default", async (t) => {
+  // Regression: "Make a game which is actually enjoyable" was not detected
+  // as a file task (no html/app keyword), so it got the small chat budget
+  // and failed with "reached its output limit".
+  process.env.ARENA_API_KEY = "fixture";
+  t.after(() => delete process.env.ARENA_API_KEY);
+  const sent = [];
+  t.mock.method(globalThis, "fetch", async (_, options) => {
+    const payload = JSON.parse(options.body);
+    sent.push(payload);
+    if (sent.length === 1)
+      return Response.json({
+        model: "mock",
+        choices: [
+          {
+            message: {
+              tool_calls: [
+                {
+                  id: "file-1",
+                  type: "function",
+                  function: {
+                    name: "create_file",
+                    arguments: JSON.stringify({
+                      name: "index.html",
+                      content: "<!doctype html><title>Game</title>",
+                    }),
+                  },
+                },
+              ],
+            },
+          },
+        ],
+      });
+    return Response.json({
+      model: "mock",
+      choices: [{ message: { content: "Created index.html." } }],
+    });
+  });
+  const result = await call(chat, {
+    body: {
+      model: "game-budget-mock",
+      messages: [{ role: "user", content: "Make a game which is actually enjoyable" }],
+    },
+  });
+  assert.equal(result.statusCode, 200);
+  assert.equal(sent[0].max_tokens, 16000);
+  assert.equal(result.data.artifacts.length, 1);
+});
 test("chat accepts the UI's 16k output limit and rejects larger values", async (t) => {
   process.env.ARENA_API_KEY = "fixture";
   t.after(() => delete process.env.ARENA_API_KEY);
