@@ -40,7 +40,7 @@ test("shell theme is white/blue + AMOLED black and loads after the bundle CSS", 
   );
   assert.match(
     fs.readFileSync("public/sw.js", "utf8"),
-    /nexus-shell-v10-amoled-blurin/,
+    /nexus-shell-v11-amoled-blurin2/,
   );
 });
 test("redesign is structural: wider sidebar, flat header, editorial home, divided composer", () => {
@@ -73,13 +73,22 @@ test("dark surfaces are fully AMOLED black and new entries animate in from blur"
   assert.match(css, /\.app:not\(\.light\) \.sidebar,[^}]*background: #000000;/s);
   assert.doesNotMatch(css, /#050608|#0a0c10|#0a0d12|#05070a/i);
   // Entrance: blurred + faded + raised settling to crisp, reduced-motion safe.
-  assert.match(css, /@keyframes nexus-enter \{[^}]*filter: blur\(10px\)/s);
+  assert.match(css, /@keyframes nexus-enter \{[^}]*filter: blur\(12px\)/s);
   assert.match(css, /@keyframes nexus-enter \{[\s\S]*?to \{\s*opacity: 1;\s*filter: blur\(0\);/s);
-  assert.match(css, /\.app \.nexus-enter \{[^}]*animation: nexus-enter 0\.7s/s);
-  assert.match(css, /@media \(prefers-reduced-motion: reduce\) \{\s*\.app \.nexus-enter \{\s*animation: none/s);
+  assert.match(css, /\.app \.nexus-enter \{[^}]*animation: nexus-enter 0\.8s/s);
+  // Streamed prose decodes from blur behind the container, and the live
+  // timeline pulses while the model is still generating.
+  assert.match(css, /@keyframes nexus-decode \{[^}]*filter: blur\(8px\)/s);
+  assert.match(css, /\.app \.nexus-enter \.prose \{[^}]*animation: nexus-decode 0\.8s/s);
+  assert.match(css, /@keyframes nexus-live \{/s);
+  assert.match(css, /\.app \.answer:has\(\.animate-spin\) \.timeline \{[^}]*animation: nexus-live/s);
+  assert.match(css, /@media \(prefers-reduced-motion: reduce\) \{[\s\S]*?\.app \.nexus-enter,[\s\S]*?animation: none/s);
   // Only entries created after load animate: restored history is pre-marked.
   const js = fs.readFileSync("public/nexus.js", "utf8");
   assert.match(js, /new WeakSet\(\s*document\.querySelectorAll\("\.answer, \.question"\)/s);
   assert.match(js, /classList\.add\("nexus-enter"\)/);
   assert.match(js, /classList\.remove\("nexus-enter"\)/);
+  // Inline animation survives React re-renders rewriting className mid-stream.
+  assert.match(js, /entry\.style\.animation =\s*\n?\s*"nexus-enter 0\.8s/s);
+  assert.match(js, /entry\.style\.animation = ""/);
 });
