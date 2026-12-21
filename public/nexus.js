@@ -618,3 +618,55 @@ window.nexusPoll = async ({ kind, id }) => {
     msg.textContent = e.message || "Unable to load media.";
   }
 };
+/* Liquid Glass refraction: generate the displacement map the #nexus-glass
+   SVG filter consumes (a pillow height-field gradient — centre neutral,
+   rim bent inward, so backdrops magnify and warp at the edges like real
+   glass), hand it to <feImage>, then arm the .nexus-refract class that
+   switches glass surfaces from blur-only to true url() refraction.
+   Any failure leaves the plain frosted-glass fallback untouched. */
+(() => {
+  const arm = () => {
+    try {
+      const map = document.getElementById("nexus-glass-map");
+      if (!map) return;
+      const S = 256;
+      const canvas = document.createElement("canvas");
+      canvas.width = canvas.height = S;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return;
+      const img = ctx.createImageData(S, S);
+      const smooth = (a, b, x) => {
+        const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
+        return t * t * (3 - 2 * t);
+      };
+      const fall = (t) => smooth(0, 0.3, t) * smooth(1, 0.7, t);
+      const height = (u, v) => fall(u) * fall(v);
+      const e = 1 / S;
+      const data = img.data;
+      for (let y = 0; y < S; y++) {
+        for (let x = 0; x < S; x++) {
+          const u = x / S;
+          const v = y / S;
+          const gx =
+            height(Math.min(1, u + e), v) - height(Math.max(0, u - e), v);
+          const gy =
+            height(u, Math.min(1, v + e)) - height(u, Math.max(0, v - e));
+          const i = (y * S + x) * 4;
+          data[i] = 128 + Math.max(-127, Math.min(127, Math.round(gx * 2600)));
+          data[i + 1] =
+            128 + Math.max(-127, Math.min(127, Math.round(gy * 2600)));
+          data[i + 2] = 128;
+          data[i + 3] = 255;
+        }
+      }
+      ctx.putImageData(img, 0, 0);
+      map.setAttribute("href", canvas.toDataURL("image/png"));
+      document.documentElement.classList.add("nexus-refract");
+    } catch {}
+  };
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", arm, { once: true });
+  } else {
+    arm();
+  }
+})();

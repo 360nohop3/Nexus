@@ -40,7 +40,7 @@ test("shell theme is white/blue + AMOLED black and loads after the bundle CSS", 
   );
   assert.match(
     fs.readFileSync("public/sw.js", "utf8"),
-    /nexus-shell-v12-liquid-glass/,
+    /nexus-shell-v13-liquid-glass-refraction/,
   );
 });
 test("redesign is structural: wider sidebar, flat header, editorial home, divided composer", () => {
@@ -121,4 +121,35 @@ test("liquid glass material is applied across surfaces with rim light and spring
   assert.match(css, /#nexus-results \{[^}]*backdrop-filter: var\(--glass-blur-strong\);/s);
   // Reduced motion turns the spring physics off.
   assert.match(css, /@media \(prefers-reduced-motion: reduce\) \{[\s\S]*?\.app \.tiles article:hover,[\s\S]*?transform: none;/s);
+});
+test("liquid glass refracts for real: SVG displacement map applied to every glass surface", () => {
+  const css = fs.readFileSync("public/nexus.css", "utf8");
+  const shell = fs.readFileSync("public/workspace.html", "utf8");
+  const js = fs.readFileSync("public/nexus.js", "utf8");
+  // The filter lives in the shell: generated map -> soft blur -> displacement.
+  assert.match(shell, /<filter id="nexus-glass" x="0%" y="0%" width="100%" height="100%"/);
+  assert.match(shell, /<feImage id="nexus-glass-map" width="100%" height="100%" preserveAspectRatio="none" result="map"\/>/);
+  assert.match(shell, /<feGaussianBlur in="SourceGraphic" stdDeviation="1\.1" result="soft"\/>/);
+  assert.match(shell, /<feDisplacementMap in="soft" in2="map" scale="36" xChannelSelector="R" yChannelSelector="G"\/>/);
+  // nexus.js generates the pillow-gradient map at runtime (no external image
+  // to rot), feeds it to the feImage, and only then arms refraction.
+  assert.match(js, /getElementById\("nexus-glass-map"\)/);
+  assert.match(js, /createImageData\(S, S\)/);
+  assert.match(js, /canvas\.toDataURL\("image\/png"\)/);
+  assert.match(js, /map\.setAttribute\("href", canvas\.toDataURL\("image\/png"\)\);/);
+  assert.match(js, /classList\.add\("nexus-refract"\)/);
+  // Refraction is support-gated and class-gated, and covers the whole glass
+  // family: frame, composer, overlays, cards/tiles, chips, primary pills,
+  // runner inputs and the out-of-.app Files panel.
+  assert.match(css, /@supports \(backdrop-filter: url\("#nexus-glass"\)\) \{/);
+  assert.match(css, /\.nexus-refract \.app :is\(\s*\.sidebar,\s*header,\s*\.composer,/s);
+  assert.match(css, /\.tiles article,\s*\.question,\s*\.inspector,/s);
+  assert.match(css, /\.controls \.attach,\s*\.controls \.mode,/s);
+  assert.match(css, /\.runner input,\s*\.runner textarea,\s*\.runner select,/s);
+  assert.match(css, /\.sidebar nav \.new,\s*\.controls \.send,\s*\.primary\s*\),/s);
+  assert.match(css, /\.nexus-refract #nexus-results,\s*\.nexus-refract #nexus-files-toggle \{[^}]*backdrop-filter: url\("#nexus-glass"\) blur\(2px\) saturate\(160%\);/s);
+  assert.match(css, /\.nexus-refract \.app :is\(\.dropdown, \.modal, \.composer\),\s*\.nexus-refract #nexus-results \{[^}]*blur\(3px\) saturate\(170%\);/s);
+  // Unsupported browsers keep the frosted fallback from the glass block:
+  // the blur material must still be there underneath the refraction layer.
+  assert.match(css, /\.app :is\(\.sidebar, header, \.composer, \.timeline, \.dropdown, \.modal, \.toast, \.card, \.tiles article, \.question, \.inspector\) \{[^}]*backdrop-filter: var\(--glass-blur\);/s);
 });

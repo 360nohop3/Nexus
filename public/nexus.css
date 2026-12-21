@@ -793,10 +793,11 @@ body > #nexus-files-toggle {
    (backdrop blur+saturate), tint reserved for the primary action only,
    a bright rim light (peaks top-left — on black it does most of the work),
    a specular inset highlight, a soft ambient shadow, and springy
-   hover/press physics. The SVG displacement refraction from the demos is
-   Chromium-only and needs an external image, so the lens feel is
-   approximated with layered gradients + rim/specular shadows instead —
-   self-contained and cross-browser, with translucent fills as fallback.
+   hover/press physics. Layered gradients + rim/specular shadows carry the
+   material everywhere; on top of that, a real SVG displacement refraction
+   layer (backdrop-filter: url(#nexus-glass), generated map in nexus.js)
+   bends the backdrop at every rim in Chromium — see the refraction block
+   at the end of this file. Unsupported browsers keep the frosted blur.
    Dark mode stays AMOLED: glass sits over pure black with a faint blue
    ambient glow behind it for the blur to catch. */
 .app {
@@ -1131,5 +1132,51 @@ body > #nexus-files-toggle {
   }
   .app .tiles article::after {
     display: none;
+  }
+}
+/* Real refraction (Chromium): backdrop-filter url() runs the #nexus-glass
+   SVG filter — feDisplacementMap over a generated pillow-gradient map —
+   so every glass surface bends and magnifies the backdrop at its rim
+   instead of merely blurring it. Gated twice: @supports keeps browsers
+   without url() backdrop filters on the frosted blur above, and the
+   .nexus-refract class (added by nexus.js only after the map exists)
+   keeps the filter inert until its displacement image is ready. A light
+   blur+saturate rides along so the frosted read survives. */
+@supports (backdrop-filter: url("#nexus-glass")) {
+  .nexus-refract .app :is(
+      .sidebar,
+      header,
+      .composer,
+      .timeline,
+      .dropdown,
+      .modal,
+      .toast,
+      .card,
+      .tiles article,
+      .question,
+      .inspector,
+      .controls .attach,
+      .controls .mode,
+      .suggestions button,
+      header .workspace,
+      .filters > *,
+      .finder,
+      .brand > svg,
+      .answer > svg,
+      .tiles .symbol,
+      .runner input,
+      .runner textarea,
+      .runner select,
+      .sidebar nav .new,
+      .controls .send,
+      .primary
+    ),
+  .nexus-refract #nexus-results,
+  .nexus-refract #nexus-files-toggle {
+    backdrop-filter: url("#nexus-glass") blur(2px) saturate(160%);
+  }
+  .nexus-refract .app :is(.dropdown, .modal, .composer),
+  .nexus-refract #nexus-results {
+    backdrop-filter: url("#nexus-glass") blur(3px) saturate(170%);
   }
 }
