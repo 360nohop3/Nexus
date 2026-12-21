@@ -292,6 +292,39 @@ async function readCompletion(auth, payload, emit) {
   validateCalls(calls);
   return { content, usage, resolved, tool_calls: calls };
 }
+// Short, user-safe summary shown next to a running tool step. Deliberately
+// excludes raw code, prompts and credentials: file names, hosts and line
+// counts only, plus one bounded line of the model's own narration.
+function progressDetail(name, args, narration) {
+  const clip = (value, max) => {
+    const text = String(value ?? "").replace(/\s+/g, " ").trim();
+    return text.length > max ? text.slice(0, max - 1) + "…" : text;
+  };
+  let summary = "";
+  if (name === "create_file" || name === "edit_file")
+    summary = clip(args?.name, 80);
+  else if (name === "create_zip")
+    summary = (args?.files || [])
+      .slice(0, 3)
+      .map((f) => clip(f?.name, 40))
+      .filter(Boolean)
+      .join(", ");
+  else if (name === "web_search") summary = clip(args?.query, 80);
+  else if (name === "fetch_url" || name === "fetch_file") {
+    try {
+      const u = new URL(args?.url);
+      summary = clip(u.hostname + u.pathname, 80);
+    } catch {
+      summary = "";
+    }
+  } else if (name === "run_code")
+    summary = `${String(args?.code || "").split("\n").length} lines of Python`;
+  const note =
+    narration && !fence(narration)
+      ? clip(narration.split("\n").find((l) => l.trim()) || "", 140)
+      : "";
+  return [summary, note].filter(Boolean).join(" · ").slice(0, 200);
+}
 export async function turn(payload, tools, model, emit, available = new Map()) {
   const archiveEdit = payload.archiveEdit === true;
   if (archiveEdit) {
@@ -555,9 +588,14 @@ export async function turn(payload, tools, model, emit, available = new Map()) {
             executed.add(key);
           }
           runningTool = true;
+          const detail = progressDetail(c.function.name, args, m.content);
           emit({
             step: c.function.name,
-            progress: { tool: c.function.name, phase: "started" },
+            progress: {
+              tool: c.function.name,
+              phase: "started",
+              ...(detail ? { detail } : {}),
+            },
           });
           return t.run(
             args,
