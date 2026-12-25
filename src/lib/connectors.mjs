@@ -130,8 +130,8 @@ export async function commitFiles({ token, owner, repo, branch, message, files }
   }
   const base = `/repos/${owner}/${repo}`;
   const repoInfo = await gh(token, base);
-  const targetBranch = branch?.trim() || repoInfo.default_branch;
-  if (!targetBranch) fail("Could not determine the repository default branch.");
+  const requestedBranch = branch?.trim() || repoInfo.default_branch;
+  if (!requestedBranch) fail("Could not determine the repository default branch.");
   const refOf = async (name) => {
     try {
       const ref = await gh(token, `${base}/git/ref/heads/${name}`);
@@ -140,13 +140,23 @@ export async function commitFiles({ token, owner, repo, branch, message, files }
       return null;
     }
   };
+  let targetBranch = requestedBranch;
+  let emptyRepo = false;
   if (!(await refOf(targetBranch))) {
     const fromSha = await refOf(repoInfo.default_branch);
-    if (!fromSha) fail(`Branch ${targetBranch} not found and no default branch to create it from.`);
-    await gh(token, `${base}/git/refs`, {
-      method: "POST",
-      body: JSON.stringify({ ref: `refs/heads/${targetBranch}`, sha: fromSha }),
-    });
+    if (fromSha) {
+      await gh(token, `${base}/git/refs`, {
+        method: "POST",
+        body: JSON.stringify({ ref: `refs/heads/${targetBranch}`, sha: fromSha }),
+      });
+    } else {
+      // Neither branch has a ref: an empty repository with no commits
+      // yet (for example one Nexus just created). The Contents API
+      // creates the root commit on the default branch, so seed it there
+      // instead of failing before the first write.
+      emptyRepo = true;
+      targetBranch = repoInfo.default_branch || requestedBranch;
+    }
   }
   const urls = [];
   for (const f of files) {
@@ -170,6 +180,23 @@ export async function commitFiles({ token, owner, repo, branch, message, files }
       }),
     });
     if (saved.content?.html_url) urls.push(saved.content.html_url);
+  }
+  if (emptyRepo && requestedBranch !== targetBranch) {
+    // The requested branch could not exist in the empty repo; now that
+    // the default branch has its root commit, point the requested
+    // branch at the same tip so the files land on the branch asked for.
+    const tip = await refOf(targetBranch);
+    if (tip) {
+      try {
+        await gh(token, `${base}/git/refs`, {
+          method: "POST",
+          body: JSON.stringify({ ref: `refs/heads/${requestedBranch}`, sha: tip }),
+        });
+        targetBranch = requestedBranch;
+      } catch {
+        // Files are safely committed on the default branch either way.
+      }
+    }
   }
   return {
     committed: `Committed ${files.length} file(s) to ${owner}/${repo}@${targetBranch}`,
