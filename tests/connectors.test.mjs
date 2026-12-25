@@ -939,6 +939,8 @@ test(
       assert.equal(pending.approval_required, true);
       assert.equal(calls.length, 0, "nothing may execute before approval");
       assert.match(emitted[0].approval_required.target, /new-repo/);
+      assert.equal(emitted[0].approval_required.connector, "github");
+      assert.equal(emitted[0].approval_required.autoApprovable, true);
       const done = await consumeApproval(pending.approvalId, "approve");
       assert.equal(calls.length, 1);
       assert.equal(done.result.repo, "octo/new-repo");
@@ -982,11 +984,18 @@ test(
       const read = await t.run({ query: "SELECT 1", params: [] }, () => {});
       assert.match(read.summary, /returned 1 row/);
       assert.equal(calls.length, 1);
+      const emitted = [];
       const write = await t.run(
         { query: "DELETE FROM users WHERE id = $1", params: [3] },
-        () => {},
+        (e) => emitted.push(e),
       );
       assert.equal(write.approval_required, true);
+      assert.equal(emitted[0].approval_required.connector, "neon");
+      assert.equal(
+        emitted[0].approval_required.autoApprovable,
+        false,
+        "arbitrary SQL must never be auto-approvable",
+      );
       assert.equal(calls.length, 1, "SQL write must not pass as a read");
       await consumeApproval(write.approvalId, "approve");
       assert.equal(calls.length, 2);
