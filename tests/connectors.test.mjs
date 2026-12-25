@@ -863,6 +863,89 @@ test(
   }),
 );
 
+test(
+  "signed approvals execute on a different instance; tampering and reuse fail",
+  withEnv({ ...clearConnectorEnvs(), NEXUS_ACCESS_KEY: null }, async () => {
+    process.env.GITHUB_TOKEN = "gh-test";
+    process.env.NEXUS_ACCESS_KEY = "cross-instance-test-key";
+    const { calls, restore } = mockFetch((call) => {
+      if (call.method === "POST" && call.url === "https://api.github.com/user/repos")
+        return jsonRes({ full_name: "octo/nexus-test-1", html_url: "https://github.com/octo/nexus-test-1", default_branch: "main" }, 201);
+      throw Error("unexpected " + call.method + " " + call.url);
+    });
+    try {
+      // A second module instance stands in for another serverless instance:
+      // separate in-memory stores, same signing key derived from the env.
+      const other = await import("../src/lib/connectors.mjs?approval-instance=other");
+      const t = registry("").find((x) => x.spec.function.name === "create_github_repo");
+      const pending = await t.run({ name: "nexus-test-1", private: true }, () => {});
+      assert.equal(pending.approval_required, true);
+      assert.equal(calls.length, 0, "nothing may execute before approval");
+      assert.ok(
+        pending.approvalId.includes("."),
+        "approval must be a signed token, not an instance-local id",
+      );
+      // Tampered payload (different repo name) must not verify anywhere.
+      const [payload, sig] = pending.approvalId.split(".");
+      const forged = JSON.parse(Buffer.from(payload, "base64url").toString("utf8"));
+      forged.args.name = "attacker-repo";
+      const tampered = `${Buffer.from(JSON.stringify(forged)).toString("base64url")}.${sig}`;
+      await assert.rejects(other.consumeApproval(tampered, "approve"), /no longer valid/);
+      assert.equal(calls.length, 0, "tampered approvals never execute");
+      // The untouched token executes on the other instance, exactly once.
+      const done = await other.consumeApproval(pending.approvalId, "approve");
+      assert.equal(done.result.repo, "octo/nexus-test-1");
+      assert.equal(calls.length, 1);
+      assert.equal(calls[0].body.name, "nexus-test-1");
+      assert.equal(calls[0].body.private, true);
+      await assert.rejects(other.consumeApproval(pending.approvalId, "approve"), /no longer valid/);
+      assert.equal(calls.length, 1, "token must be single-use");
+      // Reject on the other instance executes nothing.
+      const pending2 = await t.run({ name: "nexus-test-2", private: true }, () => {});
+      const rejected = await other.consumeApproval(pending2.approvalId, "reject");
+      assert.equal(rejected.rejected, true);
+      assert.equal(calls.length, 1, "rejected actions never execute");
+    } finally {
+      restore();
+    }
+  }),
+);
+
+test(
+  "oversized approval intents fall back to the in-memory store",
+  withEnv(clearConnectorEnvs(), async () => {
+    process.env.GITHUB_TOKEN = "gh-test";
+    const chunk = "x".repeat(900000);
+    const { calls, restore } = mockFetch((call) => {
+      if (call.method === "GET" && call.url === "https://api.github.com/repos/octo/r")
+        return jsonRes({ default_branch: "main" });
+      if (call.method === "GET" && call.url.includes("/git/ref/heads/"))
+        return jsonRes({ object: { sha: "abc" } });
+      if (call.method === "GET" && call.url.includes("/contents/"))
+        return jsonRes({ message: "Not Found" }, 404);
+      if (call.method === "PUT" && call.url.includes("/contents/"))
+        return jsonRes({ content: { html_url: "https://github.com/octo/r/blob/main/big.txt" } }, 201);
+      throw Error("unexpected " + call.method + " " + call.url);
+    });
+    try {
+      const t = registry("").find((x) => x.spec.function.name === "commit_to_github");
+      const files = [1, 2, 3].map((i) => ({ name: `big${i}.txt`, content: chunk }));
+      const pending = await t.run({ repo: "octo/r", message: "big", files }, () => {});
+      assert.equal(pending.approval_required, true);
+      assert.ok(
+        !pending.approvalId.includes("."),
+        "oversized intents must use the in-memory fallback",
+      );
+      const done = await consumeApproval(pending.approvalId, "approve");
+      assert.equal(done.approved, true);
+      assert.match(done.result.committed, /Committed 3 file/);
+      assert.equal(calls.filter((c) => c.method === "PUT").length, 3);
+    } finally {
+      restore();
+    }
+  }),
+);
+
 test("approve endpoint executes a pending approval exactly once", async () => {
   const approval = createApproval({
     toolName: "create_github_repo",
