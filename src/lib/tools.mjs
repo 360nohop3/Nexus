@@ -55,31 +55,55 @@ export function toolDiagnostics() {
     disabled.list_github_pull_requests = "Set GITHUB_TOKEN";
     disabled.create_github_issue = "Set GITHUB_TOKEN";
     disabled.fork_github_repo = "Set GITHUB_TOKEN";
+    disabled.list_github_releases = "Set GITHUB_TOKEN";
   }
-  if (!vercelToken()) disabled.deploy_to_vercel = "Set VERCEL_TOKEN";
-  if (!netlifyToken()) disabled.deploy_to_netlify = "Set NETLIFY_AUTH_TOKEN";
+  if (!vercelToken()) {
+    disabled.deploy_to_vercel = "Set VERCEL_TOKEN";
+    disabled.list_vercel_projects = "Set VERCEL_TOKEN";
+    disabled.list_vercel_deployments = "Set VERCEL_TOKEN";
+    disabled.get_vercel_deployment = "Set VERCEL_TOKEN";
+  }
+  if (!netlifyToken()) {
+    disabled.deploy_to_netlify = "Set NETLIFY_AUTH_TOKEN";
+    disabled.list_netlify_sites = "Set NETLIFY_AUTH_TOKEN";
+    disabled.list_netlify_deploys = "Set NETLIFY_AUTH_TOKEN";
+  }
   if (!gitlabToken()) {
     disabled.list_gitlab_projects = "Set GITLAB_TOKEN";
     disabled.create_gitlab_project = "Set GITLAB_TOKEN";
     disabled.commit_to_gitlab = "Set GITLAB_TOKEN";
+    disabled.get_gitlab_project = "Set GITLAB_TOKEN";
+    disabled.list_gitlab_issues = "Set GITLAB_TOKEN";
   }
   if (!supabaseUrl() || !supabaseServiceKey()) {
     disabled.supabase_query = "Set SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY";
     disabled.supabase_insert = "Set SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY";
+    disabled.supabase_list_tables = "Set SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY";
+    disabled.supabase_list_storage_buckets = "Set SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY";
   }
-  if (!neonConnectionString()) disabled.neon_sql = "Set NEON_CONNECTION_STRING";
+  if (!neonConnectionString()) {
+    disabled.neon_sql = "Set NEON_CONNECTION_STRING";
+    disabled.neon_list_tables = "Set NEON_CONNECTION_STRING";
+  }
   if (!cloudflareToken()) {
     disabled.cloudflare_list_dns = "Set CLOUDFLARE_API_TOKEN";
     disabled.cloudflare_upsert_dns = "Set CLOUDFLARE_API_TOKEN";
+    disabled.cloudflare_list_zones = "Set CLOUDFLARE_API_TOKEN";
   }
   if (!sentryToken() || !sentryOrg()) {
     disabled.sentry_list_issues = "Set SENTRY_AUTH_TOKEN and SENTRY_ORG";
     disabled.sentry_resolve_issue = "Set SENTRY_AUTH_TOKEN and SENTRY_ORG";
+    disabled.sentry_get_issue = "Set SENTRY_AUTH_TOKEN and SENTRY_ORG";
   }
-  if (!renderToken()) disabled.deploy_to_render = "Set RENDER_API_TOKEN";
+  if (!renderToken()) {
+    disabled.deploy_to_render = "Set RENDER_API_TOKEN";
+    disabled.list_render_services = "Set RENDER_API_TOKEN";
+    disabled.list_render_deploys = "Set RENDER_API_TOKEN";
+  }
   if (!huggingFaceToken()) {
     disabled.hf_search = "Set HUGGINGFACE_TOKEN";
     disabled.hf_create_repo = "Set HUGGINGFACE_TOKEN";
+    disabled.hf_get_repo_info = "Set HUGGINGFACE_TOKEN";
   }
   if (pythonMode === "unavailable") disabled.run_code = "Pyodide runtime missing; install project dependencies";
   if (pythonMode === "stdlib") notes.python_packages = "Optional wheels missing or invalid; run npm run setup:python and restart the app. The run_code standard library remains enabled.";
