@@ -1,12 +1,12 @@
 import { modeFor } from "../../../lib/capabilities.mjs";
-import { invalid } from "../../../lib/http.mjs";
+import { invalid, limited } from "../../../lib/http.mjs";
 import { allowed } from "../../../lib/access.mjs";
 import { request } from "../../../lib/core.mjs";
 import { credentials, failure } from "../../../lib/arena.js";
 
 export default async function handler(req, res) {
   if (!allowed(req, res)) return;
-  if (invalid(req, res)) return;
+  if (invalid(req, res) || limited(req, res, "models")) return;
   res.setHeader("Cache-Control", "no-store");
   if (req.method !== "POST")
     return res.status(405).json({ error: "Method not allowed" });
