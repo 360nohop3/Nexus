@@ -40,7 +40,7 @@ test("shell theme is white/blue + AMOLED black and loads after the bundle CSS", 
   );
   assert.match(
     fs.readFileSync("public/sw.js", "utf8"),
-    /nexus-shell-v21-autoapprove/,
+    /nexus-shell-v22-tokenlinks/,
   );
   assert.match(
     fs.readFileSync("public/sw.js", "utf8"),
@@ -130,6 +130,10 @@ test("Top 10 coding connectors panel renders the ranked catalog", () => {
   assert.match(js, /Auto-approve writes/);
   assert.match(js, /autoApprovable/);
   assert.match(css, /\.nexus-connector-switch/);
+  // "Get token" help link per unconnected connector.
+  assert.match(js, /Get token/);
+  assert.match(js, /tokenUrl/);
+  assert.match(css, /\.nexus-connector-token/);
   assert.match(css, /\.nexus-connector-connect/);
   assert.ok(fs.existsSync("src/pages/api/connectors/github/connect.js"));
   assert.ok(fs.existsSync("src/pages/api/connectors/github/callback.js"));

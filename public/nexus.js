@@ -1088,7 +1088,14 @@ window.nexusPoll = async ({ kind, id }) => {
                 " then redeploy";
         if (c.id === "github" && c.oauthConnect && cStatus !== "connected" && cStatus !== "unverified")
           env.textContent = "Connect your GitHub account, or set GITHUB_TOKEN";
+        const tokenLink = document.createElement("a");
+        tokenLink.className = "nexus-connector-token";
+        tokenLink.href = c.tokenUrl || "";
+        tokenLink.target = "_blank";
+        tokenLink.rel = "noopener";
+        tokenLink.textContent = "Get token \u2197";
         li.append(rank, body, status, env);
+        if (c.tokenUrl && cStatus !== "connected") li.append(tokenLink);
         if (c.id === "github" && c.oauthConnect) {
           const btn = document.createElement("button");
           btn.type = "button";

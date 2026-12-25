@@ -38,7 +38,9 @@ Good to know:
 Connect this repo to Vercel, set `ARENA_API_KEY` and `NEXUS_ACCESS_KEY`
 under **Settings → Environment Variables → Production**, and deploy the
 `main` branch. See [`.env.example`](.env.example) for every variable and
-[`NEXUS.md`](NEXUS.md) for the full guide.
+[`NEXUS.md`](NEXUS.md) for the full guide. Connecting each of the Top 10
+coding connectors (where to create its token and which env vars to set):
+[`docs/CONNECTORS-SETUP.md`](docs/CONNECTORS-SETUP.md).
 
 ### Let visitors connect their own GitHub (OAuth)
 
