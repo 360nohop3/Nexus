@@ -166,6 +166,76 @@ test("commitFiles updates existing files with their sha", async () => {
   }
 });
 
+test("commitFiles seeds an empty repository's first commit on the default branch", async () => {
+  const { calls, restore } = mockFetch((call) => {
+    if (call.method === "GET" && call.url === "https://api.github.com/repos/octo/r")
+      return jsonRes({ default_branch: "main", size: 0 });
+    if (call.method === "GET" && call.url.includes("/git/ref/heads/"))
+      return jsonRes({ message: "Not Found" }, 404);
+    if (call.method === "GET" && call.url.includes("/contents/"))
+      return jsonRes({ message: "Not Found" }, 404);
+    if (call.method === "PUT" && call.url.includes("/contents/"))
+      return jsonRes({ content: { path: "index.html", html_url: "https://github.com/octo/r/blob/main/index.html" } }, 201);
+    throw Error("unexpected " + call.method + " " + call.url);
+  });
+  try {
+    const result = await commitFiles({
+      token: "t",
+      owner: "octo",
+      repo: "r",
+      message: "init",
+      files: [{ path: "index.html", content: Buffer.from("<h1>hi</h1>") }],
+    });
+    assert.equal(result.branch, "main");
+    assert.match(result.committed, /Committed 1 file\(s\) to octo\/r@main/);
+    const puts = calls.filter((c) => c.method === "PUT");
+    assert.equal(puts.length, 1);
+    assert.equal(puts[0].body.branch, "main", "first commit must target the default branch");
+    assert.equal(puts[0].body.sha, undefined, "new files are created without a sha");
+  } finally {
+    restore();
+  }
+});
+
+test("commitFiles honors a requested branch in an empty repository", async () => {
+  let seeded = false;
+  const { calls, restore } = mockFetch((call) => {
+    if (call.method === "GET" && call.url === "https://api.github.com/repos/octo/r")
+      return jsonRes({ default_branch: "main", size: 0 });
+    if (call.method === "GET" && call.url.includes("/git/ref/heads/main"))
+      return seeded ? jsonRes({ object: { sha: "abc" } }) : jsonRes({ message: "Not Found" }, 404);
+    if (call.method === "GET" && call.url.includes("/git/ref/heads/"))
+      return jsonRes({ message: "Not Found" }, 404);
+    if (call.method === "GET" && call.url.includes("/contents/"))
+      return jsonRes({ message: "Not Found" }, 404);
+    if (call.method === "PUT" && call.url.includes("/contents/")) {
+      seeded = true;
+      return jsonRes({ content: { path: "index.html", html_url: "https://github.com/octo/r/blob/main/index.html" } }, 201);
+    }
+    if (call.method === "POST" && call.url === "https://api.github.com/repos/octo/r/git/refs")
+      return jsonRes({ ref: "refs/heads/dev" }, 201);
+    throw Error("unexpected " + call.method + " " + call.url);
+  });
+  try {
+    const result = await commitFiles({
+      token: "t",
+      owner: "octo",
+      repo: "r",
+      branch: "dev",
+      message: "init",
+      files: [{ path: "index.html", content: Buffer.from("<h1>hi</h1>") }],
+    });
+    assert.equal(result.branch, "dev");
+    const puts = calls.filter((c) => c.method === "PUT");
+    assert.equal(puts[0].body.branch, "main", "root commit seeds the default branch");
+    const refPosts = calls.filter((c) => c.method === "POST" && c.url.endsWith("/git/refs"));
+    assert.equal(refPosts.length, 1);
+    assert.deepEqual(refPosts[0].body, { ref: "refs/heads/dev", sha: "abc" });
+  } finally {
+    restore();
+  }
+});
+
 test("commitFiles surfaces GitHub errors as safe messages", async () => {
   const { restore } = mockFetch(() => jsonRes({ message: "Forbidden" }, 403));
   try {
