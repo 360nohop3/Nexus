@@ -960,6 +960,16 @@ body > #nexus-files-toggle {
 .nexus-connector-env:empty {
   display: none;
 }
+.nexus-connector-token {
+  flex-basis: 100%;
+  font-size: 12px;
+  color: #93a0b4;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.nexus-connector-token:hover {
+  color: #eef2f8;
+}
 .nexus-connector-connect {
   flex-basis: 100%;
   font: inherit;
@@ -1029,7 +1039,7 @@ body > #nexus-files-toggle {
 }
 #nexus-root:has(> .app.light)
   ~ #nexus-connectors
-  :is(.nexus-connector-body small, .nexus-connector-status, .nexus-connector-env, .nexus-connector-connect, .nexus-connector-auto) {
+  :is(.nexus-connector-body small, .nexus-connector-status, .nexus-connector-env, .nexus-connector-connect, .nexus-connector-auto, .nexus-connector-token) {
   color: #5b6b82;
 }
 #nexus-root:has(> .app.light)

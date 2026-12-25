@@ -1948,16 +1948,16 @@ export function connectorTools() {
 //                     (network/timeout/other HTTP) — never shown as a bad
 //                     token. No secret value is ever included.
 const CONNECTOR_DEFS = [
-  { id: "github", name: "GitHub", blurb: "Code hosting — create repos, commit files, list issues", env: "GITHUB_TOKEN" },
-  { id: "vercel", name: "Vercel", blurb: "Deploy frontends and websites to production", env: "VERCEL_TOKEN" },
-  { id: "netlify", name: "Netlify", blurb: "Deploy static/JAMstack sites, alternative to Vercel", env: "NETLIFY_AUTH_TOKEN + NETLIFY_SITE_ID" },
-  { id: "gitlab", name: "GitLab", blurb: "Second Git host — projects, commits and CI repos", env: "GITLAB_TOKEN" },
-  { id: "supabase", name: "Supabase", blurb: "Postgres backend — query and insert table rows", env: "SUPABASE_URL + SUPABASE_SERVICE_ROLE_KEY" },
-  { id: "neon", name: "Neon", blurb: "Serverless Postgres — run SQL statements", env: "NEON_CONNECTION_STRING" },
-  { id: "cloudflare", name: "Cloudflare", blurb: "DNS — list and update records for custom domains", env: "CLOUDFLARE_API_TOKEN + CLOUDFLARE_ZONE_ID" },
-  { id: "sentry", name: "Sentry", blurb: "Error monitoring — list and resolve production issues", env: "SENTRY_AUTH_TOKEN + SENTRY_ORG" },
-  { id: "render", name: "Render", blurb: "Deploy backends/APIs — trigger service deploys", env: "RENDER_API_TOKEN + RENDER_SERVICE_ID" },
-  { id: "huggingface", name: "Hugging Face", blurb: "ML models, datasets and Spaces — search and create repos", env: "HUGGINGFACE_TOKEN" },
+  { id: "github", name: "GitHub", blurb: "Code hosting — create repos, commit files, list issues", env: "GITHUB_TOKEN", tokenUrl: "https://github.com/settings/tokens" },
+  { id: "vercel", name: "Vercel", blurb: "Deploy frontends and websites to production", env: "VERCEL_TOKEN", tokenUrl: "https://vercel.com/account/tokens" },
+  { id: "netlify", name: "Netlify", blurb: "Deploy static/JAMstack sites, alternative to Vercel", env: "NETLIFY_AUTH_TOKEN + NETLIFY_SITE_ID", tokenUrl: "https://app.netlify.com/user/applications" },
+  { id: "gitlab", name: "GitLab", blurb: "Second Git host — projects, commits and CI repos", env: "GITLAB_TOKEN", tokenUrl: "https://gitlab.com/-/user_settings/personal_access_tokens" },
+  { id: "supabase", name: "Supabase", blurb: "Postgres backend — query and insert table rows", env: "SUPABASE_URL + SUPABASE_SERVICE_ROLE_KEY", tokenUrl: "https://supabase.com/dashboard" },
+  { id: "neon", name: "Neon", blurb: "Serverless Postgres — run SQL statements", env: "NEON_CONNECTION_STRING", tokenUrl: "https://console.neon.tech/app/settings/api-keys" },
+  { id: "cloudflare", name: "Cloudflare", blurb: "DNS — list and update records for custom domains", env: "CLOUDFLARE_API_TOKEN + CLOUDFLARE_ZONE_ID", tokenUrl: "https://dash.cloudflare.com/profile/api-tokens" },
+  { id: "sentry", name: "Sentry", blurb: "Error monitoring — list and resolve production issues", env: "SENTRY_AUTH_TOKEN + SENTRY_ORG", tokenUrl: "https://sentry.io/settings/account/api/auth-tokens/" },
+  { id: "render", name: "Render", blurb: "Deploy backends/APIs — trigger service deploys", env: "RENDER_API_TOKEN + RENDER_SERVICE_ID", tokenUrl: "https://dashboard.render.com/u/settings" },
+  { id: "huggingface", name: "Hugging Face", blurb: "ML models, datasets and Spaces — search and create repos", env: "HUGGINGFACE_TOKEN", tokenUrl: "https://huggingface.co/settings/tokens" },
 ];
 
 function connectorMissing(id) {

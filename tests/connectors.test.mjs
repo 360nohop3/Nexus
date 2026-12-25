@@ -1394,3 +1394,9 @@ test("Supabase new-format keys are sent as apikey only, legacy JWTs as Bearer to
     restore();
   }
 });
+
+test("every connector def carries a token help link", () => {
+  for (const def of connectorCatalog()) {
+    assert.match(def.tokenUrl || "", /^https:\/\//, def.id);
+  }
+});
