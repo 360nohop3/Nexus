@@ -40,7 +40,7 @@ test("shell theme is white/blue + AMOLED black and loads after the bundle CSS", 
   );
   assert.match(
     fs.readFileSync("public/sw.js", "utf8"),
-    /nexus-shell-v16-codingconnectors/,
+    /nexus-shell-v17-hardening-followup-files/,
   );
   assert.match(
     fs.readFileSync("public/sw.js", "utf8"),
@@ -118,6 +118,15 @@ test("Top 10 coding connectors panel renders the ranked catalog", () => {
   assert.match(js, /data\.connectors/);
   assert.match(css, /\.nexus-connector-rank/);
   assert.match(css, /\.nexus-connector\.is-on/);
+  // Server-enforced write confirmations: card UI + approve endpoint.
+  assert.match(js, /approval_required/);
+  assert.match(js, /\/api\/connectors\/approve/);
+  assert.match(js, /showApprovalCard/);
+  assert.match(js, /wantsOutputs/);
+  assert.match(js, /invalid_token/);
+  assert.match(js, /missing_setting/);
+  assert.match(css, /\.nexus-approval-card/);
+  assert.ok(fs.existsSync("src/pages/api/connectors/approve.js"));
 });
 
 test("live status feed replaces the old progress timeline", () => {

@@ -24,7 +24,13 @@ import {
   upsertCloudflareDns,
   hfSearch,
   createHuggingFaceRepo,
+  classifyNeonSql,
+  approvalHash,
+  createApproval,
+  consumeApproval,
 } from "../src/lib/connectors.mjs";
+import { Readable } from "node:stream";
+import approveRoute from "../src/pages/api/connectors/approve.js";
 import { registry, toolDiagnostics } from "../src/lib/tools.mjs";
 
 const jsonRes = (body, status = 200) => ({
@@ -200,20 +206,21 @@ test("createGitHubRepo posts to /user/repos", async () => {
   }
 });
 
-test("deployFiles creates a deployment and polls until READY", async () => {
+test("deployFiles creates a v13 deployment and polls until PROMOTED", async () => {
   let polls = 0;
   const { calls, restore } = mockFetch((call) => {
-    if (call.url.startsWith("https://api.vercel.com/v12/now/deployments"))
+    if (call.method === "GET" && call.url.startsWith("https://api.vercel.com/v9/projects/"))
+      return jsonRes({ error: { message: "not found" } }, 404);
+    if (call.method === "POST" && call.url.startsWith("https://api.vercel.com/v13/deployments"))
       return jsonRes({ id: "d1", url: "mysite.vercel.app", readyState: "BUILDING" }, 201);
     if (call.url.startsWith("https://api.vercel.com/v13/deployments/d1")) {
       polls++;
-      return jsonRes(
-        polls === 1
-          ? { readyState: "BUILDING" }
-          : { readyState: "READY", url: "mysite.vercel.app" },
-      );
+      if (polls === 1) return jsonRes({ readyState: "BUILDING" });
+      // READY alone does not serve production traffic yet.
+      if (polls === 2) return jsonRes({ readyState: "READY", url: "mysite.vercel.app" });
+      return jsonRes({ readyState: "READY", readySubstate: "PROMOTED", url: "mysite.vercel.app" });
     }
-    throw Error("unexpected " + call.url);
+    throw Error("unexpected " + call.method + " " + call.url);
   });
   try {
     const result = await deployFiles({
@@ -227,9 +234,13 @@ test("deployFiles creates a deployment and polls until READY", async () => {
     });
     assert.equal(result.url, "https://mysite.vercel.app");
     assert.match(result.deployed, /mysite\.vercel\.app/);
-    const created = calls[0];
+    assert.equal(polls, 3, "READY without PROMOTED must keep polling");
+    const created = calls.find((c) => c.method === "POST");
+    assert.ok(created.url.startsWith("https://api.vercel.com/v13/deployments"));
     assert.equal(created.body.target, "production");
     assert.equal(created.body.name, "my-site");
+    assert.equal(created.body.files[0].encoding, "base64");
+    assert.equal(created.body.projectSettings.framework, null);
     assert.equal(created.body.files[0].file, "index.html");
     assert.equal(
       Buffer.from(created.body.files[0].data, "base64").toString(),
@@ -242,7 +253,9 @@ test("deployFiles creates a deployment and polls until READY", async () => {
 
 test("deployFiles fails when the deployment errors", async () => {
   const { restore } = mockFetch((call) => {
-    if (call.url.startsWith("https://api.vercel.com/v12/now/deployments"))
+    if (call.method === "GET" && call.url.startsWith("https://api.vercel.com/v9/projects/"))
+      return jsonRes({ error: { message: "not found" } }, 404);
+    if (call.method === "POST" && call.url.startsWith("https://api.vercel.com/v13/deployments"))
       return jsonRes({ id: "d2", url: "x.vercel.app", readyState: "BUILDING" }, 201);
     return jsonRes({ readyState: "ERROR", errorMessage: "build exploded" });
   });
@@ -387,12 +400,21 @@ test(
     setAllConnectorEnvs();
     const { restore } = mockFetch((call) => {
       if (call.url === "https://api.github.com/user") return jsonRes({ login: "octo" });
+      if (call.url === "https://api.vercel.com/v2/user") return jsonRes({ user: { username: "octo" } });
+      if (call.url === "https://api.netlify.com/api/v1/user") return jsonRes({ full_name: "Octo" });
+      if (call.url.startsWith("https://gitlab.com/api/v4/user")) return jsonRes({ username: "octo" });
+      if (call.url.startsWith("https://proj.supabase.co/rest/v1/")) return jsonRes({});
+      if (call.url === "https://ep-foo.aws.neon.tech/sql") return jsonRes({ rows: [{ "?column?": 1 }], rowCount: 1, fields: [{ name: "?column?" }] });
+      if (call.url === "https://api.cloudflare.com/client/v4/user/tokens/verify") return jsonRes({ success: true, result: { status: "active" } });
+      if (call.url === "https://sentry.io/api/0/organizations/") return jsonRes([{ slug: "acme" }]);
+      if (call.url.startsWith("https://api.render.com/v1/services")) return jsonRes([{}]);
+      if (call.url === "https://huggingface.co/api/whoami-v2") return jsonRes({ user: "octo" });
       throw Error("unexpected " + call.url);
     });
     try {
       const on = await connectorsStatus();
       assert.equal(on.connectors.length, 10);
-      assert.ok(on.connectors.every((c) => c.configured === true));
+      assert.ok(on.connectors.every((c) => c.status === "connected" && c.configured === true));
       assert.match(on.connectors[0].detail, /@/);
       const serialized = JSON.stringify(on);
       assert.ok(!serialized.includes("secret-token"), "no token value may leak into status");
@@ -638,6 +660,8 @@ test("neonSql posts one parameterized statement to the pooled host endpoint", as
 
 test("Sentry list maps issues and resolve sends status=resolved", async () => {
   const { calls, restore } = mockFetch((call) => {
+    if (call.url.includes("/shortids/"))
+      return jsonRes({ groupId: "123", projectSlug: "proj", organizationSlug: "acme" });
     if (call.method === "GET")
       return jsonRes([{ id: 123, shortId: "PROJ-1", title: "TypeError boom", level: "error", count: "42", permalink: "https://sentry.io/issues/123" }]);
     if (call.method === "PUT")
@@ -651,7 +675,13 @@ test("Sentry list maps issues and resolve sends status=resolved", async () => {
     assert.equal(listed.issues[0].title, "TypeError boom");
     const resolved = await resolveSentryIssue({ token: "se", org: "acme", issueId: "PROJ-1" });
     assert.equal(resolved.issue.status, "resolved");
-    assert.deepEqual(calls[1].body, { status: "resolved" });
+    assert.ok(
+      calls.some((c) => c.url.includes("/organizations/acme/shortids/PROJ-1/")),
+      "short id must be resolved to the numeric id first",
+    );
+    const put = calls.find((c) => c.method === "PUT");
+    assert.ok(put.url.startsWith("https://sentry.io/api/0/organizations/acme/issues/123/"));
+    assert.deepEqual(put.body, { status: "resolved" });
   } finally {
     restore();
   }
@@ -706,7 +736,7 @@ test("Hugging Face search maps results and create posts the repo", async () => {
   const { calls, restore } = mockFetch((call) => {
     if (call.method === "GET" && call.url.startsWith("https://huggingface.co/api/models?"))
       return jsonRes([{ id: "org/m1", author: "org", downloads: 10, likes: 3, pipeline_tag: "text-classification" }]);
-    if (call.method === "PUT" && call.url === "https://huggingface.co/api/repos/create")
+    if (call.method === "POST" && call.url === "https://huggingface.co/api/repos/create")
       return jsonRes({ id: "org/m2", url: "https://huggingface.co/org/m2" });
     throw Error("unexpected " + call.method + " " + call.url);
   });
@@ -716,7 +746,368 @@ test("Hugging Face search maps results and create posts the repo", async () => {
     assert.equal(searched.results[0].pipelineTag, "text-classification");
     const created = await createHuggingFaceRepo({ token: "hf", name: "org/m2", type: "model", isPrivate: true });
     assert.equal(created.repo, "org/m2");
-    assert.deepEqual(calls[1].body, { type: "model", name: "org/m2", private: true });
+    assert.deepEqual(calls[1].body, { type: "model", repo_id: "org/m2", private: true });
+  } finally {
+    restore();
+  }
+});
+
+// --- Server-enforced write confirmations ----------------------------------------
+
+test("classifyNeonSql only allowlists true read shapes", () => {
+  assert.equal(classifyNeonSql("SELECT * FROM users"), "read");
+  assert.equal(classifyNeonSql("select id from t where note = 'insert into x'"), "read");
+  assert.equal(classifyNeonSql("-- harmless comment\nSELECT 1"), "read");
+  assert.equal(classifyNeonSql("WITH x AS (SELECT 1) SELECT * FROM x"), "read");
+  assert.equal(classifyNeonSql("EXPLAIN SELECT * FROM users"), "read");
+  assert.equal(classifyNeonSql("INSERT INTO t VALUES ($1)"), "write");
+  assert.equal(classifyNeonSql("UPDATE t SET a = 1"), "write");
+  assert.equal(classifyNeonSql("DELETE FROM t WHERE id = 1"), "write");
+  assert.equal(classifyNeonSql("SELECT * INTO films_recent FROM films"), "write");
+  assert.equal(
+    classifyNeonSql("WITH x AS (INSERT INTO t VALUES (1) RETURNING *) SELECT * FROM x"),
+    "write",
+  );
+  assert.equal(classifyNeonSql("EXPLAIN ANALYZE DELETE FROM t"), "write");
+  assert.equal(classifyNeonSql("SELECT nextval('seq')"), "write");
+  assert.equal(classifyNeonSql("DROP TABLE t"), "write");
+  assert.equal(classifyNeonSql(""), "write");
+});
+
+test("approvalHash binds exact args and file contents", () => {
+  const files = [{ path: "a.txt", content: Buffer.from("x") }];
+  const args = { repo: "octo/site", files: [{ name: "a.txt" }] };
+  const h1 = approvalHash("commit_to_github", args, files);
+  assert.equal(h1, approvalHash("commit_to_github", args, files));
+  assert.notEqual(
+    h1,
+    approvalHash("commit_to_github", args, [{ path: "a.txt", content: Buffer.from("y") }]),
+  );
+  assert.notEqual(
+    h1,
+    approvalHash("commit_to_github", { ...args, repo: "octo/other" }, files),
+  );
+});
+
+test(
+  "write tools do not execute until approval is consumed once",
+  withEnv(clearConnectorEnvs(), async () => {
+    process.env.GITHUB_TOKEN = "gh-test";
+    const { calls, restore } = mockFetch((call) => {
+      if (call.method === "POST" && call.url === "https://api.github.com/user/repos")
+        return jsonRes({ full_name: "octo/new-repo", html_url: "https://github.com/octo/new-repo", default_branch: "main" }, 201);
+      throw Error("unexpected " + call.method + " " + call.url);
+    });
+    try {
+      const t = registry("").find((x) => x.spec.function.name === "create_github_repo");
+      const emitted = [];
+      const pending = await t.run({ name: "new-repo", private: true }, (e) => emitted.push(e));
+      assert.equal(pending.approval_required, true);
+      assert.equal(calls.length, 0, "nothing may execute before approval");
+      assert.match(emitted[0].approval_required.target, /new-repo/);
+      const done = await consumeApproval(pending.approvalId, "approve");
+      assert.equal(calls.length, 1);
+      assert.equal(done.result.repo, "octo/new-repo");
+      await assert.rejects(
+        consumeApproval(pending.approvalId, "approve"),
+        /no longer valid/,
+      );
+      const pending2 = await t.run({ name: "another" }, () => {});
+      const rejected = await consumeApproval(pending2.approvalId, "reject");
+      assert.equal(rejected.rejected, true);
+      assert.equal(calls.length, 1, "rejected actions never execute");
+      const expired = createApproval({
+        toolName: "x",
+        target: "t",
+        changes: [],
+        argsHash: approvalHash("x", {}),
+        execute: async () => {
+          throw Error("must not run");
+        },
+        ttlMs: -1000,
+      });
+      await assert.rejects(consumeApproval(expired.id, "approve"), /expired/);
+    } finally {
+      restore();
+    }
+  }),
+);
+
+test(
+  "Neon reads run directly; Neon writes wait for approval",
+  withEnv(clearConnectorEnvs(), async () => {
+    process.env.NEON_CONNECTION_STRING =
+      "postgres://u:p@ep-foo-pooler.aws.neon.tech/db?sslmode=require";
+    const { calls, restore } = mockFetch((call) => {
+      if (call.url === "https://ep-foo.aws.neon.tech/sql")
+        return jsonRes({ rows: [{ "?column?": 1 }], rowCount: 1, fields: [{ name: "?column?" }] });
+      throw Error("unexpected " + call.url);
+    });
+    try {
+      const t = registry("").find((x) => x.spec.function.name === "neon_sql");
+      const read = await t.run({ query: "SELECT 1", params: [] }, () => {});
+      assert.match(read.summary, /returned 1 row/);
+      assert.equal(calls.length, 1);
+      const write = await t.run(
+        { query: "DELETE FROM users WHERE id = $1", params: [3] },
+        () => {},
+      );
+      assert.equal(write.approval_required, true);
+      assert.equal(calls.length, 1, "SQL write must not pass as a read");
+      await consumeApproval(write.approvalId, "approve");
+      assert.equal(calls.length, 2);
+      assert.deepEqual(calls[1].body.params, [3]);
+    } finally {
+      restore();
+    }
+  }),
+);
+
+test("approve endpoint executes a pending approval exactly once", async () => {
+  const approval = createApproval({
+    toolName: "create_github_repo",
+    target: "GitHub repository octo/new-repo (public)",
+    changes: ["Create repository octo/new-repo"],
+    argsHash: approvalHash("create_github_repo", { name: "new-repo" }),
+    execute: async () => ({ committed: "Created GitHub repo octo/new-repo", repo: "octo/new-repo" }),
+  });
+  const callApprove = async (payload) => {
+    const req = Object.assign(
+      Readable.from([Buffer.from(JSON.stringify(payload))]),
+      {
+        method: "POST",
+        headers: { host: "localhost", "x-nexus": "1", "content-type": "application/json" },
+      },
+    );
+    const res = {
+      statusCode: 200,
+      headers: {},
+      destroyed: false,
+      setHeader(k, v) {
+        this.headers[k] = v;
+      },
+      status(n) {
+        this.statusCode = n;
+        return this;
+      },
+      json(v) {
+        this.data = v;
+        return this;
+      },
+      end(v) {
+        this.data = v;
+      },
+    };
+    await approveRoute(req, res);
+    return res;
+  };
+  const ok = await callApprove({ id: approval.id, decision: "approve" });
+  assert.equal(ok.statusCode, 200);
+  assert.equal(ok.data.approved, true);
+  assert.equal(ok.data.result.repo, "octo/new-repo");
+  const reuse = await callApprove({ id: approval.id, decision: "approve" });
+  assert.equal(reuse.statusCode, 422);
+  assert.match(reuse.data.error, /no longer valid/);
+  assert.equal((await callApprove({ id: 123, decision: "approve" })).statusCode, 400);
+  assert.equal((await callApprove({ id: "x", decision: "maybe" })).statusCode, 400);
+});
+
+// --- Real status probes -----------------------------------------------------------
+
+test(
+  "status distinguishes invalid token, missing setting and not configured",
+  withEnv(clearConnectorEnvs(), async () => {
+    const probed = [];
+    const { restore } = mockFetch((call) => {
+      probed.push(call.url);
+      if (call.url === "https://api.github.com/user")
+        return jsonRes({ message: "Bad credentials" }, 401);
+      if (call.url === "https://sentry.io/api/0/organizations/")
+        return jsonRes([{ slug: "someone-else" }]);
+      throw Error("unexpected " + call.url);
+    });
+    try {
+      process.env.GITHUB_TOKEN = "bad-token-unique-1";
+      let status = await connectorsStatus();
+      const byId = Object.fromEntries(status.connectors.map((c) => [c.id, c]));
+      assert.equal(byId.github.status, "invalid_token");
+      assert.equal(byId.github.configured, false);
+      assert.equal(byId.vercel.status, "not_configured");
+      assert.deepEqual(byId.vercel.missing, ["VERCEL_TOKEN"]);
+      assert.ok(!JSON.stringify(status).includes("bad-token-unique-1"));
+
+      process.env.NETLIFY_AUTH_TOKEN = "nt-unique-2";
+      process.env.CLOUDFLARE_API_TOKEN = "cf-unique-3";
+      status = await connectorsStatus();
+      const byId2 = Object.fromEntries(status.connectors.map((c) => [c.id, c]));
+      assert.equal(byId2.netlify.status, "missing_setting");
+      assert.deepEqual(byId2.netlify.missing, ["NETLIFY_SITE_ID"]);
+      assert.equal(byId2.cloudflare.status, "missing_setting");
+      assert.deepEqual(byId2.cloudflare.missing, ["CLOUDFLARE_ZONE_ID"]);
+      assert.match(byId2.cloudflare.env, /CLOUDFLARE_ZONE_ID/);
+      assert.ok(!probed.some((u) => u.includes("netlify.com")), "missing setting must not probe");
+      assert.ok(!probed.some((u) => u.includes("cloudflare")), "missing zone must not probe");
+
+      process.env.SENTRY_AUTH_TOKEN = "se-unique-4";
+      process.env.SENTRY_ORG = "acme-corp";
+      status = await connectorsStatus();
+      const sentry = status.connectors.find((c) => c.id === "sentry");
+      assert.equal(sentry.status, "missing_setting");
+      assert.match(sentry.detail, /not found/);
+    } finally {
+      restore();
+    }
+  }),
+);
+
+test(
+  "status is unverified (not invalid) when the probe cannot reach the service",
+  withEnv(clearConnectorEnvs(), async () => {
+    process.env.VERCEL_TOKEN = "vc-unique-9";
+    const { restore } = mockFetch(() => {
+      throw Error("network down");
+    });
+    try {
+      const status = await connectorsStatus();
+      const vercel = status.connectors.find((c) => c.id === "vercel");
+      assert.equal(vercel.status, "unverified");
+      assert.equal(vercel.configured, false);
+    } finally {
+      restore();
+    }
+  }),
+);
+
+// --- Task 5: provider API shapes verified against current docs -------------------
+
+test("deployFiles refuses protected and self Vercel project names", async () => {
+  const prevProtected = process.env.NEXUS_VERCEL_PROTECTED_PROJECTS;
+  const prevSelf = process.env.VERCEL_PROJECT_ID;
+  delete process.env.NEXUS_VERCEL_PROTECTED_PROJECTS;
+  delete process.env.VERCEL_PROJECT_ID;
+  const { calls, restore } = mockFetch((call) => {
+    if (call.method === "GET" && call.url.startsWith("https://api.vercel.com/v9/projects/"))
+      return jsonRes({ error: { message: "not found" } }, 404);
+    if (call.method === "POST")
+      return jsonRes({ id: "d9", url: "n.vercel.app", readyState: "READY", readySubstate: "PROMOTED" }, 201);
+    throw Error("unexpected " + call.method + " " + call.url);
+  });
+  try {
+    await assert.rejects(
+      deployFiles({
+        token: "t",
+        name: "nexus",
+        files: [{ path: "index.html", content: Buffer.from("x") }],
+        sleep: async () => {},
+      }),
+      /protected Vercel project/,
+    );
+    assert.equal(calls.length, 0, "protected name must not look anything up");
+    process.env.NEXUS_VERCEL_PROTECTED_PROJECTS = "other-proj";
+    const ok = await deployFiles({
+      token: "t",
+      name: "nexus",
+      files: [{ path: "index.html", content: Buffer.from("x") }],
+      sleep: async () => {},
+    });
+    assert.equal(ok.url, "https://n.vercel.app");
+  } finally {
+    restore();
+    if (prevProtected == null) delete process.env.NEXUS_VERCEL_PROTECTED_PROJECTS;
+    else process.env.NEXUS_VERCEL_PROTECTED_PROJECTS = prevProtected;
+    if (prevSelf == null) delete process.env.VERCEL_PROJECT_ID;
+    else process.env.VERCEL_PROJECT_ID = prevSelf;
+  }
+});
+
+test("deployFiles refuses the Vercel project serving Nexus itself", async () => {
+  const prevProtected = process.env.NEXUS_VERCEL_PROTECTED_PROJECTS;
+  process.env.NEXUS_VERCEL_PROTECTED_PROJECTS = "";
+  process.env.VERCEL_PROJECT_ID = "prj_self_1";
+  const { calls, restore } = mockFetch((call) => {
+    if (call.method === "GET" && call.url.startsWith("https://api.vercel.com/v9/projects/"))
+      return jsonRes({ id: "prj_self_1", name: "some-app" });
+    throw Error("unexpected " + call.method + " " + call.url);
+  });
+  try {
+    await assert.rejects(
+      deployFiles({
+        token: "t",
+        name: "some-app",
+        files: [{ path: "index.html", content: Buffer.from("x") }],
+        sleep: async () => {},
+      }),
+      /serving this Nexus deployment/,
+    );
+    assert.equal(calls.filter((c) => c.method === "POST").length, 0);
+  } finally {
+    restore();
+    if (prevProtected == null) delete process.env.NEXUS_VERCEL_PROTECTED_PROJECTS;
+    else process.env.NEXUS_VERCEL_PROTECTED_PROJECTS = prevProtected;
+    delete process.env.VERCEL_PROJECT_ID;
+  }
+});
+
+test("deployToRender fails cleanly when the pre-deploy step fails", async () => {
+  const { restore } = mockFetch((call) => {
+    if (call.method === "POST") return jsonRes({ id: "dep-2", status: "created" }, 201);
+    return jsonRes({ id: "dep-2", status: "pre_deploy_failed" });
+  });
+  try {
+    await assert.rejects(
+      deployToRender({ token: "rd", serviceId: "srv-1", pollIntervalMs: 1, timeoutMs: 5000, sleep: async () => {} }),
+      /pre_deploy_failed/,
+    );
+  } finally {
+    restore();
+  }
+});
+
+test("deployToRender resolves the deploy id from the list when the trigger returns no body", async () => {
+  const { restore } = mockFetch((call) => {
+    if (call.method === "POST") return jsonRes(null, 202);
+    if (call.method === "GET" && call.url === "https://api.render.com/v1/services/srv-1/deploys")
+      return jsonRes([{ cursor: "c1", deploy: { id: "dep-7", status: "created" } }]);
+    if (call.method === "GET" && call.url.endsWith("/deploys/dep-7"))
+      return jsonRes({ id: "dep-7", status: "live" });
+    throw Error("unexpected " + call.method + " " + call.url);
+  });
+  try {
+    const result = await deployToRender({
+      token: "rd",
+      serviceId: "srv-1",
+      pollIntervalMs: 1,
+      timeoutMs: 5000,
+      sleep: async () => {},
+    });
+    assert.equal(result.deployId, "dep-7");
+    assert.equal(result.status, "live");
+  } finally {
+    restore();
+  }
+});
+
+test("Supabase new-format keys are sent as apikey only, legacy JWTs as Bearer too", async () => {
+  const { calls, restore } = mockFetch((call) => {
+    if (call.method === "POST") return jsonRes([{ id: 1 }], 201);
+    throw Error("unexpected " + call.method + " " + call.url);
+  });
+  try {
+    await insertSupabaseRows({
+      url: "https://proj.supabase.co",
+      key: "sb_secret_newformat",
+      table: "users",
+      rows: [{ name: "B" }],
+    });
+    assert.equal(calls[0].headers.apikey, "sb_secret_newformat");
+    assert.equal(calls[0].headers.Authorization, undefined);
+    await insertSupabaseRows({
+      url: "https://proj.supabase.co",
+      key: "legacy-jwt-key",
+      table: "users",
+      rows: [{ name: "C" }],
+    });
+    assert.equal(calls[1].headers.Authorization, "Bearer legacy-jwt-key");
   } finally {
     restore();
   }

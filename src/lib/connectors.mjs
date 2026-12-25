@@ -1,6 +1,7 @@
 import { tool, string } from "./core.mjs";
 import { fail } from "./web.mjs";
 import Zip from "adm-zip";
+import { createHash, randomUUID } from "node:crypto";
 
 // Top 10 coding connectors: GitHub, Vercel, Netlify, GitLab, Supabase,
 // Neon, Cloudflare DNS, Sentry, Render and Hugging Face. Tokens are
@@ -207,7 +208,10 @@ export const sanitizeVercelName = (value) => {
 const defaultSleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // Deploy prebuilt files straight to Vercel (files-API deployments), then
-// poll until the deployment is ready.
+// poll until the deployment is promoted to production (current Vercel
+// API: POST /v13/deployments, files inline with encoding "base64", and a
+// production deployment only serves traffic once readySubstate is
+// PROMOTED — READY alone is not live).
 export async function deployFiles({
   token,
   teamId,
@@ -231,23 +235,58 @@ export async function deployFiles({
     Authorization: `Bearer ${token}`,
     "Content-Type": "application/json",
   };
-  const created = await apiJson(`https://api.vercel.com/v12/now/deployments${team}`, {
+  const projectName = sanitizeVercelName(name);
+  // Never overwrite an unintended project — above all not the Vercel
+  // project serving Nexus itself (VERCEL_PROJECT_ID is set by Vercel on
+  // its own deployments). NEXUS_VERCEL_PROTECTED_PROJECTS overrides the
+  // default protected-name list.
+  const protectedNames = (
+    process.env.NEXUS_VERCEL_PROTECTED_PROJECTS ?? "nexus"
+  )
+    .split(",")
+    .map((n) => n.trim().toLowerCase())
+    .filter(Boolean);
+  if (protectedNames.includes(projectName))
+    fail(
+      `Refusing to deploy to the protected Vercel project "${projectName}". Choose a different project name (the owner can adjust NEXUS_VERCEL_PROTECTED_PROJECTS on the server).`,
+    );
+  let existingProject = null;
+  try {
+    existingProject = await apiJson(
+      `https://api.vercel.com/v9/projects/${encodeURIComponent(projectName)}${team}`,
+      { label: "Vercel", headers },
+    );
+  } catch {
+    existingProject = null; // not found (or lookup failed): treat as new
+  }
+  const selfProjectId = (process.env.VERCEL_PROJECT_ID || "").trim();
+  if (existingProject?.id && selfProjectId && existingProject.id === selfProjectId)
+    fail(
+      `Refusing to deploy to Vercel project "${projectName}" — it is the project serving this Nexus deployment. Pick a different project name.`,
+    );
+  const created = await apiJson(`https://api.vercel.com/v13/deployments${team}`, {
     label: "Vercel",
     method: "POST",
     headers,
     body: JSON.stringify({
-      name: sanitizeVercelName(name),
+      name: projectName,
       target: "production",
+      // projectSettings is required on a project's first deployment and
+      // saved afterwards; only send it for a new project so an existing
+      // project's settings are never overwritten.
+      ...(existingProject ? {} : { projectSettings: { framework: null } }),
       files: files.map((f) => ({
         file: f.path,
         data: f.content.toString("base64"),
+        encoding: "base64",
       })),
     }),
   });
   const url = created.url ? `https://${created.url}` : null;
   let state = created.readyState;
+  let substate = created.readySubstate;
   const deadline = Date.now() + timeoutMs;
-  while (state !== "READY") {
+  while (!(state === "READY" && substate === "PROMOTED")) {
     if (["ERROR", "CANCELED"].includes(state))
       fail(
         `Vercel deployment failed${created.errorMessage ? `: ${created.errorMessage}` : ""}. Check the Vercel dashboard for build logs.`,
@@ -262,6 +301,7 @@ export async function deployFiles({
       { label: "Vercel", headers },
     );
     state = current.readyState;
+    substate = current.readySubstate;
     if (current.errorMessage) created.errorMessage = current.errorMessage;
     if (current.url) created.url = `https://${current.url}`;
   }
@@ -269,7 +309,7 @@ export async function deployFiles({
   return {
     deployed: `Deployed to Vercel: ${finalUrl || "deployment ready"}`,
     url: finalUrl,
-    name: sanitizeVercelName(name),
+    name: projectName,
     files: files.map((f) => f.path),
   };
 }
@@ -367,7 +407,7 @@ export async function deployFilesToNetlify({
 
 // --- Render deploys (trigger an existing service's deploy) ------------------
 
-const RENDER_FAILED = new Set(["build_failed", "update_failed", "canceled", "cancelled", "failed", "error", "deactivated"]);
+const RENDER_FAILED = new Set(["build_failed", "update_failed", "canceled", "cancelled", "failed", "error", "deactivated", "pre_deploy_failed"]);
 
 export async function deployToRender({
   token,
@@ -390,8 +430,16 @@ export async function deployToRender({
     headers,
     body: JSON.stringify({ clearCache: clearCache ? "clear" : "do_not_clear" }),
   });
-  const deployId = created.id;
-  let status = String(created.status || "").toLowerCase();
+  let deployId = created?.id || null;
+  let status = String(created?.status || "").toLowerCase();
+  if (!deployId) {
+    const list = await apiJson(base, { label: "Render", headers });
+    const first = Array.isArray(list) ? list[0] : null;
+    deployId = first?.deploy?.id || first?.id || null;
+    status = String(first?.deploy?.status || first?.status || status).toLowerCase();
+    if (!deployId)
+      fail("Render did not return a deploy id. Check the Render dashboard.");
+  }
   const deadline = Date.now() + timeoutMs;
   while (status !== "live") {
     if (RENDER_FAILED.has(status))
@@ -548,7 +596,7 @@ function supabaseOrigin(urlValue) {
 }
 const sbHeaders = (key, extra = {}) => ({
   apikey: key,
-  Authorization: `Bearer ${key}`,
+  ...(/^sb_/.test(key || "") ? {} : { Authorization: `Bearer ${key}` }),
   Accept: "application/json",
   ...extra,
 });
@@ -630,6 +678,16 @@ export async function insertSupabaseRows({ url, key, table, rows }) {
 
 // --- Neon Postgres (serverless HTTP SQL endpoint) -----------------------------
 
+export function neonEndpointHost(connectionString) {
+  let host;
+  try {
+    host = new URL(connectionString).hostname;
+  } catch {
+    fail("NEON_CONNECTION_STRING on the server is not a valid connection URL.");
+  }
+  return host.replace("-pooler.", ".");
+}
+
 export async function neonSql({ connectionString, query, params = [] }) {
   const cs = String(connectionString || "").trim();
   if (!cs) fail("Neon is not configured on the server. Set NEON_CONNECTION_STRING.");
@@ -643,13 +701,7 @@ export async function neonSql({ connectionString, query, params = [] }) {
     if (!(p === null || ["string", "number", "boolean"].includes(typeof p)))
       fail("Query parameters must be strings, numbers, booleans or null.");
   }
-  let host;
-  try {
-    host = new URL(cs).hostname;
-  } catch {
-    fail("NEON_CONNECTION_STRING on the server is not a valid connection URL.");
-  }
-  const endpointHost = host.replace("-pooler.", ".");
+  const endpointHost = neonEndpointHost(cs);
   const body = await apiJson(`https://${endpointHost}/sql`, {
     label: "Neon",
     method: "POST",
@@ -701,8 +753,25 @@ export async function resolveSentryIssue({ token, org, issueId }) {
   if (!String(org || "").trim()) fail("Set SENTRY_ORG on the server to use Sentry.");
   const id = String(issueId || "").trim();
   if (!/^[A-Za-z0-9_-]{1,80}$/.test(id)) fail("Provide a valid Sentry issue id or short id.");
+  // Short IDs (e.g. MY-PROJECT-1) are not accepted by the update endpoint:
+  // resolve them to the numeric group id first (current Sentry API).
+  // Numeric ids skip resolution. If resolution fails, fall back to the id
+  // as given — the update call will surface any real error.
+  let targetId = id;
+  if (/^[A-Za-z][A-Za-z0-9_-]*-[A-Za-z0-9]+$/.test(id)) {
+    try {
+      const short = await apiJson(
+        `https://sentry.io/api/0/organizations/${encodeURIComponent(org)}/shortids/${encodeURIComponent(id)}/`,
+        { label: "Sentry", headers: sentryHeaders(token) },
+      );
+      const gid = short?.groupId || short?.group?.id;
+      if (gid) targetId = String(gid);
+    } catch {
+      targetId = id;
+    }
+  }
   const data = await apiJson(
-    `https://sentry.io/api/0/organizations/${encodeURIComponent(org)}/issues/${encodeURIComponent(id)}/`,
+    `https://sentry.io/api/0/organizations/${encodeURIComponent(org)}/issues/${encodeURIComponent(targetId)}/`,
     {
       label: "Sentry",
       method: "PUT",
@@ -842,9 +911,9 @@ export async function createHuggingFaceRepo({ token, name, type = "model", isPri
     fail("Invalid Hugging Face repo name. Use name or owner/name with letters, digits, dots, hyphens or underscores.");
   const data = await apiJson("https://huggingface.co/api/repos/create", {
     label: "Hugging Face",
-    method: "PUT",
+    method: "POST",
     headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-    body: JSON.stringify({ type, name: repoName, private: !!isPrivate }),
+    body: JSON.stringify({ type, repo_id: repoName, private: !!isPrivate }),
   });
   const repoId = data?.id || repoName;
   const url = typeof data?.url === "string" && data.url.startsWith("https://huggingface.co") ? data.url : null;
@@ -896,6 +965,151 @@ const filesSchema = {
   items: fileRefSchema,
 };
 
+// --- Write confirmations (server-enforced) ------------------------------------
+// Every mutating connector tool goes through gateWrite(): files/target are
+// resolved first, then a pending approval is stored binding the exact
+// tool + arguments (file contents hashed in), an approval_required event
+// is emitted for the UI confirmation card, and NOTHING executes. The
+// stored execute() runs only when POST /api/connectors/approve consumes
+// the single-use id; that endpoint accepts no arguments, so an approval
+// cannot be replayed or altered. Approvals expire after 5 minutes and
+// live in memory per instance (another instance cannot approve them —
+// the user retries the request there). A prompt instruction alone is
+// never the enforcement; this gate is.
+
+export const APPROVAL_TTL_MS = 5 * 60 * 1000;
+const approvalStore = new Map();
+
+const clip = (value, max) => {
+  const text = String(value ?? "");
+  return text.length > max ? text.slice(0, max - 1) + "…" : text;
+};
+const sha256 = (data) => createHash("sha256").update(data).digest("hex");
+
+function canonical(value) {
+  if (Array.isArray(value)) return value.map(canonical);
+  if (value && typeof value === "object")
+    return Object.fromEntries(
+      Object.keys(value).sort().map((k) => [k, canonical(value[k])]),
+    );
+  return value ?? null;
+}
+
+// Hash of the exact arguments plus each resolved file's path and content,
+// so changing any file byte or argument changes the approval identity.
+export function approvalHash(toolName, args, files = []) {
+  const filePart = files.map(
+    (f) => `${f.path}:${f.content.length}:${sha256(f.content)}`,
+  );
+  return sha256(
+    JSON.stringify({ tool: toolName, args: canonical(args), files: filePart }),
+  );
+}
+
+const fileChangeLines = (files) =>
+  files.map(
+    (f) => `${f.path} (${f.content.length} bytes, sha256 ${sha256(f.content).slice(0, 12)})`,
+  );
+
+function pruneApprovals(now = Date.now()) {
+  for (const [id, record] of approvalStore)
+    if (record.expiresAt <= now) approvalStore.delete(id);
+}
+
+export function createApproval({ toolName, target, changes, argsHash, execute, ttlMs = APPROVAL_TTL_MS }) {
+  pruneApprovals();
+  if (approvalStore.size >= 20)
+    fail("Too many pending confirmations. Approve or reject one first, then retry.");
+  const id = randomUUID();
+  const record = {
+    id,
+    tool: toolName,
+    target,
+    changes,
+    argsHash,
+    execute,
+    expiresAt: Date.now() + ttlMs,
+  };
+  approvalStore.set(id, record);
+  return {
+    id,
+    tool: toolName,
+    target,
+    changes,
+    argsHash: argsHash.slice(0, 12),
+    expiresAt: new Date(record.expiresAt).toISOString(),
+  };
+}
+
+export async function consumeApproval(id, decision) {
+  const record = approvalStore.get(String(id || ""));
+  if (!record)
+    fail("This confirmation is no longer valid. It may have expired or already been used — ask Nexus to prepare the action again.");
+  approvalStore.delete(record.id); // single-use, even if execution fails
+  if (record.expiresAt <= Date.now())
+    fail("This confirmation expired before it was used. Ask Nexus to prepare the action again.");
+  if (decision === "reject")
+    return { rejected: true, tool: record.tool, target: record.target, summary: "Rejected — nothing was changed." };
+  const result = await record.execute();
+  return { approved: true, tool: record.tool, target: record.target, result };
+}
+
+async function gateWrite({ toolName, args, files = [], target, changes, emit }, execute) {
+  const approval = createApproval({
+    toolName,
+    target,
+    changes,
+    argsHash: approvalHash(toolName, args, files),
+    execute,
+  });
+  emit?.({ approval_required: approval });
+  return {
+    approval_required: true,
+    approvalId: approval.id,
+    tool: toolName,
+    target,
+    changes,
+    expiresAt: approval.expiresAt,
+    summary: `Confirmation required before ${toolName}: ${target}. Nothing was changed yet.`,
+    instruction:
+      "Do not claim the action happened. Tell the user to review the confirmation card and click Approve or Reject. The action runs only after approval, for exactly the changes shown.",
+  };
+}
+
+// Classify a Neon statement. Only allowlisted read shapes run without
+// approval; anything else (writes, DDL, data-modifying CTEs, SELECT INTO,
+// EXPLAIN ANALYZE, volatile sequence functions, unknown starters) is a
+// write and must pass gateWrite(). Strings/comments are stripped first so
+// keywords inside literals cannot disguise or falsely trigger a write.
+export function classifyNeonSql(query) {
+  const text = String(query || "")
+    .replace(/\/\*[\s\S]*?\*\//g, " ")
+    .replace(/--[^\n]*/g, " ")
+    .replace(/'(?:[^']|'')*'/g, "''")
+    .replace(/"(?:[^"]|"")*"/g, '""')
+    .replace(/\$[A-Za-z_][\w]*\$[\s\S]*?\$[A-Za-z_][\w]*\$/g, "''")
+    .replace(/\$\$[\s\S]*?\$\$/g, "''");
+  const words = text.toUpperCase().match(/[A-Z_][A-Z0-9_]*/g) || [];
+  const first = words[0] || "";
+  const WRITE_WORDS = new Set([
+    "INSERT", "UPDATE", "DELETE", "MERGE", "TRUNCATE", "CREATE", "ALTER",
+    "DROP", "GRANT", "REVOKE", "COPY", "CALL", "DO", "VACUUM", "REINDEX",
+    "CLUSTER", "LOCK", "SET",
+  ]);
+  const hasWriteWord = words.some((w) => WRITE_WORDS.has(w));
+  if (first === "SELECT" || first === "VALUES" || first === "TABLE") {
+    if (first === "SELECT" && words.includes("INTO")) return "write";
+    if (words.some((w) => ["NEXTVAL", "SETVAL"].includes(w))) return "write";
+    return "read";
+  }
+  if (first === "EXPLAIN")
+    return words.includes("ANALYZE") || hasWriteWord ? "write" : "read";
+  if (first === "WITH") return hasWriteWord ? "write" : "read";
+  if (first === "SHOW" || first === "BEGIN" || first === "COMMIT" || first === "ROLLBACK")
+    return first === "SHOW" ? "read" : "write";
+  return "write";
+}
+
 export function connectorTools() {
   const tools = [];
   if (githubToken()) {
@@ -905,8 +1119,22 @@ export function connectorTools() {
         "Create a new GitHub repository owned by the connected account. Use when the user asks for a new repo; then commit files with commit_to_github. Never invent a repo that does not exist without this tool.",
         { name: string(100), private: { type: "boolean" } },
         ["name"],
-        ({ name, private: isPrivate = false }) =>
-          createGitHubRepo({ token: githubToken(), name, isPrivate }),
+        (args, emit) =>
+          gateWrite(
+            {
+              toolName: "create_github_repo",
+              args,
+              emit,
+              target: `GitHub repository ${args.name} (${args.private ? "private" : "public"})`,
+              changes: [`Create repository ${args.name} under the connected GitHub account`],
+            },
+            () =>
+              createGitHubRepo({
+                token: githubToken(),
+                name: args.name,
+                isPrivate: !!args.private,
+              }),
+          ),
       ),
       tool(
         "commit_to_github",
@@ -918,17 +1146,31 @@ export function connectorTools() {
           files: filesSchema,
         },
         ["files"],
-        ({ repo, branch, message, files }, _emit, available) => {
+        (args, emit, available) => {
+          const { repo, branch, message, files } = args;
           const target = parseRepo(repo) || defaultGithubRepo();
           if (!target)
             fail("No GitHub repo specified. Ask the user for owner/repo (for example octo/my-site), then retry.");
-          return commitFiles({
-            token: githubToken(),
-            ...target,
-            branch,
-            message: (message || "Update files via Nexus").slice(0, 200),
-            files: resolveConnectorFiles(files, available),
-          });
+          const resolved = resolveConnectorFiles(files, available);
+          const text = (message || "Update files via Nexus").slice(0, 200);
+          return gateWrite(
+            {
+              toolName: "commit_to_github",
+              args,
+              files: resolved,
+              emit,
+              target: `${target.owner}/${target.repo}@${branch || "(default branch)"}`,
+              changes: [`Commit message: ${text}`, ...fileChangeLines(resolved)],
+            },
+            () =>
+              commitFiles({
+                token: githubToken(),
+                ...target,
+                branch,
+                message: text,
+                files: resolved,
+              }),
+          );
         },
       ),
       tool(
@@ -959,16 +1201,28 @@ export function connectorTools() {
           files: filesSchema,
         },
         ["files"],
-        ({ name, files }, _emit, available) => {
-          const resolved = resolveConnectorFiles(files, available);
+        (args, emit, available) => {
+          const resolved = resolveConnectorFiles(args.files, available);
           if (!resolved.some((f) => /(^|\/)index\.html?$/i.test(f.path)))
             fail("Deploying needs an index.html at the site root. Create it first with create_file (name: index.html), then deploy.");
-          return deployFiles({
-            token: vercelToken(),
-            teamId: vercelTeamId(),
-            name,
-            files: resolved,
-          });
+          const projectName = sanitizeVercelName(args.name);
+          return gateWrite(
+            {
+              toolName: "deploy_to_vercel",
+              args,
+              files: resolved,
+              emit,
+              target: `Vercel production deployment for project ${projectName}`,
+              changes: [`Project name: ${projectName}`, ...fileChangeLines(resolved)],
+            },
+            () =>
+              deployFiles({
+                token: vercelToken(),
+                teamId: vercelTeamId(),
+                name: args.name,
+                files: resolved,
+              }),
+          );
         },
       ),
     );
@@ -983,15 +1237,27 @@ export function connectorTools() {
           files: filesSchema,
         },
         ["files"],
-        ({ siteId, files }, _emit, available) => {
-          const resolved = resolveConnectorFiles(files, available);
+        (args, emit, available) => {
+          const resolved = resolveConnectorFiles(args.files, available);
           if (!resolved.some((f) => /(^|\/)index\.html?$/i.test(f.path)))
             fail("Deploying needs an index.html at the site root. Create it first with create_file (name: index.html), then deploy.");
-          return deployFilesToNetlify({
-            token: netlifyToken(),
-            siteId: siteId || netlifySiteId(),
-            files: resolved,
-          });
+          const siteId = args.siteId || netlifySiteId();
+          return gateWrite(
+            {
+              toolName: "deploy_to_netlify",
+              args,
+              files: resolved,
+              emit,
+              target: `Netlify site ${siteId || "(no site id set)"}`,
+              changes: [`Site id: ${siteId || "(none — set NETLIFY_SITE_ID or pass siteId)"}`, ...fileChangeLines(resolved)],
+            },
+            () =>
+              deployFilesToNetlify({
+                token: netlifyToken(),
+                siteId,
+                files: resolved,
+              }),
+          );
         },
       ),
     );
@@ -1014,8 +1280,22 @@ export function connectorTools() {
         "Create a new GitLab project owned by the connected account. Use when the user asks for a new GitLab project; commit files with commit_to_gitlab afterwards.",
         { name: string(100), private: { type: "boolean" } },
         ["name"],
-        ({ name, private: isPrivate = true }) =>
-          createGitLabProject({ token: gitlabToken(), name, isPrivate }),
+        (args, emit) =>
+          gateWrite(
+            {
+              toolName: "create_gitlab_project",
+              args,
+              emit,
+              target: `GitLab project ${args.name} (${args.private === false ? "public" : "private"})`,
+              changes: [`Create project ${args.name} under the connected GitLab account`],
+            },
+            () =>
+              createGitLabProject({
+                token: gitlabToken(),
+                name: args.name,
+                isPrivate: args.private !== false,
+              }),
+          ),
       ),
       tool(
         "commit_to_gitlab",
@@ -1027,14 +1307,28 @@ export function connectorTools() {
           files: filesSchema,
         },
         ["project", "files"],
-        ({ project, branch, message, files }, _emit, available) =>
-          commitFilesToGitLab({
-            token: gitlabToken(),
-            project,
-            branch,
-            message: (message || "Update files via Nexus").slice(0, 200),
-            files: resolveConnectorFiles(files, available),
-          }),
+        (args, emit, available) => {
+          const resolved = resolveConnectorFiles(args.files, available);
+          const text = (args.message || "Update files via Nexus").slice(0, 200);
+          return gateWrite(
+            {
+              toolName: "commit_to_gitlab",
+              args,
+              files: resolved,
+              emit,
+              target: `${args.project}@${args.branch || "(default branch)"}`,
+              changes: [`Commit message: ${text}`, ...fileChangeLines(resolved)],
+            },
+            () =>
+              commitFilesToGitLab({
+                token: gitlabToken(),
+                project: args.project,
+                branch: args.branch,
+                message: text,
+                files: resolved,
+              }),
+          );
+        },
       ),
     );
   }
@@ -1083,8 +1377,30 @@ export function connectorTools() {
           },
         },
         ["table", "rows"],
-        ({ table, rows }) =>
-          insertSupabaseRows({ url: supabaseUrl(), key: supabaseServiceKey(), table, rows }),
+        (args, emit) => {
+          const tableName = sbIdentifier(args.table, "table");
+          return gateWrite(
+            {
+              toolName: "supabase_insert",
+              args,
+              emit,
+              target: `Supabase table ${tableName}`,
+              changes: [
+                `Insert ${Array.isArray(args.rows) ? args.rows.length : 0} row(s):`,
+                ...(Array.isArray(args.rows)
+                  ? args.rows.map((r) => clip(JSON.stringify(r), 300))
+                  : []),
+              ],
+            },
+            () =>
+              insertSupabaseRows({
+                url: supabaseUrl(),
+                key: supabaseServiceKey(),
+                table: args.table,
+                rows: args.rows,
+              }),
+          );
+        },
       ),
     );
   }
@@ -1109,8 +1425,30 @@ export function connectorTools() {
           },
         },
         ["query"],
-        ({ query, params = [] }) =>
-          neonSql({ connectionString: neonConnectionString(), query, params }),
+        (args, emit) => {
+          const execute = () =>
+            neonSql({
+              connectionString: neonConnectionString(),
+              query: args.query,
+              params: args.params || [],
+            });
+          if (classifyNeonSql(args.query) === "read") return execute();
+          return gateWrite(
+            {
+              toolName: "neon_sql",
+              args,
+              emit,
+              target: "Neon Postgres database (server-configured)",
+              changes: [
+                `SQL: ${clip(args.query, 1000)}`,
+                ...(args.params?.length
+                  ? [`Params: ${clip(JSON.stringify(args.params), 300)}`]
+                  : []),
+              ],
+            },
+            execute,
+          );
+        },
       ),
     );
   }
@@ -1140,8 +1478,49 @@ export function connectorTools() {
           ttl: { type: "integer", minimum: 60, maximum: 86400 },
         },
         ["name", "type", "content"],
-        ({ zoneId, name, type, content, ttl = 1 }) =>
-          upsertCloudflareDns({ token: cloudflareToken(), zoneId: zoneId || cloudflareZoneId(), name, type, content, ttl }),
+        async (args, emit) => {
+          const zoneId = args.zoneId || cloudflareZoneId();
+          const ttl = args.ttl ?? 1;
+          let currentLine =
+            "Current record could not be read before confirmation; the change will create or update as needed.";
+          try {
+            const listed = await listCloudflareDns({
+              token: cloudflareToken(),
+              zoneId,
+              type: args.type,
+              name: args.name,
+              limit: 1,
+            });
+            const cur = listed.records?.[0];
+            currentLine = cur
+              ? `Current: ${cur.type} ${cur.name} -> ${cur.content} (TTL ${cur.ttl === 1 ? "automatic" : cur.ttl}) — will update it.`
+              : "No existing record with this name and type (will create).";
+          } catch {
+            // Validation errors surface again on execution after approval.
+          }
+          return gateWrite(
+            {
+              toolName: "cloudflare_upsert_dns",
+              args,
+              emit,
+              target: `Cloudflare DNS ${args.type} ${args.name}`,
+              changes: [
+                `Zone: ${zoneId}`,
+                `${args.type} ${args.name} -> ${args.content} (TTL ${ttl === 1 ? "automatic" : ttl})`,
+                currentLine,
+              ],
+            },
+            () =>
+              upsertCloudflareDns({
+                token: cloudflareToken(),
+                zoneId,
+                name: args.name,
+                type: args.type,
+                content: args.content,
+                ttl,
+              }),
+          );
+        },
       ),
     );
   }
@@ -1163,7 +1542,22 @@ export function connectorTools() {
         "Resolve one Sentry issue by the id or short id returned by sentry_list_issues. Only resolve issues the user asked to resolve.",
         { issueId: string(80) },
         ["issueId"],
-        ({ issueId }) => resolveSentryIssue({ token: sentryToken(), org: sentryOrg(), issueId }),
+        (args, emit) =>
+          gateWrite(
+            {
+              toolName: "sentry_resolve_issue",
+              args,
+              emit,
+              target: `Sentry issue ${args.issueId} in org ${sentryOrg()}`,
+              changes: [`Mark issue ${args.issueId} as resolved`],
+            },
+            () =>
+              resolveSentryIssue({
+                token: sentryToken(),
+                org: sentryOrg(),
+                issueId: args.issueId,
+              }),
+          ),
       ),
     );
   }
@@ -1177,8 +1571,27 @@ export function connectorTools() {
           clearCache: { type: "boolean" },
         },
         [],
-        ({ serviceId, clearCache = false }) =>
-          deployToRender({ token: renderToken(), serviceId: serviceId || renderServiceId(), clearCache }),
+        (args, emit) => {
+          const serviceId = args.serviceId || renderServiceId();
+          return gateWrite(
+            {
+              toolName: "deploy_to_render",
+              args,
+              emit,
+              target: `Render service ${serviceId || "(no service id set)"}`,
+              changes: [
+                `Trigger a deploy of service ${serviceId || "(none — set RENDER_SERVICE_ID or pass serviceId)"}`,
+                args.clearCache ? "Build cache: clear" : "Build cache: keep",
+              ],
+            },
+            () =>
+              deployToRender({
+                token: renderToken(),
+                serviceId,
+                clearCache: !!args.clearCache,
+              }),
+          );
+        },
       ),
     );
   }
@@ -1205,8 +1618,25 @@ export function connectorTools() {
           private: { type: "boolean" },
         },
         ["name"],
-        ({ name, type = "model", private: isPrivate = false }) =>
-          createHuggingFaceRepo({ token: huggingFaceToken(), name, type, isPrivate }),
+        (args, emit) =>
+          gateWrite(
+            {
+              toolName: "hf_create_repo",
+              args,
+              emit,
+              target: `Hugging Face ${args.type || "model"} repo ${args.name}`,
+              changes: [
+                `Create ${args.private ? "private" : "public"} ${args.type || "model"} repo ${args.name} under the connected account`,
+              ],
+            },
+            () =>
+              createHuggingFaceRepo({
+                token: huggingFaceToken(),
+                name: args.name,
+                type: args.type || "model",
+                isPrivate: !!args.private,
+              }),
+          ),
       ),
     );
   }
@@ -1215,161 +1645,343 @@ export function connectorTools() {
 
 let loginCache = { at: 0, login: null };
 
-// The Top 10 coding connectors, in rank order. `configured` is computed
-// fresh from server env on every call; `detail` is a safe, non-secret
-// hint (account/team/host names only) and `env` names the variable(s)
-// the owner must set. No token value is ever included.
-export function connectorCatalog() {
-  const netlifySite = netlifySiteId();
-  const sentryOrgName = sentryOrg();
-  const supabaseHost = (() => {
-    try {
-      return supabaseUrl() ? new URL(supabaseUrl()).hostname : null;
-    } catch {
-      return null;
+// The Top 10 coding connectors, in rank order. `env` names ALL required
+// variables; `missing` lists the ones actually unset. Status is one of:
+//   connected       - a cheap read-only probe succeeded
+//   not_configured  - the primary token is not set
+//   missing_setting - token present, a required secondary setting absent
+//   invalid_token   - the service rejected the credential (401/403)
+//   unverified      - settings complete but the probe could not conclude
+//                     (network/timeout/other HTTP) — never shown as a bad
+//                     token. No secret value is ever included.
+const CONNECTOR_DEFS = [
+  { id: "github", name: "GitHub", blurb: "Code hosting — create repos, commit files, list issues", env: "GITHUB_TOKEN" },
+  { id: "vercel", name: "Vercel", blurb: "Deploy frontends and websites to production", env: "VERCEL_TOKEN" },
+  { id: "netlify", name: "Netlify", blurb: "Deploy static/JAMstack sites, alternative to Vercel", env: "NETLIFY_AUTH_TOKEN + NETLIFY_SITE_ID" },
+  { id: "gitlab", name: "GitLab", blurb: "Second Git host — projects, commits and CI repos", env: "GITLAB_TOKEN" },
+  { id: "supabase", name: "Supabase", blurb: "Postgres backend — query and insert table rows", env: "SUPABASE_URL + SUPABASE_SERVICE_ROLE_KEY" },
+  { id: "neon", name: "Neon", blurb: "Serverless Postgres — run SQL statements", env: "NEON_CONNECTION_STRING" },
+  { id: "cloudflare", name: "Cloudflare", blurb: "DNS — list and update records for custom domains", env: "CLOUDFLARE_API_TOKEN + CLOUDFLARE_ZONE_ID" },
+  { id: "sentry", name: "Sentry", blurb: "Error monitoring — list and resolve production issues", env: "SENTRY_AUTH_TOKEN + SENTRY_ORG" },
+  { id: "render", name: "Render", blurb: "Deploy backends/APIs — trigger service deploys", env: "RENDER_API_TOKEN + RENDER_SERVICE_ID" },
+  { id: "huggingface", name: "Hugging Face", blurb: "ML models, datasets and Spaces — search and create repos", env: "HUGGINGFACE_TOKEN" },
+];
+
+function connectorMissing(id) {
+  const done = { status: null, missing: [] };
+  const partial = (primarySet, missing) =>
+    primarySet ? { status: "missing_setting", missing } : { status: "not_configured", missing };
+  switch (id) {
+    case "github":
+      return githubToken() ? done : partial(false, ["GITHUB_TOKEN"]);
+    case "vercel":
+      return vercelToken() ? done : partial(false, ["VERCEL_TOKEN"]);
+    case "netlify": {
+      const missing = [
+        ...(netlifyToken() ? [] : ["NETLIFY_AUTH_TOKEN"]),
+        ...(netlifySiteId() ? [] : ["NETLIFY_SITE_ID"]),
+      ];
+      return missing.length ? partial(!!netlifyToken(), missing) : done;
     }
-  })();
-  return [
-    {
-      id: "github",
-      name: "GitHub",
-      blurb: "Code hosting — create repos, commit files, list issues",
-      env: "GITHUB_TOKEN",
-      configured: !!githubToken(),
-      detail: githubToken()
-        ? loginCache.login
-          ? `@${loginCache.login}`
-          : "token configured"
-        : null,
-    },
-    {
-      id: "vercel",
-      name: "Vercel",
-      blurb: "Deploy frontends and websites to production",
-      env: "VERCEL_TOKEN",
-      configured: !!vercelToken(),
-      detail: vercelToken()
-        ? vercelTeamId()
-          ? "team configured"
-          : "personal account"
-        : null,
-    },
-    {
-      id: "netlify",
-      name: "Netlify",
-      blurb: "Deploy static/JAMstack sites, alternative to Vercel",
-      env: "NETLIFY_AUTH_TOKEN + NETLIFY_SITE_ID",
-      configured: !!netlifyToken(),
-      detail: netlifyToken()
-        ? netlifySite
-          ? "default site set"
-          : "token only — set NETLIFY_SITE_ID"
-        : null,
-    },
-    {
-      id: "gitlab",
-      name: "GitLab",
-      blurb: "Second Git host — projects, commits and CI repos",
-      env: "GITLAB_TOKEN",
-      configured: !!gitlabToken(),
-      detail: gitlabToken()
-        ? (() => {
-            try {
-              return new URL(gitlabBaseUrl()).hostname;
-            } catch {
-              return "GitLab instance";
-            }
-          })()
-        : null,
-    },
-    {
-      id: "supabase",
-      name: "Supabase",
-      blurb: "Postgres backend — query and insert table rows",
-      env: "SUPABASE_URL + SUPABASE_SERVICE_ROLE_KEY",
-      configured: !!(supabaseUrl() && supabaseServiceKey()),
-      detail:
-        supabaseUrl() && supabaseServiceKey()
-          ? supabaseHost
-          : supabaseUrl() || supabaseServiceKey()
-            ? "both URL and key are required"
-            : null,
-    },
-    {
-      id: "neon",
-      name: "Neon",
-      blurb: "Serverless Postgres — run SQL statements",
-      env: "NEON_CONNECTION_STRING",
-      configured: !!neonConnectionString(),
-      detail: neonConnectionString() ? "connection string configured" : null,
-    },
-    {
-      id: "cloudflare",
-      name: "Cloudflare",
-      blurb: "DNS — list and update records for custom domains",
-      env: "CLOUDFLARE_API_TOKEN",
-      configured: !!cloudflareToken(),
-      detail: cloudflareToken()
-        ? cloudflareZoneId()
-          ? "default zone set"
-          : "token only — set CLOUDFLARE_ZONE_ID"
-        : null,
-    },
-    {
-      id: "sentry",
-      name: "Sentry",
-      blurb: "Error monitoring — list and resolve production issues",
-      env: "SENTRY_AUTH_TOKEN + SENTRY_ORG",
-      configured: !!(sentryToken() && sentryOrgName),
-      detail:
-        sentryToken() && sentryOrgName
-          ? `org ${sentryOrgName}`
-          : sentryToken() || sentryOrgName
-            ? "token and org are both required"
-            : null,
-    },
-    {
-      id: "render",
-      name: "Render",
-      blurb: "Deploy backends/APIs — trigger service deploys",
-      env: "RENDER_API_TOKEN + RENDER_SERVICE_ID",
-      configured: !!renderToken(),
-      detail: renderToken()
-        ? renderServiceId()
-          ? "default service set"
-          : "token only — set RENDER_SERVICE_ID"
-        : null,
-    },
-    {
-      id: "huggingface",
-      name: "Hugging Face",
-      blurb: "ML models, datasets and Spaces — search and create repos",
-      env: "HUGGINGFACE_TOKEN",
-      configured: !!huggingFaceToken(),
-      detail: huggingFaceToken() ? "token configured" : null,
-    },
-  ];
+    case "gitlab":
+      return gitlabToken() ? done : partial(false, ["GITLAB_TOKEN"]);
+    case "supabase": {
+      const missing = [
+        ...(supabaseUrl() ? [] : ["SUPABASE_URL"]),
+        ...(supabaseServiceKey() ? [] : ["SUPABASE_SERVICE_ROLE_KEY"]),
+      ];
+      return missing.length
+        ? { status: missing.length === 2 ? "not_configured" : "missing_setting", missing }
+        : done;
+    }
+    case "neon":
+      return neonConnectionString() ? done : partial(false, ["NEON_CONNECTION_STRING"]);
+    case "cloudflare": {
+      const missing = [
+        ...(cloudflareToken() ? [] : ["CLOUDFLARE_API_TOKEN"]),
+        ...(cloudflareZoneId() ? [] : ["CLOUDFLARE_ZONE_ID"]),
+      ];
+      return missing.length ? partial(!!cloudflareToken(), missing) : done;
+    }
+    case "sentry": {
+      const missing = [
+        ...(sentryToken() ? [] : ["SENTRY_AUTH_TOKEN"]),
+        ...(sentryOrg() ? [] : ["SENTRY_ORG"]),
+      ];
+      return missing.length ? partial(!!sentryToken(), missing) : done;
+    }
+    case "render": {
+      const missing = [
+        ...(renderToken() ? [] : ["RENDER_API_TOKEN"]),
+        ...(renderServiceId() ? [] : ["RENDER_SERVICE_ID"]),
+      ];
+      return missing.length ? partial(!!renderToken(), missing) : done;
+    }
+    case "huggingface":
+      return huggingFaceToken() ? done : partial(false, ["HUGGINGFACE_TOKEN"]);
+    default:
+      return done;
+  }
 }
 
-// Boolean-only status for the Connectors panel; never exposes tokens.
-// The legacy `github`/`vercel` fields stay for older panel code.
-export async function connectorsStatus() {
-  const token = githubToken();
-  if (token && Date.now() - loginCache.at > 60000) {
-    let login = null;
-    try {
-      login = (await gh(token, "/user"))?.login || null;
-    } catch {
-      login = null;
-    }
-    loginCache = { at: Date.now(), login };
+// Safe, non-secret hint shown next to a status (account/host/org names).
+function connectorDetailHint(id) {
+  switch (id) {
+    case "github":
+      return loginCache.login ? `@${loginCache.login}` : "token configured";
+    case "vercel":
+      return vercelTeamId() ? "team configured" : "personal account";
+    case "netlify":
+      return "site configured";
+    case "gitlab":
+      try {
+        return new URL(gitlabBaseUrl()).hostname;
+      } catch {
+        return "GitLab instance";
+      }
+    case "supabase":
+      try {
+        return supabaseUrl() ? new URL(supabaseUrl()).hostname : "project configured";
+      } catch {
+        return "project configured";
+      }
+    case "neon":
+      return "connection string configured";
+    case "cloudflare":
+      return "zone configured";
+    case "sentry":
+      return sentryOrg() ? `org ${sentryOrg()}` : "org configured";
+    case "render":
+      return "service configured";
+    case "huggingface":
+      return "token configured";
+    default:
+      return null;
   }
+}
+
+// Synchronous catalog (settings presence only); used as the status
+// endpoint's fallback. connectorsStatus() upgrades complete entries
+// with real probe results.
+export function connectorCatalog() {
+  return CONNECTOR_DEFS.map((def) => {
+    const missing = connectorMissing(def.id);
+    const complete = !missing.status;
+    return {
+      ...def,
+      status: complete ? "unverified" : missing.status,
+      configured: complete,
+      missing: missing.missing,
+      detail: complete ? connectorDetailHint(def.id) : null,
+    };
+  });
+}
+
+async function probeJson(url, headers) {
+  try {
+    const res = await fetch(url, {
+      headers,
+      redirect: "error",
+      signal: AbortSignal.timeout(8000),
+    });
+    const body = await res.json().catch(() => null);
+    return { status: res.status, body };
+  } catch {
+    return null;
+  }
+}
+
+async function probeStatus(url, options) {
+  try {
+    const res = await fetch(url, {
+      ...options,
+      redirect: "error",
+      signal: AbortSignal.timeout(8000),
+    });
+    await res.body?.cancel().catch(() => {});
+    return res.status;
+  } catch {
+    return null;
+  }
+}
+
+const classifyProbe = (code) =>
+  code === 401 || code === 403
+    ? "invalid_token"
+    : code >= 200 && code < 300
+      ? "connected"
+      : "unverified";
+
+const bearer = (token) => ({ Authorization: `Bearer ${token}` });
+
+async function runProbe(id) {
+  const unverified = { status: "unverified", detail: connectorDetailHint(id) };
+  const invalid = { status: "invalid_token", detail: "rejected by the service" };
+  switch (id) {
+    case "github": {
+      const r = await probeJson("https://api.github.com/user", ghHeaders(githubToken()));
+      if (!r) return unverified;
+      if (classifyProbe(r.status) !== "connected") return classifyProbe(r.status) === "invalid_token" ? invalid : unverified;
+      const login = r.body?.login || null;
+      return { status: "connected", detail: login ? `@${login}` : "token configured" };
+    }
+    case "vercel": {
+      const r = await probeJson("https://api.vercel.com/v2/user", bearer(vercelToken()));
+      if (!r) return unverified;
+      if (classifyProbe(r.status) !== "connected") return classifyProbe(r.status) === "invalid_token" ? invalid : unverified;
+      const user = r.body?.user || r.body || {};
+      return { status: "connected", detail: user.username || user.name || connectorDetailHint(id) };
+    }
+    case "netlify": {
+      const r = await probeJson("https://api.netlify.com/api/v1/user", bearer(netlifyToken()));
+      if (!r) return unverified;
+      if (classifyProbe(r.status) !== "connected") return classifyProbe(r.status) === "invalid_token" ? invalid : unverified;
+      return { status: "connected", detail: r.body?.full_name || r.body?.email || connectorDetailHint(id) };
+    }
+    case "gitlab": {
+      const r = await probeJson(`${gitlabBaseUrl()}/api/v4/user`, bearer(gitlabToken()));
+      if (!r) return unverified;
+      if (classifyProbe(r.status) !== "connected") return classifyProbe(r.status) === "invalid_token" ? invalid : unverified;
+      return { status: "connected", detail: r.body?.username ? `@${r.body.username}` : connectorDetailHint(id) };
+    }
+    case "supabase": {
+      let origin;
+      try {
+        origin = supabaseOrigin(supabaseUrl());
+      } catch {
+        return { status: "missing_setting", detail: "SUPABASE_URL is not a valid https URL" };
+      }
+      const code = await probeStatus(`${origin}/rest/v1/`, {
+        headers: sbHeaders(supabaseServiceKey(), { Accept: "application/json" }),
+      });
+      if (code === null) return unverified;
+      return classifyProbe(code) === "connected"
+        ? { status: "connected", detail: connectorDetailHint(id) }
+        : classifyProbe(code) === "invalid_token"
+          ? invalid
+          : unverified;
+    }
+    case "neon": {
+      const cs = neonConnectionString();
+      let host;
+      try {
+        host = neonEndpointHost(cs);
+      } catch {
+        return { status: "invalid_token", detail: "connection string is not a valid URL" };
+      }
+      const code = await probeStatus(`https://${host}/sql`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "Neon-Connection-String": cs },
+        body: JSON.stringify({ query: "SELECT 1", params: [] }),
+      });
+      if (code === null) return unverified;
+      return classifyProbe(code) === "connected"
+        ? { status: "connected", detail: "connection verified" }
+        : classifyProbe(code) === "invalid_token"
+          ? invalid
+          : unverified;
+    }
+    case "cloudflare": {
+      const r = await probeJson(
+        "https://api.cloudflare.com/client/v4/user/tokens/verify",
+        bearer(cloudflareToken()),
+      );
+      if (!r) return unverified;
+      if (r.body?.success === false || classifyProbe(r.status) === "invalid_token") return invalid;
+      return r.body?.result?.status === "active" || classifyProbe(r.status) === "connected"
+        ? { status: "connected", detail: "token verified" }
+        : unverified;
+    }
+    case "sentry": {
+      const r = await probeJson("https://sentry.io/api/0/organizations/", bearer(sentryToken()));
+      if (!r) return unverified;
+      if (classifyProbe(r.status) !== "connected") return classifyProbe(r.status) === "invalid_token" ? invalid : unverified;
+      const orgs = Array.isArray(r.body) ? r.body : [];
+      return orgs.some((o) => o.slug === sentryOrg())
+        ? { status: "connected", detail: `org ${sentryOrg()}` }
+        : { status: "missing_setting", detail: `org "${sentryOrg()}" not found for this token` };
+    }
+    case "render": {
+      const code = await probeStatus("https://api.render.com/v1/services?limit=1", {
+        headers: bearer(renderToken()),
+      });
+      if (code === null) return unverified;
+      return classifyProbe(code) === "connected"
+        ? { status: "connected", detail: "token verified" }
+        : classifyProbe(code) === "invalid_token"
+          ? invalid
+          : unverified;
+    }
+    case "huggingface": {
+      const r = await probeJson("https://huggingface.co/api/whoami-v2", bearer(huggingFaceToken()));
+      if (!r) return unverified;
+      if (classifyProbe(r.status) !== "connected") return classifyProbe(r.status) === "invalid_token" ? invalid : unverified;
+      const who = r.body?.user || r.body?.name || r.body?.fullname || null;
+      return { status: "connected", detail: who ? `@${who}` : "token configured" };
+    }
+    default:
+      return unverified;
+  }
+}
+
+const credentialFingerprint = (id) => {
+  switch (id) {
+    case "github": return githubToken();
+    case "vercel": return vercelToken();
+    case "netlify": return netlifyToken() + "|" + netlifySiteId();
+    case "gitlab": return gitlabToken() + "|" + gitlabBaseUrl();
+    case "supabase": return supabaseUrl() + "|" + supabaseServiceKey();
+    case "neon": return neonConnectionString();
+    case "cloudflare": return cloudflareToken() + "|" + cloudflareZoneId();
+    case "sentry": return sentryToken() + "|" + sentryOrg();
+    case "render": return renderToken() + "|" + renderServiceId();
+    case "huggingface": return huggingFaceToken();
+    default: return "";
+  }
+};
+
+const probeCache = new Map();
+async function probeConnector(id) {
+  const key = id + ":" + sha256(credentialFingerprint(id)).slice(0, 10);
+  const hit = probeCache.get(key);
+  if (hit && hit.at + 60000 > Date.now()) return hit.value;
+  const value = await runProbe(id);
+  probeCache.set(key, { at: Date.now(), value });
+  if (id === "github" && value.status === "connected")
+    loginCache = {
+      at: Date.now(),
+      login: value.detail?.startsWith("@") ? value.detail.slice(1) : null,
+    };
+  return value;
+}
+
+// Status for the Connectors panel: missing settings short-circuit, and
+// complete settings are upgraded with a cached (60s) read-only probe.
+// Never exposes tokens. Legacy `github`/`vercel` fields stay for older
+// panel code (`configured` there keeps its env-presence meaning).
+export async function connectorsStatus() {
   const repo = defaultGithubRepo();
+  const entries = await Promise.all(
+    CONNECTOR_DEFS.map(async (def) => {
+      const missing = connectorMissing(def.id);
+      if (missing.status)
+        return { ...def, status: missing.status, configured: false, missing: missing.missing, detail: null };
+      const probed = await probeConnector(def.id);
+      return {
+        ...def,
+        status: probed.status,
+        configured: probed.status === "connected",
+        missing: [],
+        detail: probed.detail,
+      };
+    }),
+  );
+  const ghEntry = entries.find((e) => e.id === "github");
   return {
-    connectors: connectorCatalog(),
+    connectors: entries,
     github: {
-      configured: !!token,
-      login: token ? loginCache.login : null,
+      configured: !!githubToken(),
+      login: ghEntry?.status === "connected" ? loginCache.login : null,
       defaultRepo: repo ? `${repo.owner}/${repo.repo}` : null,
     },
     vercel: {

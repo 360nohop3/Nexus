@@ -42,7 +42,11 @@ async function prepare(body, state, attached, hadZip) {
     body.messages.splice(-1,0,{role:"user",content:local.text});
     checkContext(body);
   }
-  if (!source?.editing && /\b(zip|archive)\b/i.test(question)) {
+  const wantsOutputs =
+    /\b(zip|archive)\b/i.test(question) ||
+    /\b(commit|deploy|push|publish|ship|upload)\b/i.test(question) ||
+    /\b(github|gitlab|netlify|vercel)\b/i.test(question);
+  if (!source?.editing && wantsOutputs) {
     let left = 2000000;
     body.outputs = [];
     for (const [name, data] of [...state.outputs].reverse()) {
@@ -78,8 +82,9 @@ async function loadCapabilities(model = "") {
   try {
     const response = await fetch(
       "/api/session?model=" + encodeURIComponent(model),
-      { headers: { "X-Nexus": "1" } },
+      { headers: { "X-Nexus": "1" }, credentials: "same-origin" },
     );
+    if (response.status === 401) throw Error("401");
     const {capabilities:c, tools} = await response.json();
     if (!c) throw Error();
     if (revision === modeRevision) setMode(c.toolMode);
@@ -105,8 +110,11 @@ async function loadCapabilities(model = "") {
       row.append(title, val);
       details.append(row);
     }
-  } catch {
-    details.textContent = "Capabilities unavailable.";
+  } catch (e) {
+    details.textContent =
+      e?.message === "401"
+        ? "Sign-in required. Reload and enter the Nexus access key when prompted."
+        : "Capabilities unavailable.";
   }
 }
 function showPanel(open) {
@@ -284,6 +292,94 @@ function renderStatusFeed(record) {
     record.timer = null;
   }
 }
+const APPROVAL_LABELS = {
+  create_github_repo: "Create GitHub repository",
+  commit_to_github: "Commit to GitHub",
+  deploy_to_vercel: "Deploy to Vercel",
+  deploy_to_netlify: "Deploy to Netlify",
+  commit_to_gitlab: "Commit to GitLab",
+  create_gitlab_project: "Create GitLab project",
+  supabase_insert: "Insert into Supabase",
+  neon_sql: "Run SQL on Neon",
+  cloudflare_upsert_dns: "Change Cloudflare DNS",
+  sentry_resolve_issue: "Resolve Sentry issue",
+  deploy_to_render: "Deploy on Render",
+  hf_create_repo: "Create Hugging Face repo",
+};
+// Server-enforced confirmation card: the write has NOT run yet. Approve
+// sends only the approval id + decision; the server executes exactly the
+// stored action (single-use, expiring) and returns its result.
+function showApprovalCard(approval, feedEl) {
+  if (!approval?.id || !feedEl) return;
+  const card = document.createElement("section");
+  card.className = "nexus-approval-card";
+  card.setAttribute("aria-label", "Confirmation required");
+  const title = document.createElement("strong");
+  title.textContent = "Confirm: " + (APPROVAL_LABELS[approval.tool] || approval.tool || "action");
+  const target = document.createElement("p");
+  target.className = "nexus-approval-target";
+  target.textContent = approval.target || "";
+  const list = document.createElement("ul");
+  for (const line of approval.changes || []) {
+    const li = document.createElement("li");
+    li.textContent = line;
+    list.append(li);
+  }
+  const meta = document.createElement("p");
+  meta.className = "nexus-approval-meta";
+  meta.textContent =
+    "Nothing has run yet. Single-use approval for exactly these changes" +
+    (approval.expiresAt ? ` · expires ${new Date(approval.expiresAt).toLocaleTimeString()}` : "") +
+    (approval.argsHash ? ` · ref ${approval.argsHash}` : "");
+  const buttons = document.createElement("div");
+  buttons.className = "nexus-approval-buttons";
+  const status = document.createElement("p");
+  status.className = "nexus-approval-status";
+  status.setAttribute("aria-live", "polite");
+  const approveBtn = document.createElement("button");
+  approveBtn.type = "button";
+  approveBtn.className = "is-approve";
+  approveBtn.textContent = "Approve";
+  const rejectBtn = document.createElement("button");
+  rejectBtn.type = "button";
+  rejectBtn.className = "is-reject";
+  rejectBtn.textContent = "Reject";
+  const decide = async (decision) => {
+    approveBtn.disabled = true;
+    rejectBtn.disabled = true;
+    status.textContent = decision === "approve" ? "Running the approved action…" : "Rejecting…";
+    try {
+      const r = await fetch("/api/connectors/approve", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "X-Nexus": "1", "Content-Type": "application/json" },
+        body: JSON.stringify({ id: approval.id, decision }),
+        signal: AbortSignal.timeout(180000),
+      });
+      const data = await r.json().catch(() => ({}));
+      if (!r.ok) throw Error(data.error || `Confirmation failed (HTTP ${r.status}).`);
+      if (data.rejected) {
+        card.classList.add("is-rejected");
+        status.textContent = "Rejected — nothing was changed.";
+      } else {
+        card.classList.add("is-done");
+        const result = data.result || {};
+        status.textContent =
+          result.summary || result.committed || result.deployed || "Done — the approved action completed.";
+      }
+    } catch (e) {
+      card.classList.add("is-failed");
+      status.textContent =
+        (e.message || "Confirmation failed.") +
+        " This confirmation is now used or expired — ask Nexus in chat to prepare the action again.";
+    }
+  };
+  approveBtn.onclick = () => decide("approve");
+  rejectBtn.onclick = () => decide("reject");
+  buttons.append(approveBtn, rejectBtn);
+  card.append(title, target, list, meta, buttons, status);
+  feedEl.after(card);
+}
 function placeStatusFeeds() {
   for (const record of statusRecords.values()) {
     const { el } = record;
@@ -407,6 +503,7 @@ window.nexusChat = async (id, update, body) => {
     if(new TextEncoder().encode(serialized).length>4194304) throw Error('Chat exceeds 4 MiB. Remove images or narrow the ZIP; the manifest was not truncated.');
     const r = await fetch("/api/guest/chat", {
       method: "POST",
+      credentials: "same-origin",
       headers: { "X-Nexus": "1", "Content-Type": "application/json" },
       body: serialized, signal,
     });
@@ -437,7 +534,9 @@ window.nexusChat = async (id, update, body) => {
     let text = "", usedTool = false, responseStarted = false;
     const { consumeNdjson } = await import("./chat-stream.mjs");
     const result = await consumeNdjson(r.body, (e) => {
-      if (e.step || e.artifact || e.job) usedTool = true;
+      if (e.step || e.artifact || e.job || e.approval_required) usedTool = true;
+      if (e.approval_required)
+        showApprovalCard(e.approval_required, statusRecord?.el);
       if (e.progress?.phase === "started")
         feed?.start(
           statusRecord?.mod.statusLabel(e.progress.tool),
@@ -644,6 +743,7 @@ window.nexusFiles = async (files, get, query) => {
         if (!blob) throw Error("Please reattach " + f.name);
         const r = await fetch("/api/guest/upload", {
           method: "POST",
+          credentials: "same-origin",
           body: blob,
           headers: {
             "Content-Type": "application/octet-stream",
@@ -741,7 +841,7 @@ window.nexusPoll = async ({ kind, id }) => {
       if (!msg.isConnected) return;
       const r = await fetch(
         "/api/guest/media?" + new URLSearchParams({ id, kind }),
-        { headers: { "X-Nexus": "1" }, signal: AbortSignal.timeout(30000) },
+        { headers: { "X-Nexus": "1" }, credentials: "same-origin", signal: AbortSignal.timeout(30000) },
       );
       if (r.status >= 500) continue;
       const data = await r.json();
@@ -828,9 +928,19 @@ window.nexusPoll = async ({ kind, id }) => {
           },
         ];
       }
+      const STATUS_LABELS = {
+        connected: "Connected",
+        not_configured: "Not connected",
+        invalid_token: "Invalid token",
+        missing_setting: "Missing setting",
+        unverified: "Couldn't verify",
+      };
       items.forEach((c, i) => {
+        const cStatus =
+          c.status || (c.configured ? "connected" : "not_configured");
         const li = document.createElement("li");
-        li.className = "nexus-connector" + (c.configured ? " is-on" : "");
+        li.className =
+          "nexus-connector" + (cStatus === "connected" ? " is-on" : "");
         const rank = document.createElement("span");
         rank.className = "nexus-connector-rank";
         rank.textContent = String(i + 1);
@@ -843,12 +953,21 @@ window.nexusPoll = async ({ kind, id }) => {
         body.append(title, blurb);
         const status = document.createElement("span");
         status.className = "nexus-connector-status";
-        status.textContent = c.configured
-          ? "Connected" + (c.detail ? " · " + c.detail : "")
-          : "Not connected";
+        status.textContent =
+          (STATUS_LABELS[cStatus] || "Not connected") +
+          (c.detail ? " · " + c.detail : "");
         const env = document.createElement("code");
         env.className = "nexus-connector-env";
-        env.textContent = c.configured ? "" : "Set " + (c.env || "") + " then redeploy";
+        env.textContent =
+          cStatus === "connected" || cStatus === "unverified"
+            ? ""
+            : cStatus === "invalid_token"
+              ? "Replace the " + (c.env || "").split(" + ")[0] + " value, then redeploy"
+              : "Set " +
+                (Array.isArray(c.missing) && c.missing.length
+                  ? c.missing.join(" + ")
+                  : c.env || "") +
+                " then redeploy";
         li.append(rank, body, status, env);
         list.append(li);
       });
@@ -857,7 +976,7 @@ window.nexusPoll = async ({ kind, id }) => {
     };
     const load = async () => {
       try {
-        render(await (await fetch("/api/connectors/status")).json());
+        render(await (await fetch("/api/connectors/status", { credentials: "same-origin" })).json());
       } catch {
         panel.querySelector(".nexus-connector-foot").textContent =
           "Connector status unavailable.";
@@ -951,7 +1070,7 @@ window.nexusPoll = async ({ kind, id }) => {
         childList: true,
         subtree: true,
       });
-    fetch("/api/session", { headers: { "X-Nexus": "1" } })
+    fetch("/api/session", { headers: { "X-Nexus": "1" }, credentials: "same-origin" })
       .then((r) => r.json())
       .then((s) => {
         sessionKeys = Array.isArray(s.keys) ? s.keys : [];
@@ -1088,6 +1207,7 @@ window.nexusPoll = async ({ kind, id }) => {
       try {
         const r = await fetch("/api/tools/bridge", {
           method: "POST",
+          credentials: "same-origin",
           headers: { "X-Nexus": "1", "Content-Type": "application/json" },
           body: JSON.stringify({ tool, ...values }),
           signal,

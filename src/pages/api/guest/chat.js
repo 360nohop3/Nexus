@@ -63,7 +63,14 @@ export default async function handler(req, res) {
   }
   try {
     const archiveEdit = body.archiveEdit === true && checked.messages.some(m=>m.content?.startsWith?.("Previously attached ZIP data"));
-    const fileTask = archiveEdit || ["create_file", "create_zip", "commit_to_github", "deploy_to_vercel"].includes(intent(checked.text));
+    const intentName = intent(checked.text);
+    const FILE_INTENTS = ["create_file", "create_zip", "commit_to_github", "commit_to_gitlab", "deploy_to_vercel", "deploy_to_netlify", "deploy_to_render"];
+    // Follow-ups like "now deploy it" carry no platform intent() can lock
+    // onto, but the model still needs the conversation files to act.
+    const wantsFiles =
+      FILE_INTENTS.includes(intentName) ||
+      /\b(commit|deploy|push|publish|ship|upload)\b/i.test(checked.text || "");
+    const fileTask = archiveEdit || FILE_INTENTS.includes(intentName);
     const payload = {
       model,
       messages: checked.messages,
@@ -86,8 +93,7 @@ export default async function handler(req, res) {
       }),
       (p, e) => complete(auth, p, e),
       emit,
-      ["create_zip", "commit_to_github", "deploy_to_vercel"].includes(intent(checked.text))
-        ? safePrevious(body.outputs)
+      wantsFiles ? safePrevious(body.outputs)
         : new Map(),
     );
     if (streaming) {
