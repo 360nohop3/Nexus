@@ -170,15 +170,28 @@ export async function commitFiles({ token, owner, repo, branch, message, files }
     } catch {
       sha = undefined;
     }
-    const saved = await gh(token, `${base}/contents/${ghPath(f.path)}`, {
-      method: "PUT",
-      body: JSON.stringify({
-        message,
-        content: f.content.toString("base64"),
-        branch: targetBranch,
-        ...(sha ? { sha } : {}),
-      }),
-    });
+    const putFile = (withBranch) =>
+      gh(token, `${base}/contents/${ghPath(f.path)}`, {
+        method: "PUT",
+        body: JSON.stringify({
+          message,
+          content: f.content.toString("base64"),
+          ...(withBranch ? { branch: targetBranch } : {}),
+          ...(sha ? { sha } : {}),
+        }),
+      });
+    let saved;
+    try {
+      saved = await putFile(true);
+    } catch (firstError) {
+      // Seeding an empty repository: GitHub creates the default branch
+      // when the branch parameter is omitted, but can reject a write
+      // that names a branch which does not exist yet. Retry once
+      // without it; genuine failures (e.g. token permissions) still
+      // surface from the retry.
+      if (!emptyRepo) throw firstError;
+      saved = await putFile(false);
+    }
     if (saved.content?.html_url) urls.push(saved.content.html_url);
   }
   if (emptyRepo && requestedBranch !== targetBranch) {
