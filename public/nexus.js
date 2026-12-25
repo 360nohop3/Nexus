@@ -848,3 +848,486 @@ window.nexusPoll = async ({ kind, id }) => {
     });
   });
 })();
+
+/* Tools bridge panel: n8n, Supabase and MCP normally fetch straight from
+   the browser, which CORS often blocks. Opening those cards instead runs
+   the request through POST /api/tools/bridge on the Nexus server.
+   Credentials typed here are sent only for that one request (Supabase key
+   travels in a header) and are never stored or logged. The bundle's own
+   direct-from-browser runners stay reachable via Search → Launch tools.
+   Status chips on the Tools cards say what each tool needs: nothing
+   (runs in the browser, with the server key, or your own key/endpoint). */
+(() => {
+  const LOCAL_TOOLS = new Set([
+    "Python", "Pandas", "Plotly", "Tesseract OCR", "PDF Toolkit",
+    "SQL Playground", "Data Cleaner", "JSON Studio", "Regex Lab",
+    "Image Studio", "QR & Barcode", "Dev Utilities", "Text Toolkit",
+    "Math & Units", "Speech & Dictation", "Pipelines", "Diagnostics",
+  ]);
+  const ENDPOINT_TOOLS = {
+    n8n: "Your webhook URL",
+    Supabase: "Your project + anon key",
+    MCP: "Your MCP server URL",
+    "API Tester": "Any HTTPS endpoint",
+  };
+  const BRIDGE_TOOLS = { n8n: "n8n", Supabase: "supabase", MCP: "mcp" };
+  let sessionKeys = null;
+  const chipFor = (name) => {
+    if (!name) return null;
+    if (LOCAL_TOOLS.has(name))
+      return { kind: "local", text: "Runs in browser" };
+    if (ENDPOINT_TOOLS[name])
+      return { kind: "endpoint", text: ENDPOINT_TOOLS[name] };
+    if (sessionKeys === null) return null;
+    if (name === "Whisper")
+      return sessionKeys.includes("OpenAI")
+        ? { kind: "ready", text: "Server key ready" }
+        : { kind: "key", text: "Your OpenAI key" };
+    if (name === "Unstructured")
+      return sessionKeys.includes("Unstructured")
+        ? { kind: "ready", text: "Server key ready" }
+        : { kind: "key", text: "Your Unstructured key" };
+    if (name === "Web Reader & Search")
+      return ["Tavily", "Exa", "Firecrawl"].some((k) =>
+        sessionKeys.includes(k),
+      )
+        ? { kind: "ready", text: "Server search ready" }
+        : { kind: "key", text: "Connect a search provider" };
+    return null;
+  };
+  const tagCards = () => {
+    document.querySelectorAll(".tiles article").forEach((article) => {
+      if (article.dataset.nexusChip) return;
+      const name = article.querySelector("h2")?.textContent?.trim();
+      const spec = chipFor(name);
+      if (!spec) return;
+      const chip = document.createElement("span");
+      chip.className = "nexus-tool-chip is-" + spec.kind;
+      chip.textContent = spec.text;
+      const foot = article.querySelector(".tilefoot");
+      if (foot) foot.before(chip);
+      else article.append(chip);
+      article.dataset.nexusChip = spec.text;
+    });
+  };
+  addEventListener("DOMContentLoaded", () => {
+    const panel = document.createElement("section");
+    panel.id = "nexus-tools-bridge";
+    panel.setAttribute("aria-label", "Tools bridge");
+    panel.hidden = true;
+    panel.innerHTML =
+      '<header><strong>Tools bridge</strong><button aria-label="Close tools bridge">×</button></header><p class="nexus-tools-note"></p><div class="nexus-tools-form"></div><div class="nexus-tools-result" aria-live="polite"></div>';
+    document.body.append(panel);
+    const root = document.getElementById("nexus-root");
+    if (root)
+      new MutationObserver(() => tagCards()).observe(root, {
+        childList: true,
+        subtree: true,
+      });
+    fetch("/api/session", { headers: { "X-Nexus": "1" } })
+      .then((r) => r.json())
+      .then((s) => {
+        sessionKeys = Array.isArray(s.keys) ? s.keys : [];
+      })
+      .catch(() => {
+        sessionKeys = [];
+      })
+      .finally(() => tagCards());
+    let controller = null;
+    const el = (tag, attrs = {}, text) => {
+      const node = document.createElement(tag);
+      for (const [k, v] of Object.entries(attrs)) {
+        if (k === "class") node.className = v;
+        else node.setAttribute(k, v);
+      }
+      if (text !== undefined) node.textContent = text;
+      return node;
+    };
+    const field = (label, input) => {
+      const wrap = el("label", { class: "nexus-tools-field" });
+      wrap.append(document.createTextNode(label), input);
+      return wrap;
+    };
+    const input = (attrs) => el("input", attrs);
+    const pre = (text) => {
+      const node = el("pre", { class: "nexus-tools-pre" }, text);
+      return node;
+    };
+    const showResult = (node) => {
+      const box = panel.querySelector(".nexus-tools-result");
+      box.replaceChildren(...(Array.isArray(node) ? node : [node]));
+    };
+    const renderTable = (rows) => {
+      const cols = [];
+      for (const row of rows || [])
+        for (const k of Object.keys(row || {}))
+          if (!cols.includes(k) && cols.length < 8) cols.push(k);
+      const table = el("table", { class: "nexus-tools-table" });
+      const head = el("tr");
+      cols.forEach((c) => head.append(el("th", {}, c)));
+      const body = el("tbody");
+      (rows || []).slice(0, 50).forEach((row) => {
+        const tr = el("tr");
+        cols.forEach((c) => {
+          const v = row?.[c];
+          tr.append(el("td", {}, v === null || v === undefined ? "" : String(v)));
+        });
+        body.append(tr);
+      });
+      table.append(el("thead", {}, ""), body);
+      table.querySelector("thead").append(head);
+      const wrap = el("div", { class: "nexus-tools-tablewrap" });
+      wrap.append(table);
+      return wrap;
+    };
+    const renderResult = (tool, data) => {
+      const nodes = [];
+      if (tool === "n8n") {
+        nodes.push(
+          el(
+            "p",
+            { class: "nexus-tools-status" + (data.ok ? "" : " is-error") },
+            `HTTP ${data.status} · ${data.ms} ms` +
+              (data.ok ? "" : " — the webhook did not accept the request"),
+          ),
+        );
+        nodes.push(
+          pre(
+            typeof data.body === "string"
+              ? data.body || "(empty response body)"
+              : JSON.stringify(data.body, null, 2),
+          ),
+        );
+      } else if (tool === "supabase") {
+        if (!data.ok) {
+          nodes.push(
+            el(
+              "p",
+              { class: "nexus-tools-status is-error" },
+              `Supabase returned HTTP ${data.status}: ${data.error || "request failed"}`,
+            ),
+          );
+        } else {
+          nodes.push(
+            el(
+              "p",
+              { class: "nexus-tools-status" },
+              `${data.rows.length} row${data.rows.length === 1 ? "" : "s"}` +
+                (data.total !== null && data.total !== undefined
+                  ? ` of ${data.total} · `
+                  : " · ") +
+                `${data.schema}.${data.table}, page ${data.page}`,
+            ),
+          );
+          if (data.rows.length) nodes.push(renderTable(data.rows));
+          else nodes.push(el("p", { class: "nexus-tools-empty" }, "No rows returned. Row-level security or your filters may be hiding rows."));
+          nodes.push(pre(JSON.stringify(data.rows, null, 2)));
+        }
+      } else if (tool === "mcp") {
+        const bits = [];
+        if (data.server?.name)
+          bits.push(
+            `${data.server.name}${data.server.version ? " " + data.server.version : ""}`,
+          );
+        if (data.server?.protocolVersion)
+          bits.push(`protocol ${data.server.protocolVersion}`);
+        bits.push(
+          `${data.tools.length} tools · ${data.resources.length} resources · ${data.prompts.length} prompts`,
+        );
+        nodes.push(el("p", { class: "nexus-tools-status" }, bits.join(" · ")));
+        nodes.push(
+          pre(
+            JSON.stringify(
+              {
+                tools: data.tools,
+                resources: data.resources,
+                prompts: data.prompts,
+              },
+              null,
+              2,
+            ),
+          ),
+        );
+      }
+      showResult(nodes);
+    };
+    const runBridge = async (tool, values, button) => {
+      controller?.abort();
+      controller = new AbortController();
+      const { signal } = controller;
+      button.disabled = true;
+      button.textContent = "Sending via Nexus server…";
+      showResult(el("p", { class: "nexus-tools-status" }, "Sending…"));
+      try {
+        const r = await fetch("/api/tools/bridge", {
+          method: "POST",
+          headers: { "X-Nexus": "1", "Content-Type": "application/json" },
+          body: JSON.stringify({ tool, ...values }),
+          signal,
+        });
+        const data = await r.json().catch(() => ({}));
+        if (!r.ok) throw Error(data.error || `Bridge unavailable (HTTP ${r.status}).`);
+        renderResult(tool, data);
+      } catch (e) {
+        if (e.name !== "AbortError")
+          showResult(
+            el(
+              "p",
+              { class: "nexus-tools-status is-error" },
+              e.message || "The request failed.",
+            ),
+          );
+      } finally {
+        button.disabled = false;
+        button.textContent = button.dataset.label;
+      }
+    };
+    const openBridge = (name) => {
+      const tool = BRIDGE_TOOLS[name];
+      panel.hidden = false;
+      panel.querySelector("header strong").textContent =
+        name + " — via Nexus server";
+      panel.querySelector(".nexus-tools-note").textContent =
+        tool === "n8n"
+          ? "Sends one request to your webhook through the Nexus server, so browser CORS never blocks it. This can trigger a real workflow. Header values are used only for this request."
+          : tool === "supabase"
+            ? "Reads rows through the Nexus server with your publishable or anon key. Never enter a service-role or secret key. The key is used only for this request."
+            : "Discovers tools on your MCP server through the Nexus server (Streamable HTTP). Tokens are used only for this request.";
+      const form = panel.querySelector(".nexus-tools-form");
+      form.replaceChildren();
+      showResult(el("p", { class: "nexus-tools-empty" }, "Nothing run yet."));
+      const values = {};
+      const collect = () => {
+        form.querySelectorAll("[data-bind]").forEach((node) => {
+          values[node.dataset.bind] = node.value;
+        });
+        return values;
+      };
+      const runButton = el(
+        "button",
+        { class: "nexus-tools-run primary", type: "button" },
+        tool === "n8n"
+          ? "Send to n8n via server"
+          : tool === "supabase"
+            ? "Query Supabase via server"
+            : "Discover MCP tools via server",
+      );
+      runButton.dataset.label = runButton.textContent;
+      runButton.onclick = () => runBridge(tool, collect(), runButton);
+      if (tool === "n8n") {
+        form.append(
+          field(
+            "HTTPS endpoint",
+            input({
+              "data-bind": "endpoint",
+              type: "url",
+              placeholder: "https://your-n8n.example.com/webhook/…",
+              autocomplete: "off",
+            }),
+          ),
+        );
+        const row = el("div", { class: "nexus-tools-row" });
+        const methodSel = el("select", { "data-bind": "method" });
+        ["POST", "GET"].forEach((m) =>
+          methodSel.append(el("option", { value: m }, m)),
+        );
+        row.append(
+          field("Method", methodSel),
+          field(
+            "Header name (optional)",
+            input({
+              "data-bind": "headerName",
+              type: "text",
+              placeholder: "X-Hook-Auth",
+              autocomplete: "off",
+            }),
+          ),
+        );
+        form.append(row);
+        form.append(
+          field(
+            "Header value (optional)",
+            input({
+              "data-bind": "headerValue",
+              type: "password",
+              autocomplete: "off",
+            }),
+          ),
+        );
+        const area = el(
+          "textarea",
+          {
+            "data-bind": "payload",
+            rows: "5",
+            spellcheck: "false",
+          },
+          '{"message":"Hello from Nexus"}',
+        );
+        form.append(field("JSON payload", area));
+      } else if (tool === "supabase") {
+        form.append(
+          field(
+            "Project URL",
+            input({
+              "data-bind": "projectUrl",
+              type: "url",
+              placeholder: "https://<project-ref>.supabase.co",
+              autocomplete: "off",
+            }),
+          ),
+        );
+        form.append(
+          field(
+            "Publishable or anon key",
+            input({
+              "data-bind": "apiKey",
+              type: "password",
+              autocomplete: "off",
+            }),
+          ),
+        );
+        const row1 = el("div", { class: "nexus-tools-row" });
+        row1.append(
+          field(
+            "Schema",
+            input({ "data-bind": "schema", type: "text", value: "public" }),
+          ),
+          field(
+            "Table",
+            input({
+              "data-bind": "table",
+              type: "text",
+              placeholder: "users",
+              autocomplete: "off",
+            }),
+          ),
+        );
+        form.append(row1);
+        form.append(
+          field(
+            "Columns",
+            input({ "data-bind": "columns", type: "text", value: "*" }),
+          ),
+        );
+        const row2 = el("div", { class: "nexus-tools-row" });
+        row2.append(
+          field(
+            "Filter column",
+            input({ "data-bind": "filterColumn", type: "text" }),
+          ),
+          field("Filter value", input({ "data-bind": "filterValue", type: "text" })),
+        );
+        form.append(row2);
+        const row3 = el("div", { class: "nexus-tools-row" });
+        const opSel = el("select", { "data-bind": "filterOperator" });
+        ["eq", "neq", "gt", "gte", "lt", "lte", "like", "ilike"].forEach(
+          (op) => opSel.append(el("option", { value: op }, op)),
+        );
+        const dirSel = el("select", { "data-bind": "orderDirection" });
+        [["asc", "Ascending"], ["desc", "Descending"]].forEach(([v, t]) =>
+          dirSel.append(el("option", { value: v }, t)),
+        );
+        row3.append(field("Operator", opSel), field("Direction", dirSel));
+        form.append(row3);
+        const row4 = el("div", { class: "nexus-tools-row" });
+        row4.append(
+          field(
+            "Order by",
+            input({ "data-bind": "orderBy", type: "text" }),
+          ),
+          field(
+            "Page",
+            input({ "data-bind": "page", type: "number", value: "1", min: "1" }),
+          ),
+        );
+        form.append(row4);
+        const sizeSel = el("select", { "data-bind": "pageSize" });
+        [10, 25, 50, 100].forEach((n) => {
+          const opt = el("option", { value: String(n) }, String(n));
+          if (n === 50) opt.selected = true;
+          sizeSel.append(opt);
+        });
+        form.append(field("Page size", sizeSel));
+      } else {
+        form.append(
+          field(
+            "HTTPS endpoint",
+            input({
+              "data-bind": "endpoint",
+              type: "url",
+              placeholder: "https://your-mcp-server.example.com/mcp",
+              autocomplete: "off",
+            }),
+          ),
+        );
+        form.append(
+          field(
+            "Bearer token (optional)",
+            input({
+              "data-bind": "bearerToken",
+              type: "password",
+              autocomplete: "off",
+            }),
+          ),
+        );
+        const row = el("div", { class: "nexus-tools-row" });
+        const timeoutSel = el("select", { "data-bind": "timeoutSec" });
+        [10, 30, 60].forEach((n) => {
+          const opt = el("option", { value: String(n) }, n + "s");
+          if (n === 30) opt.selected = true;
+          timeoutSel.append(opt);
+        });
+        row.append(
+          field(
+            "Header name (optional)",
+            input({
+              "data-bind": "headerName",
+              type: "text",
+              placeholder: "X-Api-Key",
+              autocomplete: "off",
+            }),
+          ),
+          field("Timeout", timeoutSel),
+        );
+        form.append(row);
+        form.append(
+          field(
+            "Header value (optional)",
+            input({
+              "data-bind": "headerValue",
+              type: "password",
+              autocomplete: "off",
+            }),
+          ),
+        );
+      }
+      form.append(runButton);
+      form.querySelector("input, textarea")?.focus();
+    };
+    const close = () => {
+      controller?.abort();
+      panel.hidden = true;
+    };
+    panel.querySelector("header button").onclick = close;
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") close();
+    });
+    document.addEventListener(
+      "click",
+      (e) => {
+        const btn = e.target.closest?.(".tiles article h2 button");
+        if (!btn) return;
+        const name = btn.textContent.trim();
+        if (!BRIDGE_TOOLS[name]) {
+          close();
+          return;
+        }
+        e.preventDefault();
+        e.stopPropagation();
+        openBridge(name);
+      },
+      true,
+    );
+    tagCards();
+  });
+})();
