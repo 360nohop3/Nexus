@@ -4,6 +4,7 @@ import {
   getSessionId,
   OAUTH_STATE_COOKIE,
   parseCookies,
+  sessionSecretReady,
   setGithubTokenCookie,
   verifyOAuthState,
 } from "../../../../lib/github-oauth.mjs";
@@ -18,6 +19,7 @@ export default async function handler(req, res) {
   res.setHeader("Cache-Control", "no-store");
   const bounce = (result) => res.redirect(302, `/?github=${result}`);
   try {
+    if (!sessionSecretReady()) return bounce("error");
     const sid = getSessionId(req, res, { create: false });
     const state = String(req.query?.state || "");
     const cookieState = parseCookies(req)[OAUTH_STATE_COOKIE] || "";

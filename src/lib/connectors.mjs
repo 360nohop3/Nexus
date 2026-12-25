@@ -2,7 +2,7 @@ import { tool, string } from "./core.mjs";
 import { fail } from "./web.mjs";
 import Zip from "adm-zip";
 import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
-import { requestGithubToken } from "./request-context.mjs";
+import { requestGithubToken, requestConnectorToken } from "./request-context.mjs";
 import { githubOAuthConfigured } from "./github-oauth.mjs";
 
 // Top 10 coding connectors: GitHub, Vercel, Netlify, GitLab, Supabase,
@@ -20,34 +20,56 @@ export const envGithubToken = () =>
 // The visitor's own connected GitHub token (request context, from
 // their encrypted cookie) wins over the shared deployer env fallback.
 export const githubToken = () => requestGithubToken() || envGithubToken();
-export const vercelToken = () => (process.env.VERCEL_TOKEN || "").trim();
+export const vercelToken = () =>
+  requestConnectorToken("vercel") || (process.env.VERCEL_TOKEN || "").trim();
 export const vercelTeamId = () =>
-  (process.env.VERCEL_TEAM_ID || "").trim() || null;
-export const netlifyToken = () => (process.env.NETLIFY_AUTH_TOKEN || "").trim();
-export const netlifySiteId = () => (process.env.NETLIFY_SITE_ID || "").trim();
-export const gitlabToken = () => (process.env.GITLAB_TOKEN || "").trim();
+  requestConnectorToken("vercelTeam") ||
+  (process.env.VERCEL_TEAM_ID || "").trim() ||
+  null;
+export const netlifyToken = () =>
+  requestConnectorToken("netlify") ||
+  (process.env.NETLIFY_AUTH_TOKEN || "").trim();
+export const netlifySiteId = () =>
+  requestConnectorToken("netlifySite") ||
+  (process.env.NETLIFY_SITE_ID || "").trim();
+export const gitlabToken = () =>
+  requestConnectorToken("gitlab") || (process.env.GITLAB_TOKEN || "").trim();
 export const gitlabBaseUrl = () =>
   (process.env.GITLAB_URL || "https://gitlab.com").trim().replace(/\/+$/, "");
 export const supabaseUrl = () =>
-  (process.env.SUPABASE_URL || "").trim().replace(/\/+$/, "");
+  (
+    requestConnectorToken("supabaseUrl") ||
+    (process.env.SUPABASE_URL || "").trim()
+  ).replace(/\/+$/, "");
 export const supabaseServiceKey = () =>
   (
+    requestConnectorToken("supabaseKey") ||
     process.env.SUPABASE_SERVICE_ROLE_KEY ||
     process.env.SUPABASE_KEY ||
     ""
   ).trim();
 export const neonConnectionString = () =>
+  requestConnectorToken("neon") ||
   (process.env.NEON_CONNECTION_STRING || "").trim();
 export const cloudflareToken = () =>
+  requestConnectorToken("cloudflare") ||
   (process.env.CLOUDFLARE_API_TOKEN || "").trim();
 export const cloudflareZoneId = () =>
+  requestConnectorToken("cloudflareZone") ||
   (process.env.CLOUDFLARE_ZONE_ID || "").trim();
-export const sentryToken = () => (process.env.SENTRY_AUTH_TOKEN || "").trim();
-export const sentryOrg = () => (process.env.SENTRY_ORG || "").trim();
-export const renderToken = () => (process.env.RENDER_API_TOKEN || "").trim();
+export const sentryToken = () =>
+  requestConnectorToken("sentry") ||
+  (process.env.SENTRY_AUTH_TOKEN || "").trim();
+export const sentryOrg = () =>
+  requestConnectorToken("sentryOrg") || (process.env.SENTRY_ORG || "").trim();
+export const renderToken = () =>
+  requestConnectorToken("render") ||
+  (process.env.RENDER_API_TOKEN || "").trim();
 export const renderServiceId = () =>
+  requestConnectorToken("renderService") ||
   (process.env.RENDER_SERVICE_ID || "").trim();
 export const huggingFaceToken = () =>
+  requestConnectorToken("huggingface") ||
   (process.env.HUGGINGFACE_TOKEN || process.env.HF_TOKEN || "").trim();
 
 const OWNER_RE = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?$/;

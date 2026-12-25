@@ -14,6 +14,7 @@ import { validateMessages } from "../../../lib/messages.mjs";
 import { credentials, failure, arenaMessage, OUTPUT_CAP } from "../../../lib/arena.js";
 import { requestGithubTokenFromRequest } from "../../../lib/github-oauth.mjs";
 import { runWithRequestContext } from "../../../lib/request-context.mjs";
+import { requestContextFromRequest } from "../../../lib/request-tokens.mjs";
 // Seeding prior outputs must never break a turn: connector/zip intents
 // get whatever valid prior files exist, everyone else an empty map.
 function safePrevious(outputs) {
@@ -40,7 +41,7 @@ export default async function handler(req, res) {
   // The visitor's own connected GitHub token (encrypted cookie) is
   // preferred over the shared env token for this whole turn.
   return runWithRequestContext(
-    { githubToken: requestGithubTokenFromRequest(req) },
+    requestContextFromRequest(req, requestGithubTokenFromRequest(req)),
     () => chatTurn(req, res),
   );
 }

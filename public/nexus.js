@@ -88,9 +88,48 @@ function storedAccessKey() {
     return ""; // storage unavailable (private mode): prompt every load
   }
 }
+/* Pasted connector credentials: the owner (or any signed-in user) may
+   paste their own connector token in the Connect panel instead of
+   setting server env vars. Stored ONLY in this tab's sessionStorage,
+   sent as a base64url header with this app's own API calls, and used
+   server-side only for those requests (never persisted or logged
+   server-side). GitHub is excluded: it uses the OAuth button. */
+const PASTED_TOKENS_KEY = "nexus-connector-tokens-v1";
+function pastedConnectorTokens() {
+  try {
+    const v = JSON.parse(sessionStorage.getItem(PASTED_TOKENS_KEY) || "{}");
+    return v && typeof v === "object" && !Array.isArray(v) ? v : {};
+  } catch {
+    return {};
+  }
+}
+function savePastedConnectorTokens(map) {
+  try {
+    const clean = {};
+    for (const [k, v] of Object.entries(map || {})) {
+      const val = String(v || "").trim();
+      if (val) clean[k] = val;
+    }
+    if (Object.keys(clean).length)
+      sessionStorage.setItem(PASTED_TOKENS_KEY, JSON.stringify(clean));
+    else sessionStorage.removeItem(PASTED_TOKENS_KEY);
+  } catch {
+    /* storage unavailable: pasting lasts for this page load only */
+  }
+}
+function connectorTokensHeader() {
+  const t = pastedConnectorTokens();
+  if (!Object.keys(t).length) return "";
+  let bin = "";
+  for (const b of new TextEncoder().encode(JSON.stringify(t)))
+    bin += String.fromCharCode(b);
+  return btoa(bin).replaceAll("+", "-").replaceAll("/", "_").replaceAll("=", "");
+}
 function apiFetch(url, opts = {}) {
   const key = storedAccessKey();
   const headers = { ...(opts.headers || {}) };
+  const pastedTokens = connectorTokensHeader();
+  if (pastedTokens) headers["x-nexus-connector-tokens"] = pastedTokens;
   if (key) {
     let bin = "";
     for (const b of new TextEncoder().encode("nexus:" + key))
@@ -1000,8 +1039,10 @@ window.nexusPoll = async ({ kind, id }) => {
     panel.setAttribute("aria-label", "Connectors");
     panel.hidden = true;
     panel.innerHTML =
-      '<header><strong>Connectors</strong><button aria-label="Close connectors">×</button></header>' +
+      '<header><strong>Connectors</strong><button type="button" class="nexus-whatsnew-toggle">What\u2019s new</button><button aria-label="Close connectors">×</button></header>' +
       '<p class="nexus-connector-intro">Top 10 coding connectors. Connect one and just ask Nexus — e.g. “commit this to GitHub”, “deploy to Netlify”, “show my Sentry errors”, “query the users table in Supabase”, “run this SQL on Neon”.</p>' +
+      '<div class="nexus-onboarding" hidden></div>' +
+      '<div class="nexus-whatsnew" hidden></div>' +
       '<ol class="nexus-connector-list"></ol>' +
       '<p class="nexus-connector-foot">Loading…</p>';
     const button = document.createElement("button");
@@ -1009,7 +1050,7 @@ window.nexusPoll = async ({ kind, id }) => {
     button.setAttribute("aria-controls", panel.id);
     button.setAttribute("aria-expanded", "false");
     button.innerHTML =
-      '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M9 2v6"/><path d="M15 2v6"/><path d="M5 8h14v3a7 7 0 0 1-14 0Z"/><path d="M12 18v4"/></svg><span>Connect</span>';
+      '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M9 2v6"/><path d="M15 2v6"/><path d="M5 8h14v3a7 7 0 0 1-14 0Z"/><path d="M12 18v4"/></svg><span>Connect</span><span class="nexus-badge" hidden>New</span>';
     document.body.append(panel, button);
     const place = () => {
       const files = document.getElementById("nexus-files-toggle");
@@ -1021,6 +1062,55 @@ window.nexusPoll = async ({ kind, id }) => {
       childList: true,
       subtree: true,
     });
+    const PASTE_FIELDS = {
+      vercel: [
+        ["vercel", "Token", "password"],
+        ["vercelTeam", "Team ID (optional)", "text"],
+      ],
+      netlify: [
+        ["netlify", "Token", "password"],
+        ["netlifySite", "Site ID (optional)", "text"],
+      ],
+      gitlab: [["gitlab", "Token", "password"]],
+      supabase: [
+        ["supabaseUrl", "Project URL", "url"],
+        ["supabaseKey", "Service role key", "password"],
+      ],
+      neon: [["neon", "Connection string", "password"]],
+      cloudflare: [
+        ["cloudflare", "Token", "password"],
+        ["cloudflareZone", "Zone ID (optional)", "text"],
+      ],
+      sentry: [
+        ["sentry", "Token", "password"],
+        ["sentryOrg", "Org slug", "text"],
+      ],
+      render: [
+        ["render", "Token", "password"],
+        ["renderService", "Service ID (optional)", "text"],
+      ],
+      huggingface: [["huggingface", "Token", "password"]],
+    };
+    const WHATS_NEW = [
+      {
+        v: "2026-12-21",
+        title: "50 tools + paste-your-token",
+        points: [
+          "Every connector gained read tools (deployments, projects, issues, tables, releases\u2026) \u2014 50 tools total.",
+          "No server token configured? Paste your own connector token in this panel; it stays in this tab only and is never saved on the server.",
+          "New first-run guide in this panel: sign in \u2192 connect GitHub \u2192 guided first commit.",
+          "Security: dedicated approval-token secret support and rate limits on more routes.",
+        ],
+      },
+      {
+        v: "2026-12-21",
+        title: "Approvals you control",
+        points: [
+          "Per-connector \u201cAuto-approve writes\u201d switches (Neon SQL always asks).",
+          "\u201cGet token \u2197\u201d links jump straight to each provider\u2019s token page.",
+        ],
+      },
+    ];
     const render = (data) => {
       const list = panel.querySelector(".nexus-connector-list");
       list.replaceChildren();
@@ -1149,10 +1239,108 @@ window.nexusPoll = async ({ kind, id }) => {
           autoRow.append(sw, swText);
           li.append(autoRow);
         }
+        if (c.id !== "github") {
+          const fields = PASTE_FIELDS[c.id] || [];
+          const stored = pastedConnectorTokens();
+          const hasPasted = fields.some(([fid]) => stored[fid]);
+          if (hasPasted)
+            env.textContent =
+              "Using your pasted credential (this tab only)";
+          const pasteRow = document.createElement("div");
+          pasteRow.className = "nexus-connector-paste";
+          if (hasPasted) {
+            const note = document.createElement("small");
+            note.textContent = "Pasted credential active in this tab only.";
+            const remove = document.createElement("button");
+            remove.type = "button";
+            remove.className = "nexus-connector-paste-remove";
+            remove.textContent = "Remove";
+            remove.onclick = () => {
+              const next = pastedConnectorTokens();
+              for (const [fid] of fields) delete next[fid];
+              savePastedConnectorTokens(next);
+              load();
+            };
+            pasteRow.append(note, remove);
+          } else if (fields.length) {
+            const open = document.createElement("button");
+            open.type = "button";
+            open.className = "nexus-connector-paste-open";
+            open.textContent = "Paste your token";
+            const form = document.createElement("form");
+            form.className = "nexus-connector-paste-form";
+            form.hidden = true;
+            const inputs = fields.map(([fid, label, type]) => {
+              const wrap = document.createElement("label");
+              const cap = document.createElement("span");
+              cap.textContent = label;
+              const input = document.createElement("input");
+              input.type = type || "password";
+              input.autocomplete = "off";
+              input.spellcheck = false;
+              input.dataset.pasteId = fid;
+              input.placeholder = label;
+              input.setAttribute("aria-label", label);
+              wrap.append(cap, input);
+              form.append(wrap);
+              return input;
+            });
+            const hint = document.createElement("small");
+            hint.textContent =
+              "Stays in this tab\u2019s session storage; sent over HTTPS with your requests; never saved on the server. Close the tab to forget it.";
+            const actions = document.createElement("div");
+            const save = document.createElement("button");
+            save.type = "submit";
+            save.textContent = "Use in this tab";
+            const cancel = document.createElement("button");
+            cancel.type = "button";
+            cancel.textContent = "Cancel";
+            cancel.onclick = () => {
+              form.hidden = true;
+              open.hidden = false;
+            };
+            const err = document.createElement("small");
+            actions.append(save, cancel);
+            form.append(hint, actions, err);
+            open.onclick = () => {
+              form.hidden = false;
+              open.hidden = true;
+              inputs[0]?.focus();
+            };
+            form.onsubmit = (ev) => {
+              ev.preventDefault();
+              const next = pastedConnectorTokens();
+              let any = false;
+              for (const input of inputs) {
+                const val = input.value.trim();
+                if (val) any = true;
+                if (val) next[input.dataset.pasteId] = val;
+                else delete next[input.dataset.pasteId];
+              }
+              if (!any) {
+                err.textContent = "Paste at least the main credential first.";
+                return;
+              }
+              if (
+                c.id === "supabase" &&
+                (!next.supabaseUrl || !next.supabaseKey)
+              ) {
+                err.textContent =
+                  "Supabase needs both the project URL and the service role key.";
+                return;
+              }
+              savePastedConnectorTokens(next);
+              load();
+            };
+            pasteRow.append(open, form);
+          }
+          li.append(pasteRow);
+        }
         list.append(li);
       });
-      panel.querySelector(".nexus-connector-foot").textContent =
-        "GitHub: tap Connect GitHub to link your own account (one click, on github.com). Other connectors: add env var(s) in Vercel\u2192 Project Settings \u2192 Environment Variables (Production), then redeploy. A connector\u2019s tools appear in chat only after it\u2019s connected. A connector\u2019s Auto-approve switch skips its confirmation card (Neon SQL always asks).";
+      renderOnboarding(data);
+      panel.querySelector(".nexus-connector-foot").innerHTML =
+        "GitHub: tap Connect GitHub to link your own account (one click, on github.com). Other connectors: set env var(s) in Vercel \u2192 Project Settings \u2192 Environment Variables (Production) then redeploy \u2014 or paste your own token below (this tab only). A connector\u2019s tools appear in chat only after it\u2019s connected. Auto-approve skips its confirmation card (Neon SQL always asks). <a href=\"/privacy\" target=\"_blank\" rel=\"noopener\">Privacy policy</a> \u00b7 <a href=\"/terms\" target=\"_blank\" rel=\"noopener\">Terms</a>";
     };
     const load = async () => {
       try {
@@ -1168,6 +1356,155 @@ window.nexusPoll = async ({ kind, id }) => {
       if (open) load();
     };
     button.onclick = () => show(panel.hidden);
+    const FIRST_COMMIT_PROMPT =
+      "Create a small index.html file with a friendly hello message, then commit it to GitHub. If I have no suitable repo yet, create a new private repo called nexus-hello and commit there. Then show me the link to the file.";
+    function fillComposer(text) {
+      const ta =
+        document.querySelector('textarea[aria-label="Message Nexus"]') ||
+        document.querySelector("textarea");
+      if (!ta) return false;
+      const setter = Object.getOwnPropertyDescriptor(
+        window.HTMLTextAreaElement.prototype,
+        "value",
+      )?.set;
+      if (setter) setter.call(ta, text);
+      else ta.value = text;
+      ta.dispatchEvent(new Event("input", { bubbles: true }));
+      ta.focus();
+      return true;
+    }
+    function renderOnboarding(data) {
+      const box = panel.querySelector(".nexus-onboarding");
+      let dismissed = false;
+      try {
+        dismissed =
+          localStorage.getItem("nexus-onboarding-dismissed") === "1";
+      } catch {}
+      if (dismissed || !data || !Array.isArray(data.connectors)) {
+        box.hidden = true;
+        return;
+      }
+      const gh = data.connectors.find((c) => c.id === "github");
+      const ghConnected =
+        !!gh && (gh.status === "connected" || gh.status === "unverified");
+      box.replaceChildren();
+      box.hidden = false;
+      const head = document.createElement("div");
+      head.className = "nexus-onboarding-head";
+      const title = document.createElement("strong");
+      title.textContent = "Get started";
+      const dismiss = document.createElement("button");
+      dismiss.type = "button";
+      dismiss.textContent = "Dismiss";
+      dismiss.onclick = () => {
+        try {
+          localStorage.setItem("nexus-onboarding-dismissed", "1");
+        } catch {}
+        box.hidden = true;
+      };
+      head.append(title, dismiss);
+      box.append(head);
+      const step = (n, label, done, text, actionLabel, onclick) => {
+        const row = document.createElement("div");
+        row.className = "nexus-onboarding-step" + (done ? " is-done" : "");
+        const num = document.createElement("span");
+        num.textContent = done ? "\u2713" : String(n);
+        const body = document.createElement("span");
+        const t = document.createElement("strong");
+        t.textContent = label;
+        const d = document.createElement("small");
+        d.textContent = text;
+        body.append(t, d);
+        row.append(num, body);
+        if (actionLabel && onclick) {
+          const b = document.createElement("button");
+          b.type = "button";
+          b.textContent = actionLabel;
+          b.onclick = onclick;
+          row.append(b);
+        }
+        box.append(row);
+      };
+      step(1, "Sign in", true, "You\u2019re signed in on this device.");
+      step(
+        2,
+        "Connect GitHub",
+        ghConnected,
+        ghConnected
+          ? "Connected \u2014 Nexus can commit and read issues as you."
+          : "Link your account so Nexus can commit for you.",
+        ghConnected
+          ? null
+          : "Connect GitHub",
+        ghConnected
+          ? null
+          : () =>
+              panel.querySelector(".nexus-connector-connect")?.click(),
+      );
+      step(
+        3,
+        "Your first commit",
+        false,
+        "Prefills a starter prompt in the message box \u2014 review it, then press send.",
+        "Prefill first-commit prompt",
+        (ev) => {
+          const b = ev.currentTarget;
+          if (fillComposer(FIRST_COMMIT_PROMPT)) {
+            show(false);
+          } else {
+            navigator.clipboard
+              ?.writeText(FIRST_COMMIT_PROMPT)
+              .then(() => {
+                b.textContent = "Prompt copied \u2014 paste it below";
+              })
+              .catch(() => {
+                b.textContent = FIRST_COMMIT_PROMPT;
+              });
+          }
+        },
+      );
+    }
+    function whatsNewSeen() {
+      try {
+        return localStorage.getItem("nexus-whatsnew-seen") || "";
+      } catch {
+        return "";
+      }
+    }
+    function renderWhatsNew() {
+      const box = panel.querySelector(".nexus-whatsnew");
+      if (!box.children.length) {
+        for (const entry of WHATS_NEW) {
+          const wrap = document.createElement("div");
+          const h = document.createElement("strong");
+          h.textContent = entry.title + " \u00b7 " + entry.v;
+          const ul = document.createElement("ul");
+          for (const point of entry.points) {
+            const li = document.createElement("li");
+            li.textContent = point;
+            ul.append(li);
+          }
+          wrap.append(h, ul);
+          box.append(wrap);
+        }
+      }
+      return box;
+    }
+    const whatsNewBox = renderWhatsNew();
+    const updateBadge = () => {
+      const badge = button.querySelector(".nexus-badge");
+      if (badge) badge.hidden = whatsNewSeen() === WHATS_NEW[0].v;
+    };
+    updateBadge();
+    panel.querySelector(".nexus-whatsnew-toggle").onclick = () => {
+      whatsNewBox.hidden = !whatsNewBox.hidden;
+      if (!whatsNewBox.hidden) {
+        try {
+          localStorage.setItem("nexus-whatsnew-seen", WHATS_NEW[0].v);
+        } catch {}
+        updateBadge();
+      }
+    };
     panel.querySelector("header button").onclick = () => show(false);
     const oauthParams = new URLSearchParams(location.search);
     if (oauthParams.has("github")) {

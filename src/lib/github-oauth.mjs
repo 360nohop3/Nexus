@@ -35,9 +35,25 @@ const STATE_MAX_AGE = 600;
 const GITHUB_SCOPES = "repo read:user";
 
 let ephemeralSecret = null;
+
+// Fail-closed option (NEXUS_REQUIRE_SESSION_SECRET=1): cookie crypto
+// refuses to derive key material from NEXUS_ACCESS_KEY. Set it once a
+// dedicated NEXUS_SESSION_SECRET exists in the server env, so rotating
+// the access key also invalidates outstanding GitHub cookies.
+export const sessionSecretRequired = () =>
+  (process.env.NEXUS_REQUIRE_SESSION_SECRET || "").trim() === "1";
+
+export const sessionSecretReady = () =>
+  !sessionSecretRequired() ||
+  !!(process.env.NEXUS_SESSION_SECRET || "").trim();
+
+const SESSION_SECRET_REQUIRED_ERROR =
+  "NEXUS_SESSION_SECRET is required by this deployment (NEXUS_REQUIRE_SESSION_SECRET=1) but is not set on the server.";
+
 function secretMaterial() {
   const dedicated = (process.env.NEXUS_SESSION_SECRET || "").trim();
   if (dedicated) return `nexus-session-v1:${dedicated}`;
+  if (sessionSecretRequired()) throw new Error(SESSION_SECRET_REQUIRED_ERROR);
   const access = (process.env.NEXUS_ACCESS_KEY || "").trim();
   if (access) return `nexus-session-v1:access:${access}`;
   ephemeralSecret ??= randomBytes(32).toString("hex");

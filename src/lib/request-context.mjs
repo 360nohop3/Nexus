@@ -18,3 +18,11 @@ export function requestContext() {
 export function requestGithubToken() {
   return requestContext()?.githubToken || "";
 }
+
+// Pasted per-request connector credentials (see request-tokens.mjs).
+// Connector token getters consult these before env fallbacks.
+export function requestConnectorToken(id) {
+  const tokens = requestContext()?.connectorTokens;
+  const value = tokens && typeof tokens === "object" ? tokens[id] : "";
+  return typeof value === "string" ? value : "";
+}

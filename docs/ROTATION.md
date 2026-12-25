@@ -19,7 +19,10 @@ project env (Production). Nothing secret ever goes in git or chat.
 Set all three Nexus secrets to independent random values (32+ chars):
 
 - `NEXUS_ACCESS_KEY` — the site password (note: this is also the login password)
-- `NEXUS_SESSION_SECRET` — random; stops GitHub cookies surviving an access-key rotation
+- `NEXUS_SESSION_SECRET` — random; stops GitHub cookies surviving an access-key rotation.
+  After setting it, also set `NEXUS_REQUIRE_SESSION_SECRET=1` so the server
+  refuses to fall back to deriving cookie keys from the access key
+  (connect/callback then answer 503 until the dedicated secret exists).
 - `NEXUS_APPROVAL_SECRET` — random; stops approval tokens surviving an access-key rotation
 
 Generate one with: `openssl rand -hex 32` (or any password manager).

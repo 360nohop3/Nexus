@@ -1546,3 +1546,143 @@ body > #nexus-files-toggle {
     max-height: 78dvh;
   }
 }
+
+/* Paste-your-token row, onboarding guide, what's-new box, badge */
+.nexus-connector-paste {
+  flex-basis: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: #93a0b4;
+}
+.nexus-connector-paste-open,
+.nexus-connector-paste-remove,
+.nexus-onboarding button,
+.nexus-whatsnew-toggle {
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 5px 10px;
+  border-radius: 8px;
+  border: 1px solid #64748b66;
+  background: #64748b1a;
+  color: #cbd5e1;
+  cursor: pointer;
+}
+.nexus-connector-paste-open:hover,
+.nexus-connector-paste-remove:hover,
+.nexus-onboarding button:hover,
+.nexus-whatsnew-toggle:hover {
+  background: #64748b29;
+}
+.nexus-connector-paste-form {
+  flex-basis: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.nexus-connector-paste-form[hidden] {
+  display: none;
+}
+.nexus-connector-paste-form label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 11px;
+  color: #93a0b4;
+}
+.nexus-connector-paste-form input {
+  font: inherit;
+  font-size: 12px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  border: 1px solid #64748b66;
+  background: #0b1220;
+  color: #e2e8f0;
+}
+.nexus-connector-paste-form small {
+  font-size: 11px;
+  color: #7c8aa0;
+}
+.nexus-onboarding {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0 0 12px;
+  padding: 12px;
+  border: 1px solid #4ade8040;
+  border-radius: 12px;
+  background: #4ade800d;
+}
+.nexus-onboarding[hidden] {
+  display: none;
+}
+.nexus-onboarding-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.nexus-onboarding-step {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 12px;
+  color: #cbd5e1;
+}
+.nexus-onboarding-step > span:first-child {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  border-radius: 999px;
+  border: 1px solid #64748b66;
+  display: grid;
+  place-items: center;
+  font-weight: 700;
+  font-size: 11px;
+}
+.nexus-onboarding-step.is-done > span:first-child {
+  border-color: #4ade8066;
+  color: #4ade80;
+}
+.nexus-onboarding-step > span:nth-child(2) {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+}
+.nexus-onboarding-step small {
+  color: #93a0b4;
+}
+.nexus-whatsnew {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0 0 12px;
+  padding: 12px;
+  border: 1px solid #64748b40;
+  border-radius: 12px;
+  background: #64748b12;
+  font-size: 12px;
+  color: #cbd5e1;
+}
+.nexus-whatsnew[hidden] {
+  display: none;
+}
+.nexus-whatsnew ul {
+  margin: 6px 0 0;
+  padding-left: 16px;
+  color: #93a0b4;
+}
+.nexus-badge {
+  margin-left: 6px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: #4ade80;
+  color: #062e16;
+  font-size: 10px;
+  font-weight: 700;
+}
+.nexus-badge[hidden] {
+  display: none;
+}
