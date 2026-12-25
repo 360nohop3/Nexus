@@ -236,6 +236,41 @@ test("commitFiles honors a requested branch in an empty repository", async () =>
   }
 });
 
+test("commitFiles retries empty-repo seeding without the branch parameter", async () => {
+  let puts = 0;
+  const { calls, restore } = mockFetch((call) => {
+    if (call.method === "GET" && call.url === "https://api.github.com/repos/octo/r")
+      return jsonRes({ default_branch: "main", size: 0 });
+    if (call.method === "GET" && call.url.includes("/git/ref/heads/"))
+      return jsonRes({ message: "Git Repository is empty" }, 409);
+    if (call.method === "GET" && call.url.includes("/contents/"))
+      return jsonRes({ message: "Not Found" }, 404);
+    if (call.method === "PUT" && call.url.includes("/contents/")) {
+      puts += 1;
+      if (call.body.branch)
+        return jsonRes({ message: "Reference does not exist" }, 422);
+      return jsonRes({ content: { path: "index.html", html_url: "https://github.com/octo/r/blob/main/index.html" } }, 201);
+    }
+    throw Error("unexpected " + call.method + " " + call.url);
+  });
+  try {
+    const result = await commitFiles({
+      token: "t",
+      owner: "octo",
+      repo: "r",
+      message: "init",
+      files: [{ path: "index.html", content: Buffer.from("<h1>hi</h1>") }],
+    });
+    assert.equal(result.branch, "main");
+    assert.equal(puts, 2, "first attempt names the branch, retry omits it");
+    const putBodies = calls.filter((c) => c.method === "PUT").map((c) => c.body);
+    assert.equal(putBodies[0].branch, "main");
+    assert.equal("branch" in putBodies[1], false, "retry must omit the branch parameter");
+  } finally {
+    restore();
+  }
+});
+
 test("commitFiles surfaces GitHub errors as safe messages", async () => {
   const { restore } = mockFetch(() => jsonRes({ message: "Forbidden" }, 403));
   try {
