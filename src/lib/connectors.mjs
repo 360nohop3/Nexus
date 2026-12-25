@@ -1043,15 +1043,31 @@ export function createApproval({ toolName, target, changes, argsHash, execute, t
   };
 }
 
+// Rejecting an already-gone confirmation still guarantees the outcome
+// the user asked for — the action did not and cannot run — so reject
+// succeeds with an honest note instead of an error. (Cards left over
+// from earlier sessions/deploys land here; approve still fails loudly.)
+function approvalGone() {
+  return {
+    rejected: true,
+    alreadyGone: true,
+    summary: "Rejected — that confirmation was already gone, so nothing ran.",
+  };
+}
+
 export async function consumeApproval(id, decision) {
   const key = String(id || "");
   if (key.includes(".")) return consumeTokenApproval(key, decision);
   const record = approvalStore.get(key);
-  if (!record)
-    fail("This confirmation is no longer valid. It may have expired or already been used — ask Nexus to prepare the action again.");
+  if (!record) {
+    if (decision === "reject") return approvalGone();
+    fail("This confirmation is from an earlier session and is no longer stored on this server. Ask Nexus to prepare the action again.");
+  }
   approvalStore.delete(record.id); // single-use, even if execution fails
-  if (record.expiresAt <= Date.now())
+  if (record.expiresAt <= Date.now()) {
+    if (decision === "reject") return approvalGone();
     fail("This confirmation expired before it was used. Ask Nexus to prepare the action again.");
+  }
   if (decision === "reject")
     return { rejected: true, tool: record.tool, target: record.target, summary: "Rejected — nothing was changed." };
   const result = await record.execute();
@@ -1212,31 +1228,47 @@ function createTokenApproval({ toolName, args, files, target, changes, argsHash 
   };
 }
 
-const invalidApproval = () =>
-  fail("This confirmation is no longer valid. It may have expired or already been used — ask Nexus to prepare the action again.");
-
 async function consumeTokenApproval(token, decision) {
   if (!["approve", "reject"].includes(decision))
     fail("Provide decision 'approve' or 'reject'.");
+  // For reject, every invalid state collapses to approvalGone(): the
+  // user's intent ("don't run it") is already guaranteed. For approve,
+  // each state fails with its own specific message.
+  const bad = (message) => {
+    if (decision === "reject") return approvalGone();
+    fail(message);
+  };
+  const INVALID =
+    "This confirmation link is invalid — it doesn't match what Nexus prepared. Ask Nexus to prepare the action again.";
   const dot = token.lastIndexOf(".");
   const payload = dot > 0 ? token.slice(0, dot) : "";
   const signature = dot > 0 ? token.slice(dot + 1) : "";
   const expected = Buffer.from(signApprovalPayload(payload));
   const given = Buffer.from(signature);
-  if (!payload || given.length !== expected.length || !timingSafeEqual(given, expected))
-    invalidApproval();
+  if (!payload || given.length !== expected.length || !timingSafeEqual(given, expected)) {
+    const r = bad(INVALID);
+    if (r) return r;
+  }
   let intent;
   try {
     intent = JSON.parse(Buffer.from(payload, "base64url").toString("utf8"));
   } catch {
-    invalidApproval();
+    const r = bad(INVALID);
+    if (r) return r;
   }
-  if (!intent || typeof intent !== "object" || !WRITE_EXECUTORS[intent.tool])
-    invalidApproval();
-  if (usedApprovalIds.has(intent.jti)) invalidApproval();
+  if (!intent || typeof intent !== "object" || !WRITE_EXECUTORS[intent.tool]) {
+    const r = bad(INVALID);
+    if (r) return r;
+  }
+  if (usedApprovalIds.has(intent.jti)) {
+    const r = bad("This confirmation was already used, so it can't run twice. Ask Nexus to prepare the action again if you still want it done.");
+    if (r) return r;
+  }
   markApprovalUsed(intent.jti); // single-use, even if execution fails
-  if (!intent.exp || intent.exp <= Date.now())
-    fail("This confirmation expired before it was used. Ask Nexus to prepare the action again.");
+  if (!intent.exp || intent.exp <= Date.now()) {
+    const r = bad("This confirmation expired before it was used. Ask Nexus to prepare the action again.");
+    if (r) return r;
+  }
   if (decision === "reject")
     return { rejected: true, tool: intent.tool, target: intent.target, summary: "Rejected — nothing was changed." };
   const files = (intent.files || []).map((f) => ({

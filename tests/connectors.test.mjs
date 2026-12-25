@@ -810,7 +810,7 @@ test(
       assert.equal(done.result.repo, "octo/new-repo");
       await assert.rejects(
         consumeApproval(pending.approvalId, "approve"),
-        /no longer valid/,
+        /already used/,
       );
       const pending2 = await t.run({ name: "another" }, () => {});
       const rejected = await consumeApproval(pending2.approvalId, "reject");
@@ -878,7 +878,13 @@ test(
       // separate in-memory stores, same signing key derived from the env.
       const other = await import("../src/lib/connectors.mjs?approval-instance=other");
       const t = registry("").find((x) => x.spec.function.name === "create_github_repo");
-      const pending = await t.run({ name: "nexus-test-1", private: true }, () => {});
+      const emitted = [];
+      const pending = await t.run({ name: "nexus-test-1", private: true }, (e) => emitted.push(e));
+      assert.equal(
+        emitted[0].approval_required.id,
+        pending.approvalId,
+        "the card event and the tool result must carry the same approval id",
+      );
       assert.equal(pending.approval_required, true);
       assert.equal(calls.length, 0, "nothing may execute before approval");
       assert.ok(
@@ -890,21 +896,71 @@ test(
       const forged = JSON.parse(Buffer.from(payload, "base64url").toString("utf8"));
       forged.args.name = "attacker-repo";
       const tampered = `${Buffer.from(JSON.stringify(forged)).toString("base64url")}.${sig}`;
-      await assert.rejects(other.consumeApproval(tampered, "approve"), /no longer valid/);
+      await assert.rejects(other.consumeApproval(tampered, "approve"), /confirmation link is invalid/);
       assert.equal(calls.length, 0, "tampered approvals never execute");
       // The untouched token executes on the other instance, exactly once.
-      const done = await other.consumeApproval(pending.approvalId, "approve");
+      const done = await other.consumeApproval(emitted[0].approval_required.id, "approve");
       assert.equal(done.result.repo, "octo/nexus-test-1");
       assert.equal(calls.length, 1);
       assert.equal(calls[0].body.name, "nexus-test-1");
       assert.equal(calls[0].body.private, true);
-      await assert.rejects(other.consumeApproval(pending.approvalId, "approve"), /no longer valid/);
+      await assert.rejects(other.consumeApproval(pending.approvalId, "approve"), /already used/);
       assert.equal(calls.length, 1, "token must be single-use");
       // Reject on the other instance executes nothing.
       const pending2 = await t.run({ name: "nexus-test-2", private: true }, () => {});
       const rejected = await other.consumeApproval(pending2.approvalId, "reject");
       assert.equal(rejected.rejected, true);
       assert.equal(calls.length, 1, "rejected actions never execute");
+    } finally {
+      restore();
+    }
+  }),
+);
+
+test(
+  "rejecting an already-gone confirmation succeeds without executing",
+  withEnv({ ...clearConnectorEnvs(), NEXUS_ACCESS_KEY: null }, async () => {
+    process.env.GITHUB_TOKEN = "gh-test";
+    process.env.NEXUS_ACCESS_KEY = "reject-gone-test-key";
+    const { calls, restore } = mockFetch((call) => {
+      throw Error("unexpected " + call.method + " " + call.url);
+    });
+    try {
+      // Unknown id (for example a card left over from an earlier session).
+      const gone1 = await consumeApproval("00000000-0000-4000-8000-000000000000", "reject");
+      assert.equal(gone1.rejected, true);
+      assert.equal(gone1.alreadyGone, true);
+      assert.match(gone1.summary, /nothing ran/);
+      // Approve on the same unknown id still fails, with its own message.
+      await assert.rejects(
+        consumeApproval("00000000-0000-4000-8000-000000000000", "approve"),
+        /earlier session/,
+      );
+      // Tampered token: reject is safe, approve names the invalid link.
+      const other = await import("../src/lib/connectors.mjs?approval-instance=rejectgone");
+      const t = registry("").find((x) => x.spec.function.name === "create_github_repo");
+      const pending = await t.run({ name: "never-created", private: true }, () => {});
+      const [payload, sig] = pending.approvalId.split(".");
+      const forged = JSON.parse(Buffer.from(payload, "base64url").toString("utf8"));
+      forged.args.name = "attacker-repo";
+      const tampered = `${Buffer.from(JSON.stringify(forged)).toString("base64url")}.${sig}`;
+      const gone2 = await other.consumeApproval(tampered, "reject");
+      assert.equal(gone2.alreadyGone, true);
+      await assert.rejects(other.consumeApproval(tampered, "approve"), /confirmation link is invalid/);
+      // Expired in-memory approval: reject is gone, approve says expired.
+      const expired = createApproval({
+        toolName: "x",
+        target: "t",
+        changes: [],
+        argsHash: approvalHash("x", {}),
+        execute: async () => {
+          throw Error("must not run");
+        },
+        ttlMs: -1000,
+      });
+      const gone3 = await consumeApproval(expired.id, "reject");
+      assert.equal(gone3.alreadyGone, true);
+      assert.equal(calls.length, 0, "nothing may execute in any reject-gone path");
     } finally {
       restore();
     }
@@ -990,7 +1046,7 @@ test("approve endpoint executes a pending approval exactly once", async () => {
   assert.equal(ok.data.result.repo, "octo/new-repo");
   const reuse = await callApprove({ id: approval.id, decision: "approve" });
   assert.equal(reuse.statusCode, 422);
-  assert.match(reuse.data.error, /no longer valid/);
+  assert.match(reuse.data.error, /earlier session/);
   assert.equal((await callApprove({ id: 123, decision: "approve" })).statusCode, 400);
   assert.equal((await callApprove({ id: "x", decision: "maybe" })).statusCode, 400);
 });

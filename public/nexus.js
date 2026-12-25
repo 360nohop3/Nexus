@@ -441,7 +441,7 @@ function showApprovalCard(approval, feedEl) {
       if (!r.ok) throw Error(data.error || `Confirmation failed (HTTP ${r.status}).`);
       if (data.rejected) {
         card.classList.add("is-rejected");
-        status.textContent = "Rejected — nothing was changed.";
+        status.textContent = data.summary || "Rejected — nothing was changed.";
       } else {
         card.classList.add("is-done");
         const result = data.result || {};
@@ -450,9 +450,10 @@ function showApprovalCard(approval, feedEl) {
       }
     } catch (e) {
       card.classList.add("is-failed");
+      const msg = e.message || "Confirmation failed.";
       status.textContent =
-        (e.message || "Confirmation failed.") +
-        " This confirmation is now used or expired — ask Nexus in chat to prepare the action again.";
+        msg +
+        (msg.includes("prepare the action again") ? "" : " Ask Nexus in chat to prepare the action again.");
     }
   };
   approveBtn.onclick = () => decide("approve");
