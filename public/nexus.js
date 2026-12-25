@@ -77,14 +77,95 @@ function setMode(mode) {
           ? "Native tools"
           : "Tool mode pending";
 }
-async function loadCapabilities(model = "") {
+// Friendly sign-in: when the server has NEXUS_ACCESS_KEY set, the user
+// pastes the key once into the prompt below. It is kept in this browser
+// only (localStorage) and sent as HTTP Basic on API calls, so nobody
+// ever faces the browser's native password dialog. Server gate unchanged.
+function storedAccessKey() {
+  try {
+    return localStorage.getItem("nexus-access-key") || "";
+  } catch {
+    return ""; // storage unavailable (private mode): prompt every load
+  }
+}
+function apiFetch(url, opts = {}) {
+  const key = storedAccessKey();
+  const headers = { ...(opts.headers || {}) };
+  if (key) {
+    let bin = "";
+    for (const b of new TextEncoder().encode("nexus:" + key))
+      bin += String.fromCharCode(b);
+    headers.Authorization = "Basic " + btoa(bin);
+  }
+  return fetch(url, { ...opts, credentials: "same-origin", headers });
+}
+let accessKeyPrompt = null;
+function promptAccessKey() {
+  if (accessKeyPrompt) return accessKeyPrompt;
+  accessKeyPrompt = new Promise((resolve) => {
+    const overlay = document.createElement("div");
+    overlay.className = "nexus-login-overlay";
+    const card = document.createElement("form");
+    card.className = "nexus-login-card";
+    const title = document.createElement("strong");
+    title.textContent = "Welcome to Nexus";
+    const text = document.createElement("p");
+    text.textContent =
+      "This Nexus is protected by an access key. Paste the key from \u201Cnpm run setup\u201D (or given by the owner) — it stays in this browser only.";
+    const input = document.createElement("input");
+    input.type = "password";
+    input.autocomplete = "current-password";
+    input.placeholder = "Access key";
+    input.setAttribute("aria-label", "Access key");
+    const buttons = document.createElement("div");
+    buttons.className = "nexus-login-buttons";
+    const cancel = document.createElement("button");
+    cancel.type = "button";
+    cancel.textContent = "Not now";
+    const unlock = document.createElement("button");
+    unlock.type = "submit";
+    unlock.className = "is-unlock";
+    unlock.textContent = "Unlock";
+    buttons.append(cancel, unlock);
+    card.append(title, text, input, buttons);
+    overlay.append(card);
+    (document.getElementById("nexus-root") || document.body).append(overlay);
+    const finish = (value) => {
+      overlay.remove();
+      accessKeyPrompt = null;
+      resolve(value);
+    };
+    cancel.onclick = () => finish("");
+    card.onsubmit = (ev) => {
+      ev.preventDefault();
+      const value = input.value.trim();
+      if (!value) {
+        input.focus();
+        return;
+      }
+      try {
+        localStorage.setItem("nexus-access-key", value);
+      } catch {
+        /* storage unavailable: key applies to this tab only via prompt */
+      }
+      finish(value);
+    };
+    requestAnimationFrame(() => input.focus());
+  });
+  return accessKeyPrompt;
+}
+async function loadCapabilities(model = "", retry = false) {
   const revision = ++modeRevision;
   try {
-    const response = await fetch(
+    const response = await apiFetch(
       "/api/session?model=" + encodeURIComponent(model),
-      { headers: { "X-Nexus": "1" }, credentials: "same-origin" },
+      { headers: { "X-Nexus": "1" } },
     );
-    if (response.status === 401) throw Error("401");
+    if (response.status === 401) {
+      if (!retry && (await promptAccessKey()))
+        return loadCapabilities(model, true);
+      throw Error("401");
+    }
     const {capabilities:c, tools} = await response.json();
     if (!c) throw Error();
     if (revision === modeRevision) setMode(c.toolMode);
@@ -113,7 +194,7 @@ async function loadCapabilities(model = "") {
   } catch (e) {
     details.textContent =
       e?.message === "401"
-        ? "Sign-in required. Reload and enter the Nexus access key when prompted."
+        ? "Sign-in required. Enter the Nexus access key to continue."
         : "Capabilities unavailable.";
   }
 }
@@ -349,7 +430,7 @@ function showApprovalCard(approval, feedEl) {
     rejectBtn.disabled = true;
     status.textContent = decision === "approve" ? "Running the approved action…" : "Rejecting…";
     try {
-      const r = await fetch("/api/connectors/approve", {
+      const r = await apiFetch("/api/connectors/approve", {
         method: "POST",
         credentials: "same-origin",
         headers: { "X-Nexus": "1", "Content-Type": "application/json" },
@@ -501,7 +582,7 @@ window.nexusChat = async (id, update, body) => {
     );
     const serialized = JSON.stringify({ ...withImages(body, images), stream: true });
     if(new TextEncoder().encode(serialized).length>4194304) throw Error('Chat exceeds 4 MiB. Remove images or narrow the ZIP; the manifest was not truncated.');
-    const r = await fetch("/api/guest/chat", {
+    const r = await apiFetch("/api/guest/chat", {
       method: "POST",
       credentials: "same-origin",
       headers: { "X-Nexus": "1", "Content-Type": "application/json" },
@@ -741,7 +822,7 @@ window.nexusFiles = async (files, get, query) => {
         if (!needs(f)) return f;
         const blob = await get(f.id);
         if (!blob) throw Error("Please reattach " + f.name);
-        const r = await fetch("/api/guest/upload", {
+        const r = await apiFetch("/api/guest/upload", {
           method: "POST",
           credentials: "same-origin",
           body: blob,
@@ -839,7 +920,7 @@ window.nexusPoll = async ({ kind, id }) => {
     for (let i = 0; i < 150; i++) {
       await new Promise((r) => setTimeout(r, Math.min(5000, 1500 + i * 300)));
       if (!msg.isConnected) return;
-      const r = await fetch(
+      const r = await apiFetch(
         "/api/guest/media?" + new URLSearchParams({ id, kind }),
         { headers: { "X-Nexus": "1" }, credentials: "same-origin", signal: AbortSignal.timeout(30000) },
       );
@@ -976,7 +1057,7 @@ window.nexusPoll = async ({ kind, id }) => {
     };
     const load = async () => {
       try {
-        render(await (await fetch("/api/connectors/status", { credentials: "same-origin" })).json());
+        render(await (await apiFetch("/api/connectors/status", { credentials: "same-origin" })).json());
       } catch {
         panel.querySelector(".nexus-connector-foot").textContent =
           "Connector status unavailable.";
@@ -1070,7 +1151,7 @@ window.nexusPoll = async ({ kind, id }) => {
         childList: true,
         subtree: true,
       });
-    fetch("/api/session", { headers: { "X-Nexus": "1" }, credentials: "same-origin" })
+    apiFetch("/api/session", { headers: { "X-Nexus": "1" }, credentials: "same-origin" })
       .then((r) => r.json())
       .then((s) => {
         sessionKeys = Array.isArray(s.keys) ? s.keys : [];
@@ -1205,7 +1286,7 @@ window.nexusPoll = async ({ kind, id }) => {
       button.textContent = "Sending via Nexus server…";
       showResult(el("p", { class: "nexus-tools-status" }, "Sending…"));
       try {
-        const r = await fetch("/api/tools/bridge", {
+        const r = await apiFetch("/api/tools/bridge", {
           method: "POST",
           credentials: "same-origin",
           headers: { "X-Nexus": "1", "Content-Type": "application/json" },
