@@ -106,6 +106,35 @@ test("access and Arena mapping", () => {
       s === "test",
     );
   delete process.env.NEXUS_ACCESS_KEY;
+  // Production fails closed without a configured key (both signals).
+  for (const name of ["NODE_ENV", "VERCEL_ENV"]) {
+    const saved = process.env[name];
+    delete process.env[name];
+    process.env[name] = "production";
+    const blocked = response();
+    assert.equal(allowed({ headers: {} }, blocked), false, name);
+    assert.equal(blocked.statusCode, 503, name);
+    process.env.NEXUS_ACCESS_KEY = "test";
+    const denied = response();
+    assert.equal(allowed({ headers: {} }, denied), false, name);
+    assert.equal(denied.statusCode, 401, name);
+    assert.equal(
+      allowed(
+        {
+          headers: {
+            authorization:
+              "Basic " + Buffer.from("nexus:test").toString("base64"),
+          },
+        },
+        response(),
+      ),
+      true,
+      name,
+    );
+    delete process.env.NEXUS_ACCESS_KEY;
+    if (saved === undefined) delete process.env[name];
+    else process.env[name] = saved;
+  }
   process.env.ARENA_API_KEY = ' "Bearer abcdefgh" ';
   assert.equal(credentials(r).key.length, 8);
   failure(r, 402);
@@ -235,6 +264,7 @@ test("upload and fallback chat", async (t) => {
   assert.equal((await call(chat, { body })).statusCode, 422);
 });
 import { limited } from "../src/lib/http.mjs";
+import { consumeApproval } from "../src/lib/connectors.mjs";
 test("HTML file requests receive the 4000-token Arena cap budget and complete a downloadable artifact", async (t) => {
   process.env.ARENA_API_KEY = "fixture";
   t.after(() => delete process.env.ARENA_API_KEY);
@@ -446,4 +476,119 @@ test("lightweight converter identifies itself and processor can be disabled", as
   t.after(() => delete process.env.NEXUS_PROCESSOR);
   assert.equal((await call(convert, req)).statusCode, 501);
   assert.equal((await call(session, { method: "GET" })).data.processor, false);
+});
+
+// Follow-up file actions ("now commit/deploy it") must receive the
+// conversation's earlier files, gated behind approval, for every
+// commit/deploy connector — not only GitHub/Vercel.
+test("chat passes prior files to commit_to_gitlab follow-ups", async (t) => {
+  process.env.ARENA_API_KEY = "fixture";
+  process.env.GITLAB_TOKEN = "gl-test";
+  t.after(() => {
+    delete process.env.ARENA_API_KEY;
+    delete process.env.GITLAB_TOKEN;
+  });
+  const gitlabCalls = [];
+  let approvalId = null;
+  t.mock.method(globalThis, "fetch", async (url, opts = {}) => {
+    const u = String(url);
+    if (u.includes("gitlab.com")) {
+      gitlabCalls.push({ url: u, method: opts.method || "GET", body: opts.body });
+      if (u.includes("/repository/files/index.html") && (opts.method || "GET") === "GET")
+        return Response.json({ message: "404 File Not Found" }, { status: 404 });
+      if (u.includes("/repository/files/index.html"))
+        return Response.json({ web_url: "https://gitlab.com/grp/proj/-/blob/main/index.html" }, { status: 201 });
+      if (u.endsWith("/api/v4/projects/grp%2Fproj"))
+        return Response.json({ default_branch: "main", path_with_namespace: "grp/proj" });
+      throw Error("unexpected gitlab " + u);
+    }
+    const payload = JSON.parse(opts.body);
+    const toolMsg = (payload.messages || []).find((m) => m.role === "tool");
+    if (toolMsg) {
+      const parsed = JSON.parse(toolMsg.content);
+      approvalId = parsed.approvalId;
+      assert.equal(parsed.approval_required, true);
+      return Response.json({ model: "mock", choices: [{ message: { content: "Awaiting your confirmation." } }] });
+    }
+    return Response.json({
+      model: "mock",
+      choices: [{
+        message: {
+          content: null,
+          tool_calls: [{
+            id: "c1",
+            type: "function",
+            function: { name: "commit_to_gitlab", arguments: JSON.stringify({ project: "grp/proj", files: [{ name: "index.html" }] }) },
+          }],
+        },
+      }],
+    });
+  });
+  const result = await call(chat, {
+    body: {
+      model: "mock",
+      messages: [{ role: "user", content: "now commit it to GitLab" }],
+      outputs: [{ name: "index.html", data: Buffer.from("<h1>Hi</h1>").toString("base64") }],
+    },
+  });
+  assert.equal(result.statusCode, 200);
+  assert.ok(approvalId, "commit must wait behind approval");
+  assert.equal(gitlabCalls.length, 0, "nothing committed before approval");
+  const done = await consumeApproval(approvalId, "approve");
+  assert.match(done.result.committed, /grp\/proj@main/);
+  assert.ok(gitlabCalls.length >= 2);
+  const post = gitlabCalls.find((c) => c.method === "POST" && c.url.includes("/repository/files/index.html"));
+  assert.equal(Buffer.from(JSON.parse(post.body).content, "base64").toString(), "<h1>Hi</h1>");
+});
+
+test("chat passes prior files to deploy_to_netlify follow-ups", async (t) => {
+  process.env.ARENA_API_KEY = "fixture";
+  process.env.NETLIFY_AUTH_TOKEN = "nt-test";
+  process.env.NETLIFY_SITE_ID = "site-9";
+  t.after(() => {
+    delete process.env.ARENA_API_KEY;
+    delete process.env.NETLIFY_AUTH_TOKEN;
+    delete process.env.NETLIFY_SITE_ID;
+  });
+  const netlifyCalls = [];
+  let approvalId = null;
+  t.mock.method(globalThis, "fetch", async (url, opts = {}) => {
+    const u = String(url);
+    if (u.includes("netlify.com")) {
+      netlifyCalls.push({ url: u, method: opts.method || "GET" });
+      return Response.json({ id: "dep1", ssl_url: "mysite.netlify.app", state: "ready" }, { status: 201 });
+    }
+    const payload = JSON.parse(opts.body);
+    const toolMsg = (payload.messages || []).find((m) => m.role === "tool");
+    if (toolMsg) {
+      approvalId = JSON.parse(toolMsg.content).approvalId;
+      return Response.json({ model: "mock", choices: [{ message: { content: "Awaiting your confirmation." } }] });
+    }
+    return Response.json({
+      model: "mock",
+      choices: [{
+        message: {
+          content: null,
+          tool_calls: [{
+            id: "c2",
+            type: "function",
+            function: { name: "deploy_to_netlify", arguments: JSON.stringify({ files: [{ name: "index.html" }] }) },
+          }],
+        },
+      }],
+    });
+  });
+  const result = await call(chat, {
+    body: {
+      model: "mock",
+      messages: [{ role: "user", content: "now deploy it to Netlify" }],
+      outputs: [{ name: "index.html", data: Buffer.from("<h1>Ship it</h1>").toString("base64") }],
+    },
+  });
+  assert.equal(result.statusCode, 200);
+  assert.ok(approvalId, "deploy must wait behind approval");
+  assert.equal(netlifyCalls.length, 0, "nothing deployed before approval");
+  const done = await consumeApproval(approvalId, "approve");
+  assert.equal(done.result.url, "https://mysite.netlify.app");
+  assert.equal(netlifyCalls.length, 1);
 });

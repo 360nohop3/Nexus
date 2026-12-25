@@ -1,8 +1,21 @@
 import { timingSafeEqual } from "node:crypto";
+// Production must never run open: every API route behind allowed()
+// spends provider money (Arena chat/models, media, uploads, provider
+// proxies, connector tokens), so without a configured key they are
+// disabled outright. Local development (next dev) stays open unless
+// NEXUS_REQUIRE_ACCESS_KEY=1. The /api/health probe is the only
+// unauthenticated route: it calls no provider and uses no token.
+const isProduction = () =>
+  process.env.VERCEL_ENV === "production" ||
+  process.env.NODE_ENV === "production";
+
 export function allowed(req, res) {
   const key = process.env.NEXUS_ACCESS_KEY;
   res.setHeader("Cache-Control", "no-store");
-  if (!key && process.env.NEXUS_REQUIRE_ACCESS_KEY === "1") {
+  if (
+    !key &&
+    (process.env.NEXUS_REQUIRE_ACCESS_KEY === "1" || isProduction())
+  ) {
     res
       .status(503)
       .json({

@@ -1053,6 +1053,102 @@ body > #nexus-files-toggle {
   }
 }
 
+/* Write-confirmation card (server-enforced approvals): shown in the
+   answer when a connector write is waiting for the user's click. */
+.nexus-approval-card {
+  border: 1px solid #ffffff2e;
+  border-radius: 14px;
+  background: #000000;
+  color: #eef2f8;
+  padding: 14px 16px;
+  margin: 10px 0;
+  font: 14px/1.5 Geist, system-ui, sans-serif;
+  max-width: 560px;
+}
+.nexus-approval-card strong {
+  font-size: 15px;
+}
+.nexus-approval-target {
+  margin: 6px 0 0;
+  color: #dbe4f0;
+  overflow-wrap: anywhere;
+}
+.nexus-approval-card ul {
+  margin: 8px 0 0;
+  padding-left: 18px;
+  color: #93a0b4;
+  font-size: 12.5px;
+  overflow-wrap: anywhere;
+}
+.nexus-approval-meta {
+  margin: 10px 0 0;
+  color: #93a0b4;
+  font-size: 11.5px;
+}
+.nexus-approval-buttons {
+  display: flex;
+  gap: 10px;
+  margin-top: 12px;
+}
+.nexus-approval-buttons button {
+  flex: 1;
+  min-height: 40px;
+  border-radius: 10px;
+  border: 1px solid #ffffff2e;
+  background: #ffffff0a;
+  color: #dbe4f0;
+  font: 600 14px Geist, system-ui, sans-serif;
+  cursor: pointer;
+  padding: 0 14px;
+}
+.nexus-approval-buttons button.is-approve {
+  background: #2f6bff;
+  border-color: #2f6bff;
+  color: #ffffff;
+}
+.nexus-approval-buttons button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.nexus-approval-status {
+  margin: 10px 0 0;
+  font-size: 13px;
+  color: #dbe4f0;
+  overflow-wrap: anywhere;
+}
+.nexus-approval-status:empty {
+  display: none;
+}
+.nexus-approval-card.is-done {
+  border-color: #4ade8066;
+}
+.nexus-approval-card.is-failed {
+  border-color: #f8717166;
+}
+#nexus-root:has(.app.light) .nexus-approval-card {
+  background: #ffffff;
+  border-color: #0b12201f;
+  color: #0b1220;
+}
+#nexus-root:has(.app.light) .nexus-approval-target,
+#nexus-root:has(.app.light) .nexus-approval-status {
+  color: #263449;
+}
+#nexus-root:has(.app.light) .nexus-approval-card ul,
+#nexus-root:has(.app.light) .nexus-approval-meta {
+  color: #5b6b82;
+}
+#nexus-root:has(.app.light) .nexus-approval-buttons button {
+  border-color: #0b122026;
+  background: #0b122008;
+  color: #263449;
+}
+#nexus-root:has(.app.light) .nexus-approval-buttons button.is-approve {
+  background: #2f6bff;
+  border-color: #2f6bff;
+  color: #ffffff;
+}
+
 /* Tool status chips on the Tools cards: what each tool needs to run.
    Runs in browser (local) is muted, your key/endpoint is flagged, and a
    configured server key is highlighted. */
