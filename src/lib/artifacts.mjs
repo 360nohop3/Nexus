@@ -2,6 +2,52 @@ import { makeZip, MAX_ARTIFACT_BYTES } from "./sections.mjs";
 import { string, tool } from "./core.mjs";
 import { fail } from "./web.mjs";
 
+const REGEX_FLAGS = new Set(["g", "i", "m", "s", "u", "y"]);
+
+function regexTest({ pattern, text, flags = "i" }) {
+  const pat = String(pattern ?? "");
+  const body = String(text ?? "");
+  if (!pat || pat.length > 500)
+    fail("Pattern must be 1-500 characters.");
+  if (body.length > 20000)
+    fail("Text must be at most 20000 characters.");
+  const flagSet = [
+    ...new Set(
+      String(flags ?? "i")
+        .toLowerCase()
+        .split("")
+        .filter((f) => REGEX_FLAGS.has(f)),
+    ),
+  ].join("");
+  let re;
+  try {
+    re = new RegExp(pat, flagSet);
+  } catch (error) {
+    fail(`Invalid pattern: ${error.message}`);
+  }
+  const matches = [];
+  if (re.global || re.sticky) {
+    const guard = re.sticky ? 100 : 1000;
+    let n = 0;
+    let m;
+    while ((m = re.exec(body)) && n < guard) {
+      matches.push({ match: m[0], index: m.index });
+      if (m[0] === "") re.lastIndex += 1;
+      n += 1;
+    }
+    if (n >= guard) matches.push({ match: "...truncated", index: -1 });
+  } else {
+    const m = re.exec(body);
+    if (m) matches.push({ match: m[0], index: m.index });
+  }
+  return {
+    summary: `${matches.length} match(es) for /${pat}/${flagSet} in ${body.length} characters`,
+    pattern: pat,
+    flags: flagSet,
+    matches,
+  };
+}
+
 const validName = (name) => {
   const value = String(name || "").replaceAll("\\", "/");
   if (
@@ -119,6 +165,17 @@ export const artifactTools = [
         downloaded: true,
       };
     },
+  ),
+  tool(
+    "regex_test",
+    "Test a regular expression against text and report matches with positions. Flags default to i (case-insensitive); pass g for all matches. No approval needed.",
+    {
+      pattern: string(500),
+      text: string(20000),
+      flags: string(10),
+    },
+    ["pattern", "text"],
+    ({ pattern, text, flags }) => regexTest({ pattern, text, flags }),
   ),
 ];
 

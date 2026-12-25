@@ -33,7 +33,7 @@ for(const alternate of [false,true]) test(`budget rejection keeps schemas, negot
   assert.equal(h.requests[0].max_tokens,4000);
   assert.equal(h.requests[1].max_tokens,alternate?undefined:2048);
   assert.equal(h.requests[1].max_completion_tokens,alternate?4000:undefined);
-  assert.ok(h.requests.every(r=>r.tools.length===3));
+  assert.ok(h.requests.every(r=>r.tools.length===4));
   assert.equal(h.events.filter(e=>e.artifact).length,1);
 });
 test('lower cap plus repeated truncation cannot deliver a syntactically valid partial call',async t=>{

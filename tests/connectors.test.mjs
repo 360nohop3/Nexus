@@ -1554,3 +1554,241 @@ test("GitHub issue and fork writes gate until approval is consumed", withEnv(
     }
   },
 ));
+
+const BATCH234_TOOLS = [
+  "list_github_releases",
+  "list_vercel_projects",
+  "list_vercel_deployments",
+  "get_vercel_deployment",
+  "list_netlify_sites",
+  "list_netlify_deploys",
+  "list_render_services",
+  "list_render_deploys",
+  "get_gitlab_project",
+  "list_gitlab_issues",
+  "hf_get_repo_info",
+  "supabase_list_tables",
+  "supabase_list_storage_buckets",
+  "neon_list_tables",
+  "sentry_get_issue",
+  "cloudflare_list_zones",
+  "regex_test",
+];
+
+test(
+  "Batch 2-4 tools register only when their connector is configured",
+  withEnv(clearConnectorEnvs(), async () => {
+    const off = registry("").map((t) => t.spec.function.name);
+    for (const name of BATCH234_TOOLS.filter((n) => n !== "regex_test"))
+      assert.equal(off.includes(name), false, name + " must be off without env");
+    assert.equal(off.includes("regex_test"), true, "regex_test is always on");
+    setAllConnectorEnvs();
+    const on = registry("").map((t) => t.spec.function.name);
+    for (const name of BATCH234_TOOLS)
+      assert.equal(on.includes(name), true, name + " must register with env");
+    const diag = toolDiagnostics();
+    for (const name of BATCH234_TOOLS)
+      assert.equal(diag.disabled[name], undefined, name + " enabled in diagnostics");
+  }),
+);
+
+test(
+  "Batch 2-4 read tools map provider responses (mocked endpoints)",
+  withEnv(clearConnectorEnvs(), async () => {
+    setAllConnectorEnvs();
+    const { calls, restore } = mockFetch((call) => {
+      const u = call.url;
+      if (u.startsWith("https://api.github.com/repos/octo/r/releases"))
+        return jsonRes([
+          {
+            tag_name: "v1.2.0",
+            name: "Release 1.2",
+            draft: false,
+            prerelease: false,
+            published_at: "2026-01-02T00:00:00Z",
+            html_url: "https://github.com/octo/r/releases/tag/v1.2.0",
+          },
+        ]);
+      if (u.startsWith("https://api.vercel.com/v9/projects"))
+        return jsonRes({
+          projects: [
+            {
+              id: "prj_1",
+              name: "site",
+              framework: "nextjs",
+              targets: { production: { url: "site.vercel.app" } },
+              updatedAt: 123,
+            },
+          ],
+        });
+      if (u.startsWith("https://api.vercel.com/v6/deployments"))
+        return jsonRes({
+          deployments: [
+            {
+              uid: "dpl_1",
+              name: "site",
+              url: "site-abc.vercel.app",
+              readyState: "READY",
+              target: "production",
+              createdAt: 456,
+            },
+          ],
+        });
+      if (u.startsWith("https://api.vercel.com/v13/deployments/dpl_1"))
+        return jsonRes({
+          id: "dpl_1",
+          name: "site",
+          url: "site-abc.vercel.app",
+          readyState: "READY",
+          readySubstate: "PROMOTED",
+          target: "production",
+          createdAt: 456,
+        });
+      if (u.startsWith("https://api.netlify.com/api/v1/sites?"))
+        return jsonRes([
+          { id: "site-123", name: "mysite", ssl_url: "https://mysite.netlify.app", updated_at: "2026-01-01T00:00:00Z" },
+        ]);
+      if (u.includes("/sites/site-123/deploys"))
+        return jsonRes([
+          { id: "dep-1", state: "ready", ssl_url: "https://mysite.netlify.app", created_at: "2026-01-01T00:00:00Z" },
+        ]);
+      if (u.startsWith("https://api.render.com/v1/services?"))
+        return jsonRes([
+          { cursor: "c1", service: { id: "srv-123", name: "api", type: "web_service", suspended: false, serviceDetails: { url: "https://api.onrender.com" } } },
+        ]);
+      if (u.includes("/services/srv-123/deploys"))
+        return jsonRes([
+          { cursor: "c1", deploy: { id: "dep-r1", status: "live", createdAt: "2026-01-01T00:00:00Z", finishedAt: "2026-01-01T00:02:00Z", trigger: "manual" } },
+        ]);
+      if (u.startsWith("https://gitlab.com/api/v4/projects/group%2Frepo/issues"))
+        return jsonRes([
+          { iid: 3, title: "Fix login", state: "opened", labels: ["bug"], web_url: "https://gitlab.com/group/repo/-/issues/3" },
+        ]);
+      if (u.startsWith("https://gitlab.com/api/v4/projects/group%2Frepo"))
+        return jsonRes({
+          path_with_namespace: "group/repo",
+          name: "Repo",
+          visibility: "private",
+          default_branch: "main",
+          description: "demo",
+          star_count: 2,
+          forks_count: 1,
+          web_url: "https://gitlab.com/group/repo",
+        });
+      if (u.startsWith("https://huggingface.co/api/models/octo/model-x"))
+        return jsonRes({
+          id: "octo/model-x",
+          author: "octo",
+          private: false,
+          downloads: 42,
+          likes: 7,
+          lastModified: "2026-01-01T00:00:00Z",
+          pipeline_tag: "text-generation",
+          tags: ["nlp"],
+        });
+      if (u === "https://proj.supabase.co/rest/v1/")
+        return jsonRes({
+          paths: {
+            "/users": {},
+            "/posts": {},
+            "/rpc/get_posts": {},
+            "/": {},
+          },
+        });
+      if (u === "https://proj.supabase.co/storage/v1/bucket")
+        return jsonRes([{ id: "avatars", name: "avatars", public: true }]);
+      if (u.includes("/shortids/NEXUS-1/"))
+        return jsonRes({ groupId: "999" });
+      if (u.includes("/organizations/acme/issues/999/"))
+        return jsonRes({
+          id: "999",
+          shortId: "NEXUS-1",
+          title: "Boom on login",
+          level: "error",
+          status: "unresolved",
+          count: "12",
+          firstSeen: "2026-01-01T00:00:00Z",
+          lastSeen: "2026-01-02T00:00:00Z",
+          culprit: "login.js in handleLogin",
+          project: { slug: "nexus" },
+          permalink: "https://acme.sentry.io/issues/999/",
+        });
+      if (u.startsWith("https://api.cloudflare.com/client/v4/zones"))
+        return jsonRes({
+          success: true,
+          result: [
+            { id: "zone-1", name: "example.com", status: "active", plan: { name: "Free Website" } },
+          ],
+        });
+      throw Error("unexpected " + call.method + " " + call.url);
+    });
+    try {
+      const reg = registry("");
+      const run = (name, args) =>
+        reg.find((x) => x.spec.function.name === name).run(args, () => {});
+
+      const rel = await run("list_github_releases", { repo: "octo/r" });
+      assert.equal(rel.releases[0].tag, "v1.2.0");
+      assert.equal(rel.repo, "octo/r");
+
+      const vproj = await run("list_vercel_projects", {});
+      assert.equal(vproj.projects[0].name, "site");
+      assert.equal(vproj.projects[0].url, "https://site.vercel.app");
+
+      const vdep = await run("list_vercel_deployments", {});
+      assert.equal(vdep.deployments[0].id, "dpl_1");
+      assert.equal(vdep.deployments[0].state, "READY");
+
+      const vone = await run("get_vercel_deployment", { id: "dpl_1" });
+      assert.equal(vone.deployment.state, "READY");
+      assert.equal(vone.deployment.url, "https://site-abc.vercel.app");
+
+      const nsites = await run("list_netlify_sites", {});
+      assert.equal(nsites.sites[0].id, "site-123");
+      const ndep = await run("list_netlify_deploys", {});
+      assert.equal(ndep.deploys[0].state, "ready");
+
+      const rsvc = await run("list_render_services", {});
+      assert.equal(rsvc.services[0].id, "srv-123");
+      const rdep = await run("list_render_deploys", {});
+      assert.equal(rdep.deploys[0].status, "live");
+
+      const glp = await run("get_gitlab_project", { project: "group/repo" });
+      assert.equal(glp.project.path, "group/repo");
+      assert.equal(glp.project.defaultBranch, "main");
+      const gli = await run("list_gitlab_issues", { project: "group/repo" });
+      assert.equal(gli.issues[0].iid, 3);
+      assert.deepEqual(gli.issues[0].labels, ["bug"]);
+
+      const hf = await run("hf_get_repo_info", { id: "octo/model-x" });
+      assert.equal(hf.repo.downloads, 42);
+      assert.equal(hf.repo.pipelineTag, "text-generation");
+
+      const sbt = await run("supabase_list_tables", {});
+      assert.deepEqual(sbt.tables, ["posts", "users"]);
+      const sbb = await run("supabase_list_storage_buckets", {});
+      assert.equal(sbb.buckets[0].public, true);
+
+      const se = await run("sentry_get_issue", { issueId: "NEXUS-1" });
+      assert.equal(se.issue.id, "999");
+      assert.equal(se.issue.project, "nexus");
+
+      const cfz = await run("cloudflare_list_zones", {});
+      assert.equal(cfz.zones[0].name, "example.com");
+      assert.equal(cfz.zones[0].plan, "Free Website");
+
+      const rx = await run("regex_test", {
+        pattern: "a\\d+",
+        text: "x a12 y a3",
+        flags: "gi",
+      });
+      assert.deepEqual(rx.matches, [
+        { match: "a12", index: 2 },
+        { match: "a3", index: 8 },
+      ]);
+      assert.ok(calls.length >= 14);
+    } finally {
+      restore();
+    }
+  }),
+);

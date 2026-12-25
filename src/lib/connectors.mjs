@@ -552,6 +552,372 @@ export async function forkGitHubRepo({ token, owner, repo, organization }) {
   };
 }
 
+// --- Read helpers for tools 34-50 (deploy platforms, hosts, data) ----------
+
+const bearerJson = (token) => ({
+  Authorization: `Bearer ${token}`,
+  "Content-Type": "application/json",
+});
+
+export async function listGitHubReleases({ token, owner, repo, limit = 20 }) {
+  ghRepoOrFail(owner, repo);
+  const perPage = ghLimitOrFail(limit);
+  const releases = await gh(
+    token,
+    `/repos/${owner}/${repo}/releases?per_page=${perPage}`,
+  );
+  const mapped = (Array.isArray(releases) ? releases : []).map((r) => ({
+    tag: r.tag_name || null,
+    name: r.name || null,
+    draft: !!r.draft,
+    prerelease: !!r.prerelease,
+    publishedAt: r.published_at || null,
+    url: r.html_url || null,
+  }));
+  return {
+    summary: `${mapped.length} release(s) in ${owner}/${repo}`,
+    repo: `${owner}/${repo}`,
+    releases: mapped,
+  };
+}
+
+export async function listVercelProjects({ token, teamId, limit = 20 }) {
+  const lim = ghLimitOrFail(limit);
+  const team = teamId ? `&teamId=${encodeURIComponent(teamId)}` : "";
+  const data = await apiJson(
+    `https://api.vercel.com/v9/projects?limit=${lim}${team}`,
+    { label: "Vercel", headers: bearerJson(token) },
+  );
+  const projects = (Array.isArray(data?.projects) ? data.projects : []).map(
+    (p) => ({
+      id: p.id,
+      name: p.name,
+      framework: p.framework || null,
+      url: p.targets?.production?.url
+        ? `https://${p.targets.production.url}`
+        : null,
+      updatedAt: p.updatedAt || null,
+    }),
+  );
+  return { summary: `${projects.length} Vercel project(s)`, projects };
+}
+
+export async function listVercelDeployments({ token, teamId, projectId, limit = 20 }) {
+  const lim = ghLimitOrFail(limit);
+  const params = new URLSearchParams({ limit: String(lim) });
+  if (teamId) params.set("teamId", teamId);
+  if (String(projectId || "").trim())
+    params.set("projectId", String(projectId).trim().slice(0, 100));
+  const data = await apiJson(
+    `https://api.vercel.com/v6/deployments?${params}`,
+    { label: "Vercel", headers: bearerJson(token) },
+  );
+  const deployments = (
+    Array.isArray(data?.deployments) ? data.deployments : []
+  ).map((d) => ({
+    id: d.uid || d.id,
+    name: d.name || null,
+    url: d.url ? `https://${d.url}` : null,
+    state: d.readyState || null,
+    target: d.target || null,
+    createdAt: d.createdAt || null,
+  }));
+  return {
+    summary: `${deployments.length} Vercel deployment(s)${projectId ? ` for project ${projectId}` : ""}`,
+    deployments,
+  };
+}
+
+export async function getVercelDeployment({ token, teamId, id }) {
+  const key = String(id || "").trim().slice(0, 300);
+  if (!key) fail("Provide a Vercel deployment id or URL.");
+  const team = teamId ? `?teamId=${encodeURIComponent(teamId)}` : "";
+  const d = await apiJson(
+    `https://api.vercel.com/v13/deployments/${encodeURIComponent(key)}${team}`,
+    { label: "Vercel", headers: bearerJson(token) },
+  );
+  return {
+    summary: `Vercel deployment ${d.id} (${d.name || "unnamed"}) is ${d.readyState || "unknown"}${d.target ? ` (${d.target})` : ""}`,
+    deployment: {
+      id: d.id,
+      name: d.name || null,
+      url: d.url ? `https://${d.url}` : null,
+      state: d.readyState || null,
+      substate: d.readySubstate || null,
+      target: d.target || null,
+      createdAt: d.createdAt || null,
+    },
+  };
+}
+
+export async function listNetlifySites({ token, limit = 20 }) {
+  const lim = ghLimitOrFail(limit);
+  const data = await apiJson(
+    `https://api.netlify.com/api/v1/sites?per_page=${lim}`,
+    { label: "Netlify", headers: { Authorization: `Bearer ${token}` } },
+  );
+  const sites = (Array.isArray(data) ? data : []).map((s) => ({
+    id: s.id,
+    name: s.name || null,
+    url: s.ssl_url || s.url || null,
+    updatedAt: s.updated_at || null,
+  }));
+  return { summary: `${sites.length} Netlify site(s)`, sites };
+}
+
+export async function listNetlifyDeploys({ token, siteId, limit = 20 }) {
+  const site = String(siteId || "").trim();
+  if (!site)
+    fail("No Netlify site id. Pass siteId or set NETLIFY_SITE_ID on the server.");
+  const lim = ghLimitOrFail(limit);
+  const data = await apiJson(
+    `https://api.netlify.com/api/v1/sites/${encodeURIComponent(site)}/deploys?per_page=${lim}`,
+    { label: "Netlify", headers: { Authorization: `Bearer ${token}` } },
+  );
+  const deploys = (Array.isArray(data) ? data : []).map((d) => ({
+    id: d.id,
+    state: d.state || d.status || null,
+    url: d.ssl_url || d.url || null,
+    createdAt: d.created_at || null,
+  }));
+  return {
+    summary: `${deploys.length} Netlify deploy(s) for site ${site}`,
+    siteId: site,
+    deploys,
+  };
+}
+
+export async function listRenderServices({ token, limit = 20 }) {
+  const lim = ghLimitOrFail(limit);
+  const data = await apiJson(
+    `https://api.render.com/v1/services?limit=${lim}`,
+    { label: "Render", headers: bearerJson(token) },
+  );
+  const services = (Array.isArray(data) ? data : []).map((e) => {
+    const s = e?.service || e || {};
+    return {
+      id: s.id || null,
+      name: s.name || null,
+      type: s.type || null,
+      suspended: !!s.suspended,
+      url: s.serviceDetails?.url || null,
+    };
+  });
+  return { summary: `${services.length} Render service(s)`, services };
+}
+
+export async function listRenderDeploys({ token, serviceId, limit = 20 }) {
+  const svc = String(serviceId || "").trim();
+  if (!svc)
+    fail("No Render service id. Pass serviceId or set RENDER_SERVICE_ID on the server.");
+  const lim = ghLimitOrFail(limit);
+  const data = await apiJson(
+    `https://api.render.com/v1/services/${encodeURIComponent(svc)}/deploys?limit=${lim}`,
+    { label: "Render", headers: bearerJson(token) },
+  );
+  const deploys = (Array.isArray(data) ? data : []).map((e) => {
+    const d = e?.deploy || e || {};
+    return {
+      id: d.id || null,
+      status: d.status || null,
+      createdAt: d.createdAt || null,
+      finishedAt: d.finishedAt || null,
+      trigger: d.trigger || null,
+    };
+  });
+  return {
+    summary: `${deploys.length} Render deploy(s) for service ${svc}`,
+    serviceId: svc,
+    deploys,
+  };
+}
+
+function glProjectOrFail(project) {
+  const target = String(project || "").trim();
+  if (!(/^\d+$/.test(target) || /^[\w.-]+(?:\/[\w.-]+)+$/.test(target)))
+    fail("Invalid GitLab project. Use a path like group/subgroup/repo or its numeric id.");
+  return target;
+}
+
+export async function getGitLabProject({ token, base, project }) {
+  const target = glProjectOrFail(project);
+  const p = await gl(token, base, `/api/v4/projects/${encodeURIComponent(target)}`);
+  return {
+    summary: `${p.path_with_namespace}: ${p.visibility || "?"} project, default branch ${p.default_branch || "main"}`,
+    project: {
+      path: p.path_with_namespace || target,
+      name: p.name || null,
+      visibility: p.visibility || null,
+      defaultBranch: p.default_branch || null,
+      description: String(p.description || "").slice(0, 500) || null,
+      stars: p.star_count ?? null,
+      forks: p.forks_count ?? null,
+      url: p.web_url || null,
+    },
+  };
+}
+
+export async function listGitLabIssues({ token, base, project, state = "opened", limit = 20 }) {
+  const target = glProjectOrFail(project);
+  if (!["opened", "closed", "all"].includes(state))
+    fail("Issue state must be opened, closed or all.");
+  const perPage = ghLimitOrFail(limit);
+  const data = await gl(
+    token,
+    base,
+    `/api/v4/projects/${encodeURIComponent(target)}/issues?state=${state}&per_page=${perPage}`,
+  );
+  const issues = (Array.isArray(data) ? data : []).map((i) => ({
+    iid: i.iid,
+    title: String(i.title || "").slice(0, 300),
+    state: i.state || null,
+    labels: (i.labels || []).map((l) => String(l).slice(0, 60)),
+    url: i.web_url || null,
+  }));
+  return {
+    summary: `${issues.length} ${state} issue(s) in GitLab project ${target}`,
+    project: target,
+    issues,
+  };
+}
+
+export async function hfGetRepoInfo({ token, id, kind = "model" }) {
+  const endpoint = HF_KINDS[kind];
+  if (!endpoint) fail("Kind must be model, dataset or space.");
+  const repoId = String(id || "").trim();
+  if (
+    !/^[\w.-]+(\/[\w.-]+)?$/.test(repoId) ||
+    /(^|\/)\.\.?($|\/)/.test(repoId)
+  )
+    fail("Invalid Hugging Face repo id. Use name or owner/name with letters, digits, dots, hyphens or underscores.");
+  const data = await apiJson(
+    `https://huggingface.co/api/${endpoint}/${repoId.split("/").map(encodeURIComponent).join("/")}`,
+    { label: "Hugging Face", headers: { Authorization: `Bearer ${token}` } },
+  );
+  return {
+    summary: `${kind} ${data?.id || repoId} on Hugging Face`,
+    repo: {
+      id: data?.id || repoId,
+      kind,
+      author: data?.author || null,
+      private: !!data?.private,
+      downloads: data?.downloads ?? null,
+      likes: data?.likes ?? null,
+      lastModified: data?.lastModified || null,
+      pipelineTag: data?.pipeline_tag || null,
+      tags: (Array.isArray(data?.tags) ? data.tags : [])
+        .slice(0, 20)
+        .map((t) => String(t).slice(0, 80)),
+      url: `https://huggingface.co/${endpoint}/${repoId}`,
+    },
+  };
+}
+
+export async function listSupabaseTables({ url, key }) {
+  const origin = supabaseOrigin(url);
+  const data = await apiJson(`${origin}/rest/v1/`, {
+    label: "Supabase",
+    headers: sbHeaders(key),
+  });
+  const paths =
+    data?.paths && typeof data.paths === "object" ? Object.keys(data.paths) : [];
+  const tables = paths
+    .filter((p) => p.startsWith("/") && p.length > 1 && !p.startsWith("/rpc/"))
+    .map((p) => p.slice(1))
+    .filter((n) => /^[\w-]+$/.test(n))
+    .sort();
+  return {
+    summary: `${tables.length} table/view path(s) exposed by PostgREST`,
+    tables,
+  };
+}
+
+export async function listSupabaseStorageBuckets({ url, key }) {
+  const origin = supabaseOrigin(url);
+  const data = await apiJson(`${origin}/storage/v1/bucket`, {
+    label: "Supabase",
+    headers: sbHeaders(key),
+  });
+  const buckets = (Array.isArray(data) ? data : []).map((b) => ({
+    id: b.id || null,
+    name: b.name || null,
+    public: !!b.public,
+  }));
+  return { summary: `${buckets.length} Supabase storage bucket(s)`, buckets };
+}
+
+export async function listNeonTables({ connectionString }) {
+  const r = await neonSql({
+    connectionString,
+    query:
+      "SELECT table_schema, table_name FROM information_schema.tables WHERE table_schema NOT IN ('pg_catalog', 'information_schema') ORDER BY table_schema, table_name",
+    params: [],
+  });
+  const tables = (r.rows || []).map(
+    (row) => `${row.table_schema}.${row.table_name}`,
+  );
+  return {
+    summary: `${tables.length} table(s) in the Neon database`,
+    tables,
+    rowCount: r.rowCount,
+  };
+}
+
+export async function getSentryIssue({ token, org, issueId }) {
+  if (!String(org || "").trim()) fail("Set SENTRY_ORG on the server to use Sentry.");
+  const id = String(issueId || "").trim();
+  if (!/^[A-Za-z0-9_-]{1,80}$/.test(id))
+    fail("Provide a valid Sentry issue id or short id.");
+  let targetId = id;
+  if (/^[A-Za-z][A-Za-z0-9_-]*-[A-Za-z0-9]+$/.test(id)) {
+    try {
+      const short = await apiJson(
+        `https://sentry.io/api/0/organizations/${encodeURIComponent(org)}/shortids/${encodeURIComponent(id)}/`,
+        { label: "Sentry", headers: sentryHeaders(token) },
+      );
+      const gid = short?.groupId || short?.group?.id;
+      if (gid) targetId = String(gid);
+    } catch {
+      targetId = id;
+    }
+  }
+  const i = await apiJson(
+    `https://sentry.io/api/0/organizations/${encodeURIComponent(org)}/issues/${encodeURIComponent(targetId)}/`,
+    { label: "Sentry", headers: sentryHeaders(token) },
+  );
+  return {
+    summary: `Sentry issue ${i?.shortId || id}: ${String(i?.title || "").slice(0, 200)} (${i?.status || "unknown"})`,
+    issue: {
+      id: String(i?.id || id),
+      shortId: i?.shortId || null,
+      title: String(i?.title || "").slice(0, 300),
+      level: i?.level || null,
+      status: i?.status || null,
+      count: i?.count ?? null,
+      firstSeen: i?.firstSeen || null,
+      lastSeen: i?.lastSeen || null,
+      culprit: i?.culprit ? String(i.culprit).slice(0, 200) : null,
+      project: i?.project?.slug || null,
+      url: i?.permalink || null,
+    },
+  };
+}
+
+export async function listCloudflareZones({ token, limit = 20 }) {
+  const lim = ghLimitOrFail(limit);
+  const zones = await cf(token, `/zones?per_page=${lim}`);
+  const mapped = (Array.isArray(zones) ? zones : []).map((z) => ({
+    id: z.id,
+    name: z.name || null,
+    status: z.status || null,
+    plan: z.plan?.name || null,
+  }));
+  return {
+    summary: `${mapped.length} Cloudflare zone(s) visible to this token`,
+    zones: mapped,
+  };
+}
+
 export async function listGitHubIssues({ token, owner, repo, state = "open", limit = 20 }) {
   if (!OWNER_RE.test(owner || "") || !REPO_RE.test(repo || ""))
     fail("Invalid GitHub owner/repo. Use the form owner/name.");
@@ -1619,6 +1985,30 @@ export function connectorTools() {
   if (githubToken()) {
     tools.push(
       tool(
+        "list_github_releases",
+        "List releases of a GitHub repository. Pass repo as owner/name (owner optional). (read-only).",
+        {
+          owner: string(100),
+          repo: string(200),
+          limit: { type: "number" },
+        },
+        ["repo"],
+        async ({ owner, repo, limit }) => {
+          let o = owner;
+          let r = repo;
+          if (!o && typeof r === "string" && r.includes("/")) {
+            const i = r.indexOf("/");
+            o = r.slice(0, i);
+            r = r.slice(i + 1);
+          }
+          return listGitHubReleases({ token: githubToken(), owner: o, repo: r, limit });
+        },
+      ),
+    );
+  }
+  if (githubToken()) {
+    tools.push(
+      tool(
         "create_github_repo",
         "Create a new GitHub repository owned by the connected account. Use when the user asks for a new repo; then commit files with commit_to_github. Never invent a repo that does not exist without this tool.",
         { name: string(100), private: { type: "boolean" } },
@@ -1853,6 +2243,43 @@ export function connectorTools() {
   if (vercelToken()) {
     tools.push(
       tool(
+        "list_vercel_projects",
+        "List Vercel projects visible to the server token (read-only).",
+        { teamId: string(120), limit: { type: "number" } },
+        [],
+        async ({ teamId, limit }) =>
+          listVercelProjects({ token: vercelToken(), teamId, limit }),
+      ),
+      tool(
+        "list_vercel_deployments",
+        "List recent Vercel deployments, optionally for one project id (read-only).",
+        {
+          projectId: string(120),
+          teamId: string(120),
+          limit: { type: "number" },
+        },
+        [],
+        async ({ projectId, teamId, limit }) =>
+          listVercelDeployments({
+            token: vercelToken(),
+            teamId,
+            projectId,
+            limit,
+          }),
+      ),
+      tool(
+        "get_vercel_deployment",
+        "Get status, url and target of one Vercel deployment by id or URL (read-only).",
+        { id: string(300), teamId: string(120) },
+        ["id"],
+        async ({ id, teamId }) =>
+          getVercelDeployment({ token: vercelToken(), teamId, id }),
+      ),
+    );
+  }
+  if (vercelToken()) {
+    tools.push(
+      tool(
         "deploy_to_vercel",
         "Deploy existing conversation files to Vercel as a production website. Files are named as in the Files panel/create_file calls; an index.html at the root is required. Returns the live deployment URL; only report a URL the tool returned.",
         {
@@ -1889,6 +2316,30 @@ export function connectorTools() {
   if (netlifyToken()) {
     tools.push(
       tool(
+        "list_netlify_sites",
+        "List Netlify sites visible to the server token (read-only).",
+        { limit: { type: "number" } },
+        [],
+        async ({ limit }) =>
+          listNetlifySites({ token: netlifyToken(), limit }),
+      ),
+      tool(
+        "list_netlify_deploys",
+        "List recent Netlify deploys for a site (siteId or NETLIFY_SITE_ID) (read-only).",
+        { siteId: string(120), limit: { type: "number" } },
+        [],
+        async ({ siteId, limit }) =>
+          listNetlifyDeploys({
+            token: netlifyToken(),
+            siteId: siteId || netlifySiteId(),
+            limit,
+          }),
+      ),
+    );
+  }
+  if (netlifyToken()) {
+    tools.push(
+      tool(
         "deploy_to_netlify",
         "Deploy existing conversation files to a Netlify site as a ZIP deploy. An index.html at the root is required. Omit siteId to use the server default site (NETLIFY_SITE_ID). Returns the live site URL; only report a URL the tool returned.",
         {
@@ -1918,6 +2369,40 @@ export function connectorTools() {
               }),
           );
         },
+      ),
+    );
+  }
+  if (gitlabToken()) {
+    tools.push(
+      tool(
+        "get_gitlab_project",
+        "Get one GitLab project by path (group/repo) or numeric id (read-only).",
+        { project: string(300) },
+        ["project"],
+        async ({ project }) =>
+          getGitLabProject({
+            token: gitlabToken(),
+            base: gitlabBaseUrl(),
+            project,
+          }),
+      ),
+      tool(
+        "list_gitlab_issues",
+        "List issues in a GitLab project by path (group/repo) or numeric id (read-only).",
+        {
+          project: string(300),
+          state: string(30),
+          limit: { type: "number" },
+        },
+        ["project"],
+        async ({ project, state, limit }) =>
+          listGitLabIssues({
+            token: gitlabToken(),
+            base: gitlabBaseUrl(),
+            project,
+            state,
+            limit,
+          }),
       ),
     );
   }
@@ -1988,6 +2473,32 @@ export function connectorTools() {
               }),
           );
         },
+      ),
+    );
+  }
+  if (supabaseUrl() && supabaseServiceKey()) {
+    tools.push(
+      tool(
+        "supabase_list_tables",
+        "List tables/views exposed by the Supabase PostgREST API (read-only).",
+        {},
+        [],
+        async () =>
+          listSupabaseTables({
+            url: supabaseUrl(),
+            key: supabaseServiceKey(),
+          }),
+      ),
+      tool(
+        "supabase_list_storage_buckets",
+        "List Supabase storage buckets (read-only).",
+        {},
+        [],
+        async () =>
+          listSupabaseStorageBuckets({
+            url: supabaseUrl(),
+            key: supabaseServiceKey(),
+          }),
       ),
     );
   }
@@ -2066,6 +2577,20 @@ export function connectorTools() {
   if (neonConnectionString()) {
     tools.push(
       tool(
+        "neon_list_tables",
+        "List tables in the Neon database (read-only).",
+        {},
+        [],
+        async () =>
+          listNeonTables({
+            connectionString: neonConnectionString(),
+          }),
+      ),
+    );
+  }
+  if (neonConnectionString()) {
+    tools.push(
+      tool(
         "neon_sql",
         "Run ONE SQL statement against the server-configured Neon Postgres database (SELECT, INSERT, UPDATE, DELETE…). No semicolons inside the query; use $1, $2… placeholders and pass values in params. Returns rows/fields/rowCount. Only run writes the user asked for.",
         {
@@ -2108,6 +2633,18 @@ export function connectorTools() {
             execute,
           );
         },
+      ),
+    );
+  }
+  if (cloudflareToken()) {
+    tools.push(
+      tool(
+        "cloudflare_list_zones",
+        "List Cloudflare zones (domains) visible to the server token (read-only).",
+        { limit: { type: "number" } },
+        [],
+        async ({ limit }) =>
+          listCloudflareZones({ token: cloudflareToken(), limit }),
       ),
     );
   }
@@ -2186,6 +2723,22 @@ export function connectorTools() {
   if (sentryToken() && sentryOrg()) {
     tools.push(
       tool(
+        "sentry_get_issue",
+        "Get one Sentry issue by id or short id, e.g. NEXUS-123 (read-only).",
+        { issueId: string(120) },
+        ["issueId"],
+        async ({ issueId }) =>
+          getSentryIssue({
+            token: sentryToken(),
+            org: sentryOrg(),
+            issueId,
+          }),
+      ),
+    );
+  }
+  if (sentryToken() && sentryOrg()) {
+    tools.push(
+      tool(
         "sentry_list_issues",
         "List Sentry issues in the configured organization (default: unresolved). Use when the user asks about production errors or what is breaking. Returns id, title, count and permalink for each issue.",
         {
@@ -2223,6 +2776,30 @@ export function connectorTools() {
   if (renderToken()) {
     tools.push(
       tool(
+        "list_render_services",
+        "List Render services visible to the server token (read-only).",
+        { limit: { type: "number" } },
+        [],
+        async ({ limit }) =>
+          listRenderServices({ token: renderToken(), limit }),
+      ),
+      tool(
+        "list_render_deploys",
+        "List recent Render deploys for a service (serviceId or RENDER_SERVICE_ID) (read-only).",
+        { serviceId: string(120), limit: { type: "number" } },
+        [],
+        async ({ serviceId, limit }) =>
+          listRenderDeploys({
+            token: renderToken(),
+            serviceId: serviceId || renderServiceId(),
+            limit,
+          }),
+      ),
+    );
+  }
+  if (renderToken()) {
+    tools.push(
+      tool(
         "deploy_to_render",
         "Trigger a deploy of an existing Render service (code already connected to Render, e.g. pushed to its GitHub repo) and wait until it is live. Omit serviceId to use the server default service (RENDER_SERVICE_ID). Returns the deploy id/status the tool observed.",
         {
@@ -2251,6 +2828,22 @@ export function connectorTools() {
               }),
           );
         },
+      ),
+    );
+  }
+  if (huggingFaceToken()) {
+    tools.push(
+      tool(
+        "hf_get_repo_info",
+        "Get info about one Hugging Face repo (model, dataset or space) (read-only).",
+        { id: string(200), kind: string(30) },
+        ["id"],
+        async ({ id, kind }) =>
+          hfGetRepoInfo({
+            token: huggingFaceToken(),
+            id,
+            kind: kind || "model",
+          }),
       ),
     );
   }
