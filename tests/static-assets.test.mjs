@@ -40,7 +40,7 @@ test("shell theme is white/blue + AMOLED black and loads after the bundle CSS", 
   );
   assert.match(
     fs.readFileSync("public/sw.js", "utf8"),
-    /nexus-shell-v26-oled-motion/,
+    /nexus-shell-v27-popups-cube/,
   );
   assert.match(
     fs.readFileSync("public/sw.js", "utf8"),
@@ -77,14 +77,16 @@ test("dark surfaces are fully AMOLED black and new entries animate in from blur"
   assert.match(css, /\.app:not\(\.light\) \.sidebar,[^}]*background: #000000;/s);
   assert.doesNotMatch(css, /#050608|#0a0c10|#0a0d12|#05070a/i);
   // Entrance: blurred + faded + raised settling to crisp, reduced-motion safe.
-  assert.match(css, /@keyframes nexus-enter \{[^}]*filter: blur\(12px\)/s);
+  assert.match(css, /@keyframes nexus-enter \{[^}]*filter: blur\(6px\)/s);
   assert.match(css, /@keyframes nexus-enter \{[\s\S]*?to \{\s*opacity: 1;\s*filter: blur\(0\);/s);
-  assert.match(css, /\.app \.nexus-enter \{[^}]*animation: nexus-enter 0\.8s/s);
-  // Streamed prose decodes from blur behind the container. The old
+  assert.match(css, /\.app \.nexus-enter \{[^}]*animation: nexus-enter 0\.55s/s);
+  // No nested blur on streamed prose: double-filtering repainted tokens
+  // blocky mid-stream. One gentle container pass only. The old
   // execution-steps timeline is gone; the live status feed has its own
   // spinner instead.
-  assert.match(css, /@keyframes nexus-decode \{[^}]*filter: blur\(8px\)/s);
-  assert.match(css, /\.app \.nexus-enter \.prose \{[^}]*animation: nexus-decode 0\.8s/s);
+  assert.doesNotMatch(css, /nexus-decode/);
+  assert.match(css, /\.app \.nexus-enter \.prose \{[^}]*animation: none/s);
+  assert.doesNotMatch(css, /@keyframes nexus-enter \{[^}]*scale\(/s);
   assert.match(css, /\.nexus-status-feed \{/s);
   assert.match(css, /@keyframes nexus-spin \{/s);
   assert.doesNotMatch(css, /\.timeline \{/);
@@ -96,7 +98,7 @@ test("dark surfaces are fully AMOLED black and new entries animate in from blur"
   assert.match(js, /classList\.add\("nexus-enter"\)/);
   assert.match(js, /classList\.remove\("nexus-enter"\)/);
   // Inline animation survives React re-renders rewriting className mid-stream.
-  assert.match(js, /entry\.style\.animation =\s*\n?\s*"nexus-enter 0\.8s/s);
+  assert.match(js, /entry\.style\.animation =\s*\n?\s*"nexus-enter 0\.55s/s);
   assert.match(js, /entry\.style\.animation = ""/);
 });
 
@@ -232,4 +234,38 @@ test("OLED theme, rainbow buffering and motion are wired", () => {
   assert.match(js, /nexus-theme-toggle/);
   assert.match(js, /"oled"/);
   assert.match(js, /is-loading/);
+});
+
+test("popup pops, flying send cube and freeze-proof buffering are wired", () => {
+  const css = fs.readFileSync("public/nexus.css", "utf8");
+  const js = fs.readFileSync("public/nexus.js", "utf8");
+  // Popup surfaces: shell dropdowns (add-files/mode/models/workspace),
+  // modals/sheets, toast, and our Files + Connectors panels all pop with
+  // a scale-and-rise; model and workspace dropdowns grow from the corner
+  // nearest their trigger button.
+  assert.match(css, /\.app \.dropdown \{[^}]*nexusPopUp/s);
+  assert.match(css, /\.app \.dropdown\.right-0 \{[^}]*bottom right/s);
+  assert.match(css, /\.app \.dropdown\.below \{[^}]*top left/s);
+  assert.match(css, /\.app \.modal \{[^}]*nexusModalPop/s);
+  assert.match(css, /\.app \.modal\.sheet \{[^}]*nexusSheetIn/s);
+  assert.match(css, /\.app \.backdrop \{[^}]*nexusFadeIn/s);
+  assert.match(css, /#nexus-results:not\(\[hidden\]\) \{[^}]*nexusPopUp/s);
+  assert.match(css, /#nexus-connectors:not\(\[hidden\]\) \{[^}]*nexusPopUp/s);
+  assert.match(css, /\.app\.nexus-theme-pop/s);
+  // Flying send cube: 3D faces in CSS, launch + retarget logic in JS,
+  // strictly black-and-white under OLED, off under reduced motion.
+  assert.match(css, /\.nexus-send-cube \{/);
+  assert.match(css, /\.nexus-cube-face\.is-front \{/);
+  assert.match(css, /html\.nexus-oled \.nexus-cube-face\.is-front/s);
+  assert.match(js, /launchSendCube/);
+  assert.match(js, /nexus-cube-inner/);
+  assert.match(js, /querySelectorAll\("\.question"\)/);
+  // Buffering must stay cheap: no hue-rotate filter stacked on shell
+  // spinners, no box-shadow pulse layered on the sliding spectrum bar.
+  assert.doesNotMatch(css, /\.app \.animate-spin \{[^}]*nexusHue/s);
+  assert.doesNotMatch(css, /nexusBufferSlide[^;]*nexusGlowPulse/s);
+  // Status feed rebuilds are skipped when nothing changed, so the
+  // spinner node (and its animation) is never restarted mid-work.
+  assert.match(js, /_feedSignature/);
+  assert.match(js, /el\.childElementCount/);
 });
