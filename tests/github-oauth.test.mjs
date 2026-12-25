@@ -10,6 +10,7 @@ import {
   GITHUB_TOKEN_COOKIE,
   OAUTH_STATE_COOKIE,
   requestGithubTokenFromRequest,
+  requestOrigin,
   SESSION_COOKIE,
   verifyOAuthState,
 } from "../src/lib/github-oauth.mjs";
@@ -347,3 +348,23 @@ test(
     },
   ),
 );
+
+test("requestOrigin normalizes forwarded proto/host for exact redirect matching", () => {
+  assert.equal(
+    requestOrigin({
+      headers: {
+        "x-forwarded-proto": "HTTPS, https",
+        "x-forwarded-host": "EXAMPLE.vercel.app:443, internal.local",
+      },
+    }),
+    "https://example.vercel.app",
+  );
+  assert.equal(
+    requestOrigin({ headers: { host: "Example.com.:443" }, socket: { encrypted: true } }),
+    "https://example.com",
+  );
+  assert.equal(
+    requestOrigin({ headers: { host: "localhost:3000" } }),
+    "http://localhost:3000",
+  );
+});

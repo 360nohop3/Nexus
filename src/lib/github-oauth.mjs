@@ -197,13 +197,25 @@ export function verifyOAuthState(state, sid) {
 // --- GitHub OAuth endpoints ---------------------------------------------------
 export function requestOrigin(req) {
   const proto =
-    String(req?.headers?.["x-forwarded-proto"] || "").split(",")[0].trim() ||
+    String(req?.headers?.["x-forwarded-proto"] || "")
+      .split(",")[0]
+      .trim()
+      .toLowerCase() ||
     (req?.socket?.encrypted ? "https" : "http");
-  const host = String(
+  // Normalize: GitHub compares redirect_uri exactly, so casing, a
+  // default port, or a trailing dot would all read as a mismatch.
+  let host = String(
     req?.headers?.["x-forwarded-host"] || req?.headers?.host || "localhost:3000",
   )
     .split(",")[0]
-    .trim();
+    .trim()
+    .toLowerCase();
+  if (
+    (proto === "https" && host.endsWith(":443")) ||
+    (proto === "http" && host.endsWith(":80"))
+  )
+    host = host.slice(0, host.lastIndexOf(":"));
+  if (host.endsWith(".")) host = host.slice(0, -1);
   return `${proto}://${host}`;
 }
 
