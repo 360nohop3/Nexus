@@ -101,6 +101,11 @@ test("connector intents: commit/push to GitHub and deploy to Vercel", () => {
   assert.equal(intent("save to github repo octo/site"), "commit_to_github");
   assert.equal(intent("deploy this to vercel"), "deploy_to_vercel");
   assert.equal(intent("deploy site to Vercel please"), "deploy_to_vercel");
+  assert.equal(intent("deploy this site to Netlify"), "deploy_to_netlify");
+  assert.equal(intent("Netlify deploy please"), "deploy_to_netlify");
+  assert.equal(intent("deploy my API to Render"), "deploy_to_render");
+  assert.equal(intent("commit this to GitLab"), "commit_to_gitlab");
+  assert.equal(intent("push it to GitLab please"), "commit_to_gitlab");
   // Questions about the services are not action requests.
   assert.equal(intent("how do I deploy to Vercel"), undefined);
   assert.equal(intent("explain how to commit to GitHub"), undefined);

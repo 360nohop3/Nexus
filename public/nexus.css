@@ -892,6 +892,98 @@ body > #nexus-files-toggle {
   font-size: 12.5px;
   margin-top: 16px;
 }
+#nexus-connectors .nexus-connector-intro {
+  margin-top: 0;
+}
+.nexus-connector-list {
+  list-style: none;
+  margin: 2px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+.nexus-connector {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  padding: 10px 0;
+  border-top: 1px solid #ffffff14;
+}
+.nexus-connector-rank {
+  flex: 0 0 auto;
+  width: 23px;
+  height: 23px;
+  border-radius: 50%;
+  border: 1px solid #ffffff2e;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  font-weight: 700;
+  color: #93a0b4;
+}
+.nexus-connector-body {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 150px;
+  min-width: 0;
+}
+.nexus-connector-body strong {
+  font-size: 14px;
+  font-weight: 600;
+  color: #eef2f8;
+}
+.nexus-connector-body small {
+  font-size: 12px;
+  color: #93a0b4;
+}
+.nexus-connector-status {
+  font-size: 12px;
+  color: #93a0b4;
+  text-align: right;
+}
+.nexus-connector.is-on .nexus-connector-status {
+  color: #4ade80;
+}
+.nexus-connector.is-on .nexus-connector-rank {
+  border-color: #4ade8066;
+  color: #4ade80;
+}
+.nexus-connector-env {
+  flex-basis: 100%;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px;
+  color: #93a0b4;
+  overflow-wrap: anywhere;
+}
+.nexus-connector-env:empty {
+  display: none;
+}
+#nexus-root:has(> .app.light) ~ #nexus-connectors .nexus-connector {
+  border-top-color: #0b122014;
+}
+#nexus-root:has(> .app.light) ~ #nexus-connectors .nexus-connector-body strong {
+  color: #0b1220;
+}
+#nexus-root:has(> .app.light)
+  ~ #nexus-connectors
+  :is(.nexus-connector-body small, .nexus-connector-status, .nexus-connector-env) {
+  color: #5b6b82;
+}
+#nexus-root:has(> .app.light)
+  ~ #nexus-connectors
+  .nexus-connector.is-on
+  .nexus-connector-status {
+  color: #15803d;
+}
+#nexus-root:has(> .app.light)
+  ~ #nexus-connectors
+  .nexus-connector.is-on
+  .nexus-connector-rank {
+  border-color: #15803d66;
+  color: #15803d;
+}
 #nexus-connectors[hidden] {
   display: none;
 }

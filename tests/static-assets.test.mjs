@@ -40,7 +40,7 @@ test("shell theme is white/blue + AMOLED black and loads after the bundle CSS", 
   );
   assert.match(
     fs.readFileSync("public/sw.js", "utf8"),
-    /nexus-shell-v15-toolsbridge/,
+    /nexus-shell-v16-codingconnectors/,
   );
   assert.match(
     fs.readFileSync("public/sw.js", "utf8"),
@@ -108,6 +108,16 @@ test("connectors panel and status endpoint are wired", () => {
   assert.match(css, /#nexus-connectors \{/);
   assert.ok(fs.existsSync("src/pages/api/connectors/status.js"));
   assert.ok(fs.existsSync("src/lib/connectors.mjs"));
+});
+
+test("Top 10 coding connectors panel renders the ranked catalog", () => {
+  const js = fs.readFileSync("public/nexus.js", "utf8");
+  const css = fs.readFileSync("public/nexus.css", "utf8");
+  assert.match(js, /Top 10 coding connectors/);
+  assert.match(js, /nexus-connector-list/);
+  assert.match(js, /data\.connectors/);
+  assert.match(css, /\.nexus-connector-rank/);
+  assert.match(css, /\.nexus-connector\.is-on/);
 });
 
 test("live status feed replaces the old progress timeline", () => {

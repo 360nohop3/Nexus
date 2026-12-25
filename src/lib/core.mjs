@@ -400,6 +400,30 @@ function progressDetail(name, args, narration) {
     summary = clip(args?.repo || "default repo", 80);
   else if (name === "create_github_repo") summary = clip(args?.name, 80);
   else if (name === "deploy_to_vercel") summary = clip(args?.name || "site", 80);
+  else if (name === "list_github_issues")
+    summary = clip(args?.repo || "default repo", 80);
+  else if (name === "deploy_to_netlify")
+    summary = clip(args?.siteId || "default site", 80);
+  else if (name === "deploy_to_render")
+    summary = clip(args?.serviceId || "default service", 80);
+  else if (name === "list_gitlab_projects")
+    summary = clip(args?.search || "all projects", 80);
+  else if (name === "create_gitlab_project")
+    summary = clip(args?.name, 80);
+  else if (name === "commit_to_gitlab") summary = clip(args?.project, 80);
+  else if (name === "supabase_query" || name === "supabase_insert")
+    summary = clip(args?.table, 80);
+  else if (name === "neon_sql")
+    summary = `${String(args?.query || "").split("\n").length} lines of SQL`;
+  else if (name === "cloudflare_list_dns")
+    summary = clip(args?.name || args?.type || "all records", 80);
+  else if (name === "cloudflare_upsert_dns")
+    summary = clip(`${args?.type || ""} ${args?.name || ""}`.trim(), 80);
+  else if (name === "sentry_list_issues") summary = "unresolved issues";
+  else if (name === "sentry_resolve_issue") summary = clip(args?.issueId, 80);
+  else if (name === "hf_search")
+    summary = clip(args?.query || args?.kind || "models", 80);
+  else if (name === "hf_create_repo") summary = clip(args?.name, 80);
   else if (name === "web_search") summary = clip(args?.query, 80);
   else if (name === "fetch_url" || name === "fetch_file") {
     try {
@@ -426,7 +450,8 @@ function progressOutcome(name, data) {
         ? `Found ${data.length} result${data.length === 1 ? "" : "s"}.`
         : "Done.";
   else if (data && typeof data === "object") {
-    if (data.committed) text = String(data.committed);
+    if (typeof data.summary === "string" && data.summary) text = data.summary;
+    else if (data.committed) text = String(data.committed);
     else if (data.deployed) text = String(data.deployed);
     else if (name === "create_file")
       text = `Created ${progressClip(data.name, 80)}${progressBytes(data.bytes)}.`;
@@ -881,7 +906,7 @@ export async function turn(payload, tools, model, emit, available = new Map()) {
               safe: true,
             });
           }
-          if (["create_file", "edit_file", "create_zip", "create_document", "generate_video", "generate_image", "text_to_speech", "commit_to_github", "create_github_repo", "deploy_to_vercel"].includes(c.function.name)) {
+          if (["create_file", "edit_file", "create_zip", "create_document", "generate_video", "generate_image", "text_to_speech", "commit_to_github", "create_github_repo", "deploy_to_vercel", "deploy_to_netlify", "deploy_to_render", "commit_to_gitlab", "create_gitlab_project", "supabase_insert", "neon_sql", "cloudflare_upsert_dns", "sentry_resolve_issue", "hf_create_repo"].includes(c.function.name)) {
             const key = JSON.stringify([c.function.name, Object.entries(args).sort(([a],[b]) => a.localeCompare(b))]);
             if (executed.has(key)) throw streamFailure("DUPLICATE_TOOL", "Duplicate request skipped; check the Files panel.");
             executed.add(key);

@@ -770,9 +770,9 @@ window.nexusPoll = async ({ kind, id }) => {
   }
 };
 
-/* Connectors panel: GitHub/Vercel connection status. Tokens are
-   server-side env configuration; this panel only ever displays boolean
-   status plus the connected account/repo names. */
+/* Connectors panel: the Top 10 coding connectors and their connection
+   status. Tokens are server-side env configuration; this panel only
+   ever displays boolean status plus safe account/host hints. */
 (() => {
   addEventListener("DOMContentLoaded", () => {
     const panel = document.createElement("section");
@@ -780,7 +780,10 @@ window.nexusPoll = async ({ kind, id }) => {
     panel.setAttribute("aria-label", "Connectors");
     panel.hidden = true;
     panel.innerHTML =
-      '<header><strong>Connectors</strong><button aria-label="Close connectors">×</button></header><dl></dl><p>Loading…</p>';
+      '<header><strong>Connectors</strong><button aria-label="Close connectors">×</button></header>' +
+      '<p class="nexus-connector-intro">Top 10 coding connectors. Connect one and just ask Nexus — e.g. “commit this to GitHub”, “deploy to Netlify”, “show my Sentry errors”, “query the users table in Supabase”, “run this SQL on Neon”.</p>' +
+      '<ol class="nexus-connector-list"></ol>' +
+      '<p class="nexus-connector-foot">Loading…</p>';
     const button = document.createElement("button");
     button.id = "nexus-connectors-toggle";
     button.setAttribute("aria-controls", panel.id);
@@ -799,40 +802,64 @@ window.nexusPoll = async ({ kind, id }) => {
       subtree: true,
     });
     const render = (data) => {
-      const dl = panel.querySelector("dl");
-      dl.replaceChildren();
-      const row = (label, value) => {
-        const r = document.createElement("div");
-        const t = document.createElement("dt");
-        const v = document.createElement("dd");
-        t.textContent = label;
-        v.textContent = value;
-        r.append(t, v);
-        dl.append(r);
-      };
-      const gh = data.github || {},
-        vc = data.vercel || {};
-      row(
-        "GitHub",
-        gh.configured
-          ? "Connected" + (gh.login ? " as @" + gh.login : "")
-          : "Not connected",
-      );
-      row("Default repo", gh.defaultRepo || "—");
-      row(
-        "Vercel",
-        vc.configured
-          ? "Connected (" + (vc.team || "personal account") + ")"
-          : "Not connected",
-      );
-      panel.querySelector("p").textContent =
-        "To connect, add GITHUB_TOKEN and/or VERCEL_TOKEN in Vercel → Project Settings → Environment Variables (Production), then redeploy. Tokens stay on the server. Once connected, just ask Nexus to commit to GitHub or deploy to Vercel.";
+      const list = panel.querySelector(".nexus-connector-list");
+      list.replaceChildren();
+      let items = Array.isArray(data.connectors) ? data.connectors : [];
+      if (!items.length && (data.github || data.vercel)) {
+        // Older status payloads: synthesize the two original entries.
+        const gh = data.github || {},
+          vc = data.vercel || {};
+        items = [
+          {
+            id: "github",
+            name: "GitHub",
+            blurb: "Code hosting — create repos, commit files, list issues",
+            env: "GITHUB_TOKEN",
+            configured: !!gh.configured,
+            detail: gh.configured ? (gh.login ? "@" + gh.login : null) : null,
+          },
+          {
+            id: "vercel",
+            name: "Vercel",
+            blurb: "Deploy frontends and websites to production",
+            env: "VERCEL_TOKEN",
+            configured: !!vc.configured,
+            detail: vc.configured ? vc.team || "personal account" : null,
+          },
+        ];
+      }
+      items.forEach((c, i) => {
+        const li = document.createElement("li");
+        li.className = "nexus-connector" + (c.configured ? " is-on" : "");
+        const rank = document.createElement("span");
+        rank.className = "nexus-connector-rank";
+        rank.textContent = String(i + 1);
+        const body = document.createElement("span");
+        body.className = "nexus-connector-body";
+        const title = document.createElement("strong");
+        title.textContent = c.name || c.id || "";
+        const blurb = document.createElement("small");
+        blurb.textContent = c.blurb || "";
+        body.append(title, blurb);
+        const status = document.createElement("span");
+        status.className = "nexus-connector-status";
+        status.textContent = c.configured
+          ? "Connected" + (c.detail ? " · " + c.detail : "")
+          : "Not connected";
+        const env = document.createElement("code");
+        env.className = "nexus-connector-env";
+        env.textContent = c.configured ? "" : "Set " + (c.env || "") + " then redeploy";
+        li.append(rank, body, status, env);
+        list.append(li);
+      });
+      panel.querySelector(".nexus-connector-foot").textContent =
+        "To connect any of these, add its env var(s) in Vercel → Project Settings → Environment Variables (Production), then redeploy. Tokens stay on the server and never reach the browser. A connector’s tools appear in chat only after it’s connected.";
     };
     const load = async () => {
       try {
         render(await (await fetch("/api/connectors/status")).json());
       } catch {
-        panel.querySelector("p").textContent =
+        panel.querySelector(".nexus-connector-foot").textContent =
           "Connector status unavailable.";
       }
     };

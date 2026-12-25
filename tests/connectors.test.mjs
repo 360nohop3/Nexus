@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import AdmZip from "adm-zip";
 import {
   commitFiles,
   createGitHubRepo,
@@ -7,6 +8,22 @@ import {
   parseRepo,
   resolveConnectorFiles,
   connectorsStatus,
+  connectorCatalog,
+  listGitHubIssues,
+  deployFilesToNetlify,
+  deployToRender,
+  listGitLabProjects,
+  createGitLabProject,
+  commitFilesToGitLab,
+  querySupabaseTable,
+  insertSupabaseRows,
+  neonSql,
+  listSentryIssues,
+  resolveSentryIssue,
+  listCloudflareDns,
+  upsertCloudflareDns,
+  hfSearch,
+  createHuggingFaceRepo,
 } from "../src/lib/connectors.mjs";
 import { registry, toolDiagnostics } from "../src/lib/tools.mjs";
 
@@ -23,7 +40,10 @@ function mockFetch(handler) {
     const call = {
       url: String(url),
       method: opts.method || "GET",
-      body: opts.body ? JSON.parse(opts.body) : null,
+      body:
+        typeof opts.body === "string"
+          ? JSON.parse(opts.body)
+          : opts.body ?? null,
       headers: opts.headers || {},
     };
     calls.push(call);
@@ -309,3 +329,395 @@ test(
     }
   }),
 );
+
+// --- Top 10 coding connectors ---------------------------------------------------
+
+const ALL_CONNECTOR_ENVS = [
+  "GITHUB_TOKEN", "NEXUS_GITHUB_TOKEN", "NEXUS_GITHUB_REPO",
+  "VERCEL_TOKEN", "VERCEL_TEAM_ID",
+  "NETLIFY_AUTH_TOKEN", "NETLIFY_SITE_ID",
+  "GITLAB_TOKEN", "GITLAB_URL",
+  "SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY", "SUPABASE_KEY",
+  "NEON_CONNECTION_STRING",
+  "CLOUDFLARE_API_TOKEN", "CLOUDFLARE_ZONE_ID",
+  "SENTRY_AUTH_TOKEN", "SENTRY_ORG",
+  "RENDER_API_TOKEN", "RENDER_SERVICE_ID",
+  "HUGGINGFACE_TOKEN", "HF_TOKEN",
+];
+const clearConnectorEnvs = () =>
+  Object.fromEntries(ALL_CONNECTOR_ENVS.map((k) => [k, null]));
+
+const setAllConnectorEnvs = () => {
+  process.env.GITHUB_TOKEN = "gh-secret-token";
+  process.env.VERCEL_TOKEN = "vc-secret-token";
+  process.env.NETLIFY_AUTH_TOKEN = "nt-secret-token";
+  process.env.NETLIFY_SITE_ID = "site-123";
+  process.env.GITLAB_TOKEN = "gl-secret-token";
+  process.env.SUPABASE_URL = "https://proj.supabase.co";
+  process.env.SUPABASE_SERVICE_ROLE_KEY = "sb-secret-token";
+  process.env.NEON_CONNECTION_STRING = "postgres://u:p@ep-foo-pooler.aws.neon.tech/db?sslmode=require";
+  process.env.CLOUDFLARE_API_TOKEN = "cf-secret-token";
+  process.env.CLOUDFLARE_ZONE_ID = "0123456789abcdef0123456789abcdef";
+  process.env.SENTRY_AUTH_TOKEN = "se-secret-token";
+  process.env.SENTRY_ORG = "acme";
+  process.env.RENDER_API_TOKEN = "rd-secret-token";
+  process.env.RENDER_SERVICE_ID = "srv-123";
+  process.env.HUGGINGFACE_TOKEN = "hf-secret-token";
+};
+
+const ALL_CONNECTOR_TOOLS = [
+  "commit_to_github", "create_github_repo", "list_github_issues",
+  "deploy_to_vercel", "deploy_to_netlify",
+  "list_gitlab_projects", "create_gitlab_project", "commit_to_gitlab",
+  "supabase_query", "supabase_insert", "neon_sql",
+  "cloudflare_list_dns", "cloudflare_upsert_dns",
+  "sentry_list_issues", "sentry_resolve_issue",
+  "deploy_to_render", "hf_search", "hf_create_repo",
+];
+
+test(
+  "connector catalog lists the Top 10 coding connectors in rank order, booleans only",
+  withEnv(clearConnectorEnvs(), async () => {
+    const off = connectorCatalog();
+    assert.deepEqual(
+      off.map((c) => c.id),
+      ["github", "vercel", "netlify", "gitlab", "supabase", "neon", "cloudflare", "sentry", "render", "huggingface"],
+    );
+    assert.ok(off.every((c) => c.configured === false));
+    setAllConnectorEnvs();
+    const { restore } = mockFetch((call) => {
+      if (call.url === "https://api.github.com/user") return jsonRes({ login: "octo" });
+      throw Error("unexpected " + call.url);
+    });
+    try {
+      const on = await connectorsStatus();
+      assert.equal(on.connectors.length, 10);
+      assert.ok(on.connectors.every((c) => c.configured === true));
+      assert.match(on.connectors[0].detail, /@/);
+      const serialized = JSON.stringify(on);
+      assert.ok(!serialized.includes("secret-token"), "no token value may leak into status");
+      // Legacy fields stay for older panels.
+      assert.equal(on.github.configured, true);
+      assert.equal(on.vercel.configured, true);
+    } finally {
+      restore();
+    }
+  }),
+);
+
+test(
+  "all connector tools register only when every env var is set",
+  withEnv(clearConnectorEnvs(), async () => {
+    let names = registry("").map((t) => t.spec.function.name);
+    for (const toolName of ALL_CONNECTOR_TOOLS) assert.ok(!names.includes(toolName), toolName);
+    const disabled = toolDiagnostics().disabled;
+    assert.equal(disabled.deploy_to_netlify, "Set NETLIFY_AUTH_TOKEN");
+    assert.equal(disabled.commit_to_gitlab, "Set GITLAB_TOKEN");
+    assert.equal(disabled.supabase_query, "Set SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY");
+    assert.equal(disabled.neon_sql, "Set NEON_CONNECTION_STRING");
+    assert.equal(disabled.cloudflare_upsert_dns, "Set CLOUDFLARE_API_TOKEN");
+    assert.equal(disabled.sentry_resolve_issue, "Set SENTRY_AUTH_TOKEN and SENTRY_ORG");
+    assert.equal(disabled.deploy_to_render, "Set RENDER_API_TOKEN");
+    assert.equal(disabled.hf_search, "Set HUGGINGFACE_TOKEN");
+    setAllConnectorEnvs();
+    names = registry("").map((t) => t.spec.function.name);
+    for (const toolName of ALL_CONNECTOR_TOOLS) assert.ok(names.includes(toolName), toolName);
+  }),
+);
+
+test("listGitHubIssues maps issues and pull requests", async () => {
+  const { calls, restore } = mockFetch((call) => {
+    if (call.url === "https://api.github.com/repos/octo/site/issues?state=open&per_page=5")
+      return jsonRes([
+        { number: 7, title: "Bug", state: "open", html_url: "https://github.com/octo/site/issues/7", labels: [{ name: "bug" }], user: { login: "octo" } },
+        { number: 8, title: "Feat", state: "open", html_url: "https://github.com/octo/site/pull/8", labels: [], pull_request: {} },
+      ]);
+    throw Error("unexpected " + call.url);
+  });
+  try {
+    const result = await listGitHubIssues({ token: "t", owner: "octo", repo: "site", limit: 5 });
+    assert.equal(result.issues.length, 2);
+    assert.equal(result.issues[0].number, 7);
+    assert.deepEqual(result.issues[0].labels, ["bug"]);
+    assert.equal(result.issues[1].isPullRequest, true);
+    assert.equal(calls.length, 1);
+  } finally {
+    restore();
+  }
+});
+
+test("deployFilesToNetlify uploads a ZIP and polls until ready", async () => {
+  const { calls, restore } = mockFetch((call) => {
+    if (call.method === "POST" && call.url === "https://api.netlify.com/api/v1/sites/site-123/deploys")
+      return jsonRes({ id: "dep1", ssl_url: "mysite.netlify.app", state: "processing" }, 201);
+    if (call.method === "GET" && call.url === "https://api.netlify.com/api/v1/deploys/dep1")
+      return jsonRes({ id: "dep1", ssl_url: "mysite.netlify.app", state: "ready" });
+    throw Error("unexpected " + call.method + " " + call.url);
+  });
+  try {
+    const result = await deployFilesToNetlify({
+      token: "nt",
+      siteId: "site-123",
+      files: [{ path: "index.html", content: Buffer.from("<h1>Hi</h1>") }],
+      pollIntervalMs: 1,
+      timeoutMs: 5000,
+      sleep: async () => {},
+    });
+    assert.equal(result.url, "https://mysite.netlify.app");
+    const post = calls[0];
+    assert.equal(post.headers["Content-Type"], "application/zip");
+    assert.ok(Buffer.isBuffer(post.body));
+    const entries = new AdmZip(post.body).getEntries().map((e) => e.entryName);
+    assert.deepEqual(entries, ["index.html"]);
+  } finally {
+    restore();
+  }
+});
+
+test("deployToRender triggers a deploy and polls until live", async () => {
+  const { calls, restore } = mockFetch((call) => {
+    if (call.method === "POST" && call.url === "https://api.render.com/v1/services/srv-1/deploys")
+      return jsonRes({ id: "dep-9", status: "build_in_progress" }, 201);
+    if (call.method === "GET" && call.url === "https://api.render.com/v1/services/srv-1/deploys/dep-9")
+      return jsonRes({ id: "dep-9", status: "live" });
+    throw Error("unexpected " + call.method + " " + call.url);
+  });
+  try {
+    const result = await deployToRender({
+      token: "rd",
+      serviceId: "srv-1",
+      pollIntervalMs: 1,
+      timeoutMs: 5000,
+      sleep: async () => {},
+    });
+    assert.equal(result.status, "live");
+    assert.equal(calls[0].body.clearCache, "do_not_clear");
+  } finally {
+    restore();
+  }
+});
+
+test("deployToRender fails cleanly when the build fails", async () => {
+  const { restore } = mockFetch((call) => {
+    if (call.method === "POST") return jsonRes({ id: "dep-2", status: "build_in_progress" }, 201);
+    return jsonRes({ id: "dep-2", status: "build_failed" });
+  });
+  try {
+    await assert.rejects(
+      deployToRender({ token: "rd", serviceId: "srv-1", pollIntervalMs: 1, timeoutMs: 5000, sleep: async () => {} }),
+      /Render deployment failed \(status build_failed\)/,
+    );
+  } finally {
+    restore();
+  }
+});
+
+test("GitLab list and create projects", async () => {
+  const { calls, restore } = mockFetch((call) => {
+    if (call.method === "GET" && call.url.startsWith("https://gitlab.com/api/v4/projects?"))
+      return jsonRes([{ path_with_namespace: "grp/proj", name: "Proj", visibility: "private", default_branch: "main", web_url: "https://gitlab.com/grp/proj" }]);
+    if (call.method === "POST" && call.url === "https://gitlab.com/api/v4/projects")
+      return jsonRes({ path_with_namespace: "grp/new-proj", name: "New", web_url: "https://gitlab.com/grp/new-proj" }, 201);
+    throw Error("unexpected " + call.method + " " + call.url);
+  });
+  try {
+    const listed = await listGitLabProjects({ token: "gl", search: "pro" });
+    assert.equal(listed.projects[0].path, "grp/proj");
+    const created = await createGitLabProject({ token: "gl", name: "New" });
+    assert.equal(created.repo, "grp/new-proj");
+    assert.equal(calls[1].body.visibility, "private");
+  } finally {
+    restore();
+  }
+});
+
+test("commitFilesToGitLab creates the branch then creates the file", async () => {
+  const { calls, restore } = mockFetch((call) => {
+    if (call.method === "GET" && call.url === "https://gitlab.com/api/v4/projects/grp%2Fproj")
+      return jsonRes({ default_branch: "main", path_with_namespace: "grp/proj" });
+    if (call.method === "GET" && call.url.includes("/repository/branches/feature-x"))
+      return jsonRes({ message: "404 Branch Not Found" }, 404);
+    if (call.method === "POST" && call.url.endsWith("/repository/branches"))
+      return jsonRes({ name: "feature-x" }, 201);
+    if (call.method === "GET" && call.url.includes("/repository/files/index.html"))
+      return jsonRes({ message: "404 File Not Found" }, 404);
+    if (call.method === "POST" && call.url.includes("/repository/files/index.html"))
+      return jsonRes({ web_url: "https://gitlab.com/grp/proj/-/blob/feature-x/index.html" }, 201);
+    throw Error("unexpected " + call.method + " " + call.url);
+  });
+  try {
+    const result = await commitFilesToGitLab({
+      token: "gl",
+      project: "grp/proj",
+      branch: "feature-x",
+      message: "Add site",
+      files: [{ path: "index.html", content: Buffer.from("<h1>Hi</h1>") }],
+    });
+    assert.match(result.committed, /grp\/proj@feature-x/);
+    const branchPost = calls.find((c) => c.method === "POST" && c.url.endsWith("/repository/branches"));
+    assert.equal(branchPost.body.ref, "main");
+    const filePost = calls.find((c) => c.method === "POST" && c.url.includes("/repository/files/index.html"));
+    assert.equal(filePost.body.encoding, "base64");
+    assert.equal(Buffer.from(filePost.body.content, "base64").toString(), "<h1>Hi</h1>");
+  } finally {
+    restore();
+  }
+});
+
+test("Supabase query builds the PostgREST request; insert posts rows", async () => {
+  const { calls, restore } = mockFetch((call) => {
+    if (call.method === "GET") return jsonRes([{ id: 1, name: "A" }]);
+    if (call.method === "POST") return jsonRes([{ id: 2, name: "B" }], 201);
+    throw Error("unexpected " + call.method + " " + call.url);
+  });
+  try {
+    const queried = await querySupabaseTable({
+      url: "https://proj.supabase.co",
+      key: "sb-secret",
+      table: "users",
+      select: "id,name",
+      filterColumn: "status",
+      filterOperator: "eq",
+      filterValue: "active",
+      limit: 2,
+    });
+    assert.equal(queried.rows[0].name, "A");
+    const get = calls[0];
+    assert.ok(get.url.startsWith("https://proj.supabase.co/rest/v1/users?"));
+    assert.equal(new URL(get.url).searchParams.get("status"), "eq.active");
+    assert.equal(get.headers.apikey, "sb-secret");
+    assert.equal(get.headers.Range, "0-1");
+    const inserted = await insertSupabaseRows({
+      url: "https://proj.supabase.co",
+      key: "sb-secret",
+      table: "users",
+      rows: [{ name: "B" }],
+    });
+    assert.equal(inserted.rows[0].id, 2);
+    assert.deepEqual(calls[1].body, [{ name: "B" }]);
+  } finally {
+    restore();
+  }
+});
+
+test("Supabase connector rejects unsafe identifiers and operators", async () => {
+  await assert.rejects(
+    querySupabaseTable({ url: "https://proj.supabase.co", key: "k", table: "users; DROP TABLE users" }),
+    /Invalid table/,
+  );
+  await assert.rejects(
+    querySupabaseTable({ url: "https://proj.supabase.co", key: "k", table: "users", filterColumn: "id", filterOperator: "regex" }),
+    /Unsupported filter operator/,
+  );
+});
+
+test("neonSql posts one parameterized statement to the pooled host endpoint", async () => {
+  const { calls, restore } = mockFetch((call) => {
+    if (call.url === "https://ep-foo.aws.neon.tech/sql")
+      return jsonRes({ rows: [{ id: 7 }], rowCount: 1, fields: [{ name: "id" }] });
+    throw Error("unexpected " + call.url);
+  });
+  try {
+    const result = await neonSql({
+      connectionString: "postgres://u:p@ep-foo-pooler.aws.neon.tech/db?sslmode=require",
+      query: "SELECT * FROM users WHERE id = $1;",
+      params: [7],
+    });
+    assert.equal(result.rows[0].id, 7);
+    assert.equal(calls[0].body.query, "SELECT * FROM users WHERE id = $1");
+    assert.deepEqual(calls[0].body.params, [7]);
+    assert.match(calls[0].headers["Neon-Connection-String"], /ep-foo-pooler/);
+  } finally {
+    restore();
+  }
+  await assert.rejects(
+    neonSql({ connectionString: "postgres://u:p@ep-foo.aws.neon.tech/db", query: "SELECT 1; SELECT 2" }),
+    /one SQL statement/,
+  );
+});
+
+test("Sentry list maps issues and resolve sends status=resolved", async () => {
+  const { calls, restore } = mockFetch((call) => {
+    if (call.method === "GET")
+      return jsonRes([{ id: 123, shortId: "PROJ-1", title: "TypeError boom", level: "error", count: "42", permalink: "https://sentry.io/issues/123" }]);
+    if (call.method === "PUT")
+      return jsonRes({ id: 123, shortId: "PROJ-1", status: "resolved" });
+    throw Error("unexpected " + call.method + " " + call.url);
+  });
+  try {
+    const listed = await listSentryIssues({ token: "se", org: "acme" });
+    assert.ok(calls[0].url.startsWith("https://sentry.io/api/0/organizations/acme/issues/"));
+    assert.equal(listed.issues[0].id, "123");
+    assert.equal(listed.issues[0].title, "TypeError boom");
+    const resolved = await resolveSentryIssue({ token: "se", org: "acme", issueId: "PROJ-1" });
+    assert.equal(resolved.issue.status, "resolved");
+    assert.deepEqual(calls[1].body, { status: "resolved" });
+  } finally {
+    restore();
+  }
+});
+
+test("Cloudflare DNS upsert creates, then updates preserving proxied", async () => {
+  const zone = "0123456789abcdef0123456789abcdef";
+  const created = mockFetch((call) => {
+    if (call.method === "GET") return jsonRes({ success: true, result: [] });
+    if (call.method === "POST")
+      return jsonRes({ success: true, result: { id: "r1", name: "www.example.com", type: "A", content: "1.2.3.4", ttl: 1, proxied: false } }, 201);
+    throw Error("unexpected " + call.method + " " + call.url);
+  });
+  try {
+    const result = await upsertCloudflareDns({ token: "cf", zoneId: zone, name: "www.example.com", type: "A", content: "1.2.3.4" });
+    assert.match(result.summary, /created DNS A www\.example\.com/);
+    assert.equal(created.calls[1].body.content, "1.2.3.4");
+  } finally {
+    created.restore();
+  }
+  const updated = mockFetch((call) => {
+    if (call.method === "GET")
+      return jsonRes({ success: true, result: [{ id: "r1", name: "www.example.com", type: "A", content: "1.2.3.4", ttl: 1, proxied: true }] });
+    if (call.method === "PUT")
+      return jsonRes({ success: true, result: { id: "r1", name: "www.example.com", type: "A", content: "5.6.7.8", ttl: 300, proxied: true } });
+    throw Error("unexpected " + call.method + " " + call.url);
+  });
+  try {
+    const result = await upsertCloudflareDns({ token: "cf", zoneId: zone, name: "www.example.com", type: "A", content: "5.6.7.8", ttl: 300 });
+    assert.match(result.summary, /updated DNS A/);
+    assert.equal(updated.calls[1].body.proxied, true);
+  } finally {
+    updated.restore();
+  }
+});
+
+test("Cloudflare DNS list maps records", async () => {
+  const { restore } = mockFetch((call) => {
+    if (call.method === "GET" && call.url.includes("/dns_records"))
+      return jsonRes({ success: true, result: [{ id: "r1", name: "example.com", type: "A", content: "1.2.3.4", ttl: 1, proxied: false }] });
+    throw Error("unexpected " + call.method + " " + call.url);
+  });
+  try {
+    const result = await listCloudflareDns({ token: "cf", zoneId: "0123456789abcdef0123456789abcdef", type: "A" });
+    assert.equal(result.records[0].content, "1.2.3.4");
+  } finally {
+    restore();
+  }
+});
+
+test("Hugging Face search maps results and create posts the repo", async () => {
+  const { calls, restore } = mockFetch((call) => {
+    if (call.method === "GET" && call.url.startsWith("https://huggingface.co/api/models?"))
+      return jsonRes([{ id: "org/m1", author: "org", downloads: 10, likes: 3, pipeline_tag: "text-classification" }]);
+    if (call.method === "PUT" && call.url === "https://huggingface.co/api/repos/create")
+      return jsonRes({ id: "org/m2", url: "https://huggingface.co/org/m2" });
+    throw Error("unexpected " + call.method + " " + call.url);
+  });
+  try {
+    const searched = await hfSearch({ token: "hf", kind: "model", query: "sentiment" });
+    assert.equal(searched.results[0].id, "org/m1");
+    assert.equal(searched.results[0].pipelineTag, "text-classification");
+    const created = await createHuggingFaceRepo({ token: "hf", name: "org/m2", type: "model", isPrivate: true });
+    assert.equal(created.repo, "org/m2");
+    assert.deepEqual(calls[1].body, { type: "model", name: "org/m2", private: true });
+  } finally {
+    restore();
+  }
+});
