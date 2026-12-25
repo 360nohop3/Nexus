@@ -302,7 +302,7 @@ addEventListener("DOMContentLoaded", () => {
       // prefers reduced motion (CSS disables the class version too).
       if (!reduceMotion.matches)
         entry.style.animation =
-          "nexus-enter 0.8s cubic-bezier(0.22, 0.61, 0.36, 1) both";
+          "nexus-enter 0.55s cubic-bezier(0.22, 0.61, 0.36, 1) both";
       entry.addEventListener(
         "animationend",
         () => {
@@ -325,6 +325,124 @@ addEventListener("DOMContentLoaded", () => {
   });
   loadCapabilities();
 });
+/* Flying send cube: when a message is sent, a small 3D cube carrying the
+   first words lifts out of the composer, arcs across the canvas and lands
+   softly on the new question bubble as it blur-settles in. Capture-phase
+   listeners read the textarea BEFORE React clears it on send; the real
+   send is never blocked or delayed. Attachment-only sends skip it. */
+(() => {
+  const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+  let flying = 0;
+  function launchSendCube(text, textarea) {
+    if (reduceMotion.matches || flying >= 3 || !textarea) return;
+    const clean = String(text || "").trim();
+    if (!clean) return;
+    const rect = textarea.getBoundingClientRect();
+    if (!rect.width || !rect.height) return;
+    flying++;
+    const SIZE = 64;
+    const wrap = document.createElement("div");
+    wrap.className = "nexus-send-cube";
+    wrap.setAttribute("aria-hidden", "true");
+    const inner = document.createElement("div");
+    inner.className = "nexus-cube-inner";
+    const front = document.createElement("div");
+    front.className = "nexus-cube-face is-front";
+    const label = document.createElement("span");
+    label.textContent =
+      clean.length > 44 ? clean.slice(0, 44).trimEnd() + "…" : clean;
+    front.append(label);
+    const top = document.createElement("div");
+    top.className = "nexus-cube-face is-top";
+    const right = document.createElement("div");
+    right.className = "nexus-cube-face is-right";
+    inner.append(front, top, right);
+    wrap.append(inner);
+    document.body.append(wrap);
+    const startX = rect.left + 24;
+    const startY = rect.top + rect.height / 2 - SIZE / 2;
+    const conv = document.querySelector(".conversation");
+    let targetX, targetY;
+    if (conv) {
+      const cr = conv.getBoundingClientRect();
+      targetX = cr.right - SIZE - 16;
+      targetY = cr.bottom - 64;
+    } else {
+      targetX = window.innerWidth - SIZE - 28;
+      targetY = window.innerHeight * 0.55;
+    }
+    const needle = clean.slice(0, 24);
+    let landed = false;
+    let finished = false;
+    const finish = () => {
+      if (finished) return;
+      finished = true;
+      flying = Math.max(0, flying - 1);
+      wrap.remove();
+    };
+    const t0 = performance.now();
+    const DUR = 780;
+    const easeInOut = (t) =>
+      t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+    function step(now) {
+      if (finished) return;
+      // Retarget onto the real question bubble the moment React mounts it.
+      if (!landed && needle) {
+        const qs = document.querySelectorAll(".question");
+        for (let i = qs.length - 1; i >= 0; i--) {
+          if (qs[i].textContent.includes(needle)) {
+            const qr = qs[i].getBoundingClientRect();
+            if (qr.width) {
+              targetX = qr.right - SIZE / 2;
+              targetY = qr.top + qr.height / 2 - SIZE / 2;
+              landed = true;
+            }
+            break;
+          }
+        }
+      }
+      const t = Math.min(1, (now - t0) / DUR);
+      const e = easeInOut(t);
+      const cx = startX + (targetX - startX) * e;
+      const cy =
+        startY + (targetY - startY) * e - Math.sin(Math.PI * t) * 66;
+      wrap.style.transform = `translate3d(${cx}px, ${cy}px, 0)`;
+      inner.style.transform = `rotateX(${16 - 24 * e}deg) rotateY(${-34 + 60 * e}deg) scale(${1 - 0.16 * e})`;
+      wrap.style.opacity =
+        t > 0.82 ? String(Math.max(0, 1 - (t - 0.82) / 0.18)) : "1";
+      if (t < 1) requestAnimationFrame(step);
+      else finish();
+    }
+    requestAnimationFrame(step);
+    setTimeout(finish, 1600);
+  }
+  document.addEventListener(
+    "click",
+    (event) => {
+      const btn = event.target.closest?.(".composer .send");
+      if (!btn || btn.disabled) return;
+      // The same button becomes Stop while a turn runs — never fly then.
+      if (btn.title && btn.title !== "Send message") return;
+      const ta =
+        document.querySelector('.composer textarea[aria-label="Message Nexus"]') ||
+        document.querySelector(".composer textarea");
+      if (ta) launchSendCube(ta.value, ta);
+    },
+    true,
+  );
+  document.addEventListener(
+    "keydown",
+    (event) => {
+      if (event.key !== "Enter" || event.shiftKey || event.nativeEvent?.isComposing)
+        return;
+      const ta = event.target;
+      if (!(ta instanceof HTMLTextAreaElement) || !ta.closest(".composer"))
+        return;
+      launchSendCube(ta.value, ta);
+    },
+    true,
+  );
+})();
 // Live status feed (replaces the old execution-steps timeline): one feed
 // element per running turn, claimed onto that turn's answer element and
 // kept in place across React re-renders by placeStatusFeeds(). Finished
@@ -336,6 +454,24 @@ function renderStatusFeed(record) {
   const activeItem = record.items.find(
     (i) => i.type === "work" && i.state === "active",
   );
+  // Skip no-op rebuilds: replaceChildren() would destroy and recreate the
+  // spinner node, restarting its spin animation on every publish (the
+  // buffering looked frozen whenever publishes came in bursts). The
+  // elapsed timer below updates the clock in place without a rebuild.
+  const feedSignature = JSON.stringify(
+    record.items.map((i) => [
+      i.type,
+      i.text || "",
+      i.label || "",
+      i.detail || "",
+      i.state || "",
+      i.outcome || "",
+      i.startedAt || 0,
+    ]),
+  );
+  if (record._feedSignature === feedSignature && el.childElementCount)
+    return;
+  record._feedSignature = feedSignature;
   el.replaceChildren();
   record.items.forEach((item, index) => {
     if (item.type === "opening" || item.type === "update") {
@@ -407,10 +543,12 @@ function renderStatusFeed(record) {
   if (activeItem && !record.timer) {
     record.timer = setInterval(() => {
       const span = el.querySelector("[data-nexus-elapsed]");
-      if (span && record.feed?.active)
-        span.textContent = mod.formatElapsed(
+      if (span && record.feed?.active) {
+        const next = mod.formatElapsed(
           Date.now() - record.feed.active.startedAt,
         );
+        if (span.textContent !== next) span.textContent = next;
+      }
     }, 250);
   } else if (!activeItem && record.timer) {
     clearInterval(record.timer);
@@ -1080,6 +1218,20 @@ window.nexusPoll = async ({ kind, id }) => {
       localStorage.setItem(KEY, mode);
     } catch {}
     apply();
+    // One soft pop-fade across the whole canvas when the theme flips.
+    const app = document.querySelector(".app");
+    if (
+      app &&
+      !window.matchMedia("(prefers-reduced-motion: reduce)").matches
+    ) {
+      app.classList.remove("nexus-theme-pop");
+      app.style.animation = "nexusThemePop 0.38s ease both";
+      app.classList.add("nexus-theme-pop");
+      setTimeout(() => {
+        app.classList.remove("nexus-theme-pop");
+        app.style.animation = "";
+      }, 420);
+    }
   }
   addEventListener("DOMContentLoaded", () => {
     btn = document.createElement("button");
@@ -1169,6 +1321,15 @@ window.nexusPoll = async ({ kind, id }) => {
       huggingface: [["huggingface", "Token", "password"]],
     };
     const WHATS_NEW = [
+      {
+        v: "2026-12-23-popups-cube",
+        title: "Popup pops + flying send cube",
+        points: [
+          "Everything pops now: Connect, Files, workspace, add-files and the model selector spring in with a soft scale-and-rise (menus stagger their items too).",
+          "Press send and watch your text ride a little 3D cube across the canvas into place, settling in blur-to-clear.",
+          "Buffering is smoother: the rainbow spinner/bar no longer freeze mid-work.",
+        ],
+      },
       {
         v: "2026-12-22",
         title: "OLED theme + rainbow buffering",

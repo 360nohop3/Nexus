@@ -202,10 +202,11 @@ body {
   border-radius: 50%;
   border: 2px solid #2f6bff40;
   border-top-color: var(--accent);
-  /* Rainbow buffering: the accent tip hue-cycles while it spins. */
+  /* Buffering spinner: transform-only spin (composited, never freezes);
+     the accent tip cycles rainbow via border-color on this tiny ring. */
   animation:
     nexus-spin 0.8s linear infinite,
-    nexusHue 3.2s linear infinite;
+    nexusTipCycle 3.2s linear infinite;
   vertical-align: -2px;
 }
 @keyframes nexus-spin {
@@ -837,31 +838,24 @@ body > #nexus-files-toggle {
 @keyframes nexus-enter {
   from {
     opacity: 0;
-    filter: blur(12px);
-    transform: translateY(14px) scale(0.995);
+    filter: blur(6px);
+    transform: translateY(10px);
   }
   to {
     opacity: 1;
     filter: blur(0);
-    transform: translateY(0) scale(1);
+    transform: translateY(0);
   }
 }
 .app .nexus-enter {
-  animation: nexus-enter 0.8s cubic-bezier(0.22, 0.61, 0.36, 1) both;
-  will-change: opacity, filter, transform;
+  animation: nexus-enter 0.55s cubic-bezier(0.22, 0.61, 0.36, 1) both;
+  will-change: opacity, transform;
 }
-/* The streamed text itself decodes from blur a beat behind the container,
-   so the response feels like it is resolving into focus as tokens arrive. */
-@keyframes nexus-decode {
-  from {
-    filter: blur(8px);
-  }
-  to {
-    filter: blur(0);
-  }
-}
+/* No nested blur on streamed .prose: double-filtering made tokens repaint
+   blocky/pixelated mid-stream. One gentle pass on the container only —
+   no scale — reads as a smooth blur-to-clear settle. */
 .app .nexus-enter .prose {
-  animation: nexus-decode 0.8s cubic-bezier(0.22, 0.61, 0.36, 1) both;
+  animation: none;
 }
 @media (prefers-reduced-motion: reduce) {
   .app .nexus-enter,
@@ -1828,9 +1822,9 @@ body > #nexus-files-toggle {
 }
 #nexus-connectors.is-loading::before {
   opacity: 1;
-  animation:
-    nexusBufferSlide 1.4s linear infinite,
-    nexusGlowPulse 2.2s ease-in-out infinite;
+  /* Slide only: pulsing box-shadow repainted the bar every frame and
+     made buffering look frozen on busy screens. */
+  animation: nexusBufferSlide 1.4s linear infinite;
 }
 .nexus-status-feed:has(.nexus-spinner)::before {
   content: "";
@@ -1848,16 +1842,16 @@ body > #nexus-files-toggle {
     #ff5f6d
   );
   background-size: 200% 100%;
-  animation:
-    nexusBufferSlide 1.4s linear infinite,
-    nexusGlowPulse 2.2s ease-in-out infinite;
+  /* Slide only: pulsing box-shadow repainted the bar every frame and
+     made buffering look frozen on busy screens. */
+  animation: nexusBufferSlide 1.4s linear infinite;
 }
 /* Shell-owned spinners get the same rainbow treatment (keep the
    built-in spin keyframes, layer the hue cycle on top). */
 .app .animate-spin {
-  animation:
-    spin 1s linear infinite,
-    nexusHue 3.2s linear infinite;
+  /* Transform spin only: layering a hue-rotate filter on every shell
+     spinner forced constant repaints and visible freezing. */
+  animation: spin 1s linear infinite;
 }
 
 /* Entrance motion */
@@ -2001,9 +1995,9 @@ html.nexus-oled #nexus-connectors {
 html.nexus-oled #nexus-connectors::before,
 html.nexus-oled .nexus-status-feed:has(.nexus-spinner)::before {
   background: linear-gradient(90deg, #000, #fff, #000, #fff, #000);
-  animation:
-    nexusBufferSlide 1.4s linear infinite,
-    nexusGlowPulse 2.2s ease-in-out infinite;
+  /* Slide only: pulsing box-shadow repainted the bar every frame and
+     made buffering look frozen on busy screens. */
+  animation: nexusBufferSlide 1.4s linear infinite;
   box-shadow: 0 0 8px #ffffff55;
 }
 html.nexus-oled .nexus-spinner {
@@ -2013,9 +2007,7 @@ html.nexus-oled .nexus-spinner {
     nexusOledPulse 1.4s ease-in-out infinite;
 }
 html.nexus-oled .app .animate-spin {
-  animation:
-    spin 1s linear infinite,
-    nexusOledPulse 1.4s ease-in-out infinite;
+  animation: spin 1s linear infinite;
 }
 html.nexus-oled #nexus-connectors-toggle:is(:hover, [aria-expanded="true"]),
 html.nexus-oled #nexus-theme-toggle:hover,
@@ -2104,5 +2096,177 @@ html.nexus-oled .nexus-connector:hover {
   .nexus-onboarding button:hover,
   .nexus-whatsnew-toggle:hover {
     transform: none;
+  }
+}
+
+/* ==== Popup pops, flying send cube, freeze-proof buffering (v27) ==== */
+
+@keyframes nexusTipCycle {
+  0% { border-top-color: #2f6bff; }
+  20% { border-top-color: #ff5f6d; }
+  40% { border-top-color: #ffc371; }
+  60% { border-top-color: #4ade80; }
+  80% { border-top-color: #b16dff; }
+  100% { border-top-color: #2f6bff; }
+}
+@keyframes nexusPopUp {
+  from { opacity: 0; transform: translateY(8px) scale(0.96); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes nexusModalPop {
+  from { opacity: 0; transform: translateY(14px) scale(0.97); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes nexusSheetIn {
+  from { opacity: 0; transform: translateX(28px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes nexusFadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes nexusThemePop {
+  from { opacity: 0.3; }
+  to { opacity: 1; }
+}
+
+/* Dropdown popups: attach/add-files, mode, models selector (right-0,
+   grows from its bottom-right corner) and workspace selector (below,
+   grows from its top-left). Items stagger in after the shell pops. */
+.app .dropdown {
+  animation: nexusPopUp 0.24s cubic-bezier(0.2, 0.9, 0.3, 1.18) both;
+  transform-origin: bottom left;
+}
+.app .dropdown.right-0 {
+  transform-origin: bottom right;
+}
+.app .dropdown.below {
+  transform-origin: top left;
+}
+.app .dropdown > * {
+  animation: nexusFadeUp 0.22s ease both;
+}
+.app .dropdown > *:nth-child(2) { animation-delay: 0.03s; }
+.app .dropdown > *:nth-child(3) { animation-delay: 0.06s; }
+.app .dropdown > *:nth-child(4) { animation-delay: 0.09s; }
+.app .dropdown > *:nth-child(5) { animation-delay: 0.12s; }
+.app .dropdown > *:nth-child(6) { animation-delay: 0.15s; }
+
+/* Modals (prompt library, knowledge, model/workspace settings, chat
+   options) pop from center over a fading scrim; side sheets slide in. */
+.app .backdrop {
+  animation: nexusFadeIn 0.18s ease both;
+}
+.app .modal {
+  animation: nexusModalPop 0.28s cubic-bezier(0.2, 0.9, 0.3, 1.12) both;
+  transform-origin: center;
+}
+.app .modal.sheet {
+  animation: nexusSheetIn 0.3s cubic-bezier(0.22, 0.61, 0.36, 1) both;
+  transform-origin: right center;
+}
+.app .toast {
+  animation: nexusPopUp 0.24s cubic-bezier(0.2, 0.9, 0.3, 1.18) both;
+  transform-origin: bottom center;
+}
+
+/* Our own panels: Files and Connectors pop from their top-right corner. */
+#nexus-results:not([hidden]) {
+  animation: nexusPopUp 0.26s cubic-bezier(0.2, 0.9, 0.3, 1.15) both;
+  transform-origin: top right;
+}
+#nexus-connectors:not([hidden]) {
+  animation: nexusPopUp 0.26s cubic-bezier(0.2, 0.9, 0.3, 1.15) both;
+  transform-origin: top right;
+}
+
+/* Theme switch: the whole canvas does one soft pop-fade (nexus.js adds
+   the class + inline animation in cycle(); inline survives shell
+   re-renders that rewrite the app class list). */
+.app.nexus-theme-pop {
+  animation: nexusThemePop 0.38s ease both;
+}
+
+/* Flying send cube: a small 3D cube carrying the sent text lifts out of
+   the composer and arcs to the new question bubble (nexus.js drives
+   transform/rotation per frame; faces are pure CSS 3D). */
+.nexus-send-cube {
+  position: fixed;
+  left: 0;
+  top: 0;
+  width: 64px;
+  height: 64px;
+  z-index: 2000;
+  pointer-events: none;
+  perspective: 560px;
+}
+.nexus-cube-inner {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  transform-style: preserve-3d;
+}
+.nexus-cube-face {
+  position: absolute;
+  inset: 0;
+  border-radius: 10px;
+  border: 1px solid #ffffff59;
+  overflow: hidden;
+}
+.nexus-cube-face.is-front {
+  background: linear-gradient(145deg, #4d84ff, #2f6bff 55%, #2456d6);
+  transform: translateZ(32px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 7px;
+  box-shadow: 0 10px 26px #2f6bff66;
+}
+.nexus-cube-face.is-front span {
+  color: #ffffff;
+  font: 600 9.5px/1.35 Geist, system-ui, sans-serif;
+  text-align: center;
+  display: -webkit-box;
+  -webkit-line-clamp: 4;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.nexus-cube-face.is-top {
+  background: #6ea0ff;
+  transform: rotateX(90deg) translateZ(32px);
+}
+.nexus-cube-face.is-right {
+  background: #1e46b8;
+  transform: rotateY(90deg) translateZ(32px);
+}
+/* OLED cube stays strictly black and white. */
+html.nexus-oled .nexus-cube-face.is-front {
+  background: #ffffff;
+  box-shadow: 0 10px 26px #ffffff40;
+}
+html.nexus-oled .nexus-cube-face.is-front span {
+  color: #000000;
+}
+html.nexus-oled .nexus-cube-face.is-top {
+  background: #d9d9d9;
+}
+html.nexus-oled .nexus-cube-face.is-right {
+  background: #8a8a8a;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .app .dropdown,
+  .app .dropdown > *,
+  .app .modal,
+  .app .backdrop,
+  .app .toast,
+  #nexus-results:not([hidden]),
+  #nexus-connectors:not([hidden]),
+  .app.nexus-theme-pop {
+    animation: none;
+  }
+  .nexus-send-cube {
+    display: none;
   }
 }
