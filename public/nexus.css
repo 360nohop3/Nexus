@@ -1149,6 +1149,93 @@ body > #nexus-files-toggle {
   color: #ffffff;
 }
 
+/* Friendly access-key sign-in (shown when the server requires
+   NEXUS_ACCESS_KEY): paste once, kept in this browser only. */
+.nexus-login-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: #00000099;
+  backdrop-filter: blur(6px);
+}
+.nexus-login-card {
+  width: min(420px, 100%);
+  border: 1px solid #ffffff2e;
+  border-radius: 16px;
+  background: #000000;
+  color: #eef2f8;
+  padding: 20px;
+  font: 14px/1.5 Geist, system-ui, sans-serif;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  box-shadow: 0 24px 60px #00000088;
+}
+.nexus-login-card strong {
+  font-size: 17px;
+}
+.nexus-login-card p {
+  margin: 0;
+  color: #93a0b4;
+  font-size: 13px;
+}
+.nexus-login-card input {
+  min-height: 44px;
+  border-radius: 10px;
+  border: 1px solid #ffffff2e;
+  background: #ffffff0a;
+  color: #eef2f8;
+  padding: 0 12px;
+  font: 15px Geist, system-ui, sans-serif;
+}
+.nexus-login-buttons {
+  display: flex;
+  gap: 10px;
+}
+.nexus-login-buttons button {
+  flex: 1;
+  min-height: 42px;
+  border-radius: 10px;
+  border: 1px solid #ffffff2e;
+  background: #ffffff0a;
+  color: #dbe4f0;
+  font: 600 14px Geist, system-ui, sans-serif;
+  cursor: pointer;
+  padding: 0 14px;
+}
+.nexus-login-buttons button.is-unlock {
+  background: #2f6bff;
+  border-color: #2f6bff;
+  color: #ffffff;
+}
+#nexus-root:has(.app.light) .nexus-login-card {
+  background: #ffffff;
+  border-color: #0b12201f;
+  color: #0b1220;
+}
+#nexus-root:has(.app.light) .nexus-login-card p {
+  color: #5b6b82;
+}
+#nexus-root:has(.app.light) .nexus-login-card input {
+  border-color: #0b122026;
+  background: #0b122008;
+  color: #0b1220;
+}
+#nexus-root:has(.app.light) .nexus-login-buttons button {
+  border-color: #0b122026;
+  background: #0b122008;
+  color: #263449;
+}
+#nexus-root:has(.app.light) .nexus-login-buttons button.is-unlock {
+  background: #2f6bff;
+  border-color: #2f6bff;
+  color: #ffffff;
+}
+
 /* Tool status chips on the Tools cards: what each tool needs to run.
    Runs in browser (local) is muted, your key/endpoint is flagged, and a
    configured server key is highlighted. */

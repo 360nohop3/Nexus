@@ -40,7 +40,7 @@ test("shell theme is white/blue + AMOLED black and loads after the bundle CSS", 
   );
   assert.match(
     fs.readFileSync("public/sw.js", "utf8"),
-    /nexus-shell-v17-hardening-followup-files/,
+    /nexus-shell-v18-easysetup-login/,
   );
   assert.match(
     fs.readFileSync("public/sw.js", "utf8"),
@@ -127,6 +127,16 @@ test("Top 10 coding connectors panel renders the ranked catalog", () => {
   assert.match(js, /missing_setting/);
   assert.match(css, /\.nexus-approval-card/);
   assert.ok(fs.existsSync("src/pages/api/connectors/approve.js"));
+  // Direct local setup (npm run setup, no Vercel) + friendly in-app sign-in.
+  assert.ok(fs.existsSync("scripts/setup.mjs"));
+  assert.ok(fs.existsSync("README.md"));
+  assert.ok(fs.existsSync("scripts/test-github-connector.mjs"));
+  assert.match(fs.readFileSync("package.json", "utf8"), /"test:github": "node scripts\/test-github-connector\.mjs"/);
+  assert.match(fs.readFileSync("package.json", "utf8"), /"setup": "node scripts\/setup\.mjs"/);
+  assert.match(js, /nexus-access-key/);
+  assert.match(js, /promptAccessKey/);
+  assert.match(js, /apiFetch\(/);
+  assert.match(css, /\.nexus-login-card/);
 });
 
 test("live status feed replaces the old progress timeline", () => {

@@ -9,6 +9,8 @@
     "typecheck": "tsc --noEmit",
     "test": "node --test tests/*.test.mjs",
     "eval": "node --env-file=.env.local evals/run_evals.ts",
+    "setup": "node scripts/setup.mjs",
+    "test:github": "node scripts/test-github-connector.mjs",
     "setup:assets": "node scripts/sync-assets.mjs",
     "setup:python": "node scripts/fetch-wheels.mjs",
     "postinstall": "node scripts/postinstall.mjs",
