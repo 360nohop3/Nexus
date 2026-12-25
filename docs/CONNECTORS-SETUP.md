@@ -7,6 +7,14 @@ additionally supports per-visitor OAuth ("Connect GitHub" button); the
 rest use deployment env vars set by the owner (**Settings → Environment
 Variables → Production** in Vercel).
 
+**Quick try without env vars:** every non-GitHub connector also accepts a
+*pasted* token in the Connect panel ("Paste your token"). It is kept only
+in that tab's session storage, sent over HTTPS with your own requests,
+used for those requests only, and forgotten when the tab closes. Env vars
+remain the right permanent setup (all visitors, all devices); pasting is
+for trying things out or using your own accounts on someone else's
+deployment.
+
 ## The 3-step loop (same for every connector)
 
 1. Create the token at the provider link below (each ~2 minutes).
