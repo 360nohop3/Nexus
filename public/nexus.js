@@ -170,10 +170,15 @@ function promptAccessKey() {
     overlay.append(card);
     (document.getElementById("nexus-root") || document.body).append(overlay);
     const finish = (value) => {
+      document.removeEventListener("keydown", onEsc, true);
       overlay.remove();
       accessKeyPrompt = null;
       resolve(value);
     };
+    const onEsc = (ev) => {
+      if (ev.key === "Escape") finish("");
+    };
+    document.addEventListener("keydown", onEsc, true);
     cancel.onclick = () => finish("");
     card.onsubmit = (ev) => {
       ev.preventDefault();
@@ -1044,7 +1049,7 @@ window.nexusPoll = async ({ kind, id }) => {
       '<div class="nexus-onboarding" hidden></div>' +
       '<div class="nexus-whatsnew" hidden></div>' +
       '<ol class="nexus-connector-list"></ol>' +
-      '<p class="nexus-connector-foot">Loading…</p>';
+      '<p class="nexus-connector-foot" aria-live="polite">Loading…</p>';
     const button = document.createElement("button");
     button.id = "nexus-connectors-toggle";
     button.setAttribute("aria-controls", panel.id);
@@ -1267,6 +1272,7 @@ window.nexusPoll = async ({ kind, id }) => {
             open.type = "button";
             open.className = "nexus-connector-paste-open";
             open.textContent = "Paste your token";
+            open.setAttribute("aria-expanded", "false");
             const form = document.createElement("form");
             form.className = "nexus-connector-paste-form";
             form.hidden = true;
@@ -1305,6 +1311,7 @@ window.nexusPoll = async ({ kind, id }) => {
             open.onclick = () => {
               form.hidden = false;
               open.hidden = true;
+              open.setAttribute("aria-expanded", "true");
               inputs[0]?.focus();
             };
             form.onsubmit = (ev) => {
@@ -1353,8 +1360,14 @@ window.nexusPoll = async ({ kind, id }) => {
     const show = (open) => {
       panel.hidden = !open;
       button.setAttribute("aria-expanded", String(open));
-      if (open) load();
+      if (open) {
+        load();
+        panel.querySelector("header button")?.focus();
+      } else button.focus();
     };
+    document.addEventListener("keydown", (ev) => {
+      if (ev.key === "Escape" && !panel.hidden) show(false);
+    });
     button.onclick = () => show(panel.hidden);
     const FIRST_COMMIT_PROMPT =
       "Create a small index.html file with a friendly hello message, then commit it to GitHub. If I have no suitable repo yet, create a new private repo called nexus-hello and commit there. Then show me the link to the file.";
@@ -1496,8 +1509,14 @@ window.nexusPoll = async ({ kind, id }) => {
       if (badge) badge.hidden = whatsNewSeen() === WHATS_NEW[0].v;
     };
     updateBadge();
-    panel.querySelector(".nexus-whatsnew-toggle").onclick = () => {
+    const whatsNewToggle = panel.querySelector(".nexus-whatsnew-toggle");
+    whatsNewToggle.setAttribute("aria-expanded", "false");
+    whatsNewToggle.onclick = () => {
       whatsNewBox.hidden = !whatsNewBox.hidden;
+      whatsNewToggle.setAttribute(
+        "aria-expanded",
+        String(!whatsNewBox.hidden),
+      );
       if (!whatsNewBox.hidden) {
         try {
           localStorage.setItem("nexus-whatsnew-seen", WHATS_NEW[0].v);

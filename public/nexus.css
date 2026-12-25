@@ -1686,3 +1686,19 @@ body > #nexus-files-toggle {
 .nexus-badge[hidden] {
   display: none;
 }
+
+/* Keyboard focus visibility + reduced motion (polish) */
+#nexus-connectors button:focus-visible,
+#nexus-connectors input:focus-visible,
+#nexus-connectors-toggle:focus-visible,
+.nexus-login-card button:focus-visible,
+.nexus-login-card input:focus-visible {
+  outline: 2px solid #4ade80;
+  outline-offset: 2px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .nexus-connector-switch,
+  .nexus-connector-switch::after {
+    transition: none;
+  }
+}
