@@ -40,7 +40,11 @@ test("shell theme is white/blue + AMOLED black and loads after the bundle CSS", 
   );
   assert.match(
     fs.readFileSync("public/sw.js", "utf8"),
-    /nexus-shell-v14-timeoutfix/,
+    /nexus-shell-v15-toolsbridge/,
+  );
+  assert.match(
+    fs.readFileSync("public/sw.js", "utf8"),
+    /tessdata\.projectnaptha\.com/,
   );
 });
 test("redesign is structural: wider sidebar, flat header, editorial home, divided composer", () => {
@@ -116,4 +120,18 @@ test("live status feed replaces the old progress timeline", () => {
   assert.match(sw, /chat-status\.mjs/);
   assert.ok(fs.existsSync("public/chat-status.mjs"));
   assert.ok(!fs.existsSync("public/chat-progress.mjs"));
+});
+
+test("tools bridge panel, status chips and endpoint are wired", () => {
+  const js = fs.readFileSync("public/nexus.js", "utf8");
+  const css = fs.readFileSync("public/nexus.css", "utf8");
+  assert.match(js, /nexus-tools-bridge/);
+  assert.match(js, /\/api\/tools\/bridge/);
+  assert.match(js, /nexus-tool-chip/);
+  assert.match(js, /Runs in browser/);
+  assert.match(js, /Server key ready/);
+  assert.match(css, /#nexus-tools-bridge \{/);
+  assert.match(css, /\.nexus-tool-chip\.is-key/);
+  assert.ok(fs.existsSync("src/pages/api/tools/bridge.js"));
+  assert.ok(fs.existsSync("src/lib/tool-bridge.mjs"));
 });

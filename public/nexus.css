@@ -960,3 +960,243 @@ body > #nexus-files-toggle {
     display: none;
   }
 }
+
+/* Tool status chips on the Tools cards: what each tool needs to run.
+   Runs in browser (local) is muted, your key/endpoint is flagged, and a
+   configured server key is highlighted. */
+.app .nexus-tool-chip {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  width: fit-content;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  border: 1px solid #ffffff1f;
+  border-radius: 999px;
+  padding: 3px 9px;
+  margin-bottom: 12px;
+  color: #93a0b4;
+}
+.app .nexus-tool-chip.is-ready {
+  color: #7aa5ff;
+  border-color: #2f6bff59;
+  background: #2f6bff14;
+}
+.app .nexus-tool-chip.is-key {
+  color: #ffc559;
+  border-color: #ffc5594d;
+  background: #ffc5590d;
+}
+.app .nexus-tool-chip.is-endpoint {
+  color: #dbe4f0;
+  border-color: #ffffff2e;
+}
+.app.light .nexus-tool-chip {
+  border-color: #0b122026;
+  color: #5b6b82;
+}
+.app.light .nexus-tool-chip.is-ready {
+  color: #1f5cff;
+  border-color: #1f5cff4d;
+  background: #1f5cff0d;
+}
+.app.light .nexus-tool-chip.is-key {
+  color: #9a6a00;
+  border-color: #9a6a004d;
+  background: #9a6a000d;
+}
+.app.light .nexus-tool-chip.is-endpoint {
+  color: #263449;
+}
+
+/* Tools bridge panel (n8n / Supabase / MCP via the Nexus server).
+   Same drawer pattern as the Files and Connectors panels. */
+#nexus-tools-bridge {
+  position: fixed;
+  top: 69px;
+  right: 22px;
+  z-index: 1000;
+  width: min(430px, calc(100vw - 28px));
+  max-height: calc(100dvh - 96px);
+  overflow: auto;
+  box-sizing: border-box;
+  border: 1px solid #ffffff1f;
+  border-radius: 18px;
+  padding: 21px;
+  color: #eef2f8;
+  background: #000000;
+  box-shadow: 0 24px 70px #000000b3;
+  font: 14px/1.5 Geist, system-ui, sans-serif;
+}
+#nexus-tools-bridge[hidden] {
+  display: none;
+}
+#nexus-tools-bridge header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 19px;
+  margin-bottom: 6px;
+}
+#nexus-tools-bridge header button {
+  float: right;
+  color: #93a0b4;
+  background: none;
+  border: 0;
+  font-size: 20px;
+  width: 28px;
+  line-height: 1.2;
+  cursor: pointer;
+}
+#nexus-tools-bridge .nexus-tools-note {
+  color: #93a0b4;
+  font-size: 12.5px;
+  margin: 0 0 6px;
+}
+#nexus-tools-bridge .nexus-tools-field {
+  display: block;
+  margin-top: 12px;
+  font-size: 12px;
+  font-weight: 550;
+  color: #93a0b4;
+}
+#nexus-tools-bridge .nexus-tools-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+#nexus-tools-bridge :is(input, select, textarea) {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  margin-top: 5px;
+  padding: 9px 11px;
+  border: 1px solid #ffffff2e;
+  border-radius: 10px;
+  background: #000000;
+  color: #dbe4f0;
+  font: inherit;
+  font-size: 16px;
+  outline: none;
+}
+#nexus-tools-bridge :is(input, select, textarea):focus {
+  border-color: #2f6bff;
+}
+#nexus-tools-bridge .nexus-tools-run {
+  width: 100%;
+  margin-top: 16px;
+  padding: 11px 14px;
+  border: 0;
+  border-radius: 12px;
+  background: #2f6bff;
+  color: #ffffff;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+#nexus-tools-bridge .nexus-tools-run:disabled {
+  opacity: 0.55;
+  cursor: wait;
+}
+#nexus-tools-bridge .nexus-tools-status {
+  margin: 16px 0 0;
+  font-size: 13px;
+  font-weight: 550;
+  color: #dbe4f0;
+}
+#nexus-tools-bridge .nexus-tools-status.is-error {
+  color: #ff9696;
+}
+#nexus-tools-bridge .nexus-tools-empty {
+  margin: 16px 0 0;
+  color: #93a0b4;
+  font-size: 12.5px;
+}
+#nexus-tools-bridge .nexus-tools-pre {
+  margin: 10px 0 0;
+  padding: 12px;
+  max-height: 320px;
+  overflow: auto;
+  border: 1px solid #ffffff1f;
+  border-radius: 12px;
+  background: #000000;
+  color: #dbe4f0;
+  font: 12px/1.55 "Geist Mono", monospace;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+#nexus-tools-bridge .nexus-tools-tablewrap {
+  margin-top: 10px;
+  overflow-x: auto;
+  border: 1px solid #ffffff1f;
+  border-radius: 12px;
+}
+#nexus-tools-bridge .nexus-tools-table {
+  border-collapse: collapse;
+  width: 100%;
+  font-size: 12px;
+}
+#nexus-tools-bridge .nexus-tools-table th,
+#nexus-tools-bridge .nexus-tools-table td {
+  border-bottom: 1px solid #ffffff14;
+  border-right: 1px solid #ffffff14;
+  padding: 6px 9px;
+  text-align: left;
+  white-space: nowrap;
+}
+#nexus-tools-bridge .nexus-tools-table th:last-child,
+#nexus-tools-bridge .nexus-tools-table td:last-child {
+  border-right: 0;
+}
+#nexus-tools-bridge .nexus-tools-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+#nexus-root:has(> .app.light) ~ #nexus-tools-bridge {
+  background: #ffffff;
+  border-color: #0b12201f;
+  color: #0b1220;
+  box-shadow: 0 24px 60px #0b122026;
+}
+#nexus-root:has(> .app.light) ~ #nexus-tools-bridge .nexus-tools-note,
+#nexus-root:has(> .app.light) ~ #nexus-tools-bridge .nexus-tools-field,
+#nexus-root:has(> .app.light) ~ #nexus-tools-bridge .nexus-tools-empty {
+  color: #5b6b82;
+}
+#nexus-root:has(> .app.light)
+  ~ #nexus-tools-bridge
+  :is(input, select, textarea) {
+  background: #f7f9fc;
+  border-color: #0b12202e;
+  color: #0b1220;
+}
+#nexus-root:has(> .app.light) ~ #nexus-tools-bridge .nexus-tools-status {
+  color: #0b1220;
+}
+#nexus-root:has(> .app.light)
+  ~ #nexus-tools-bridge
+  .nexus-tools-status.is-error {
+  color: #9b1234;
+}
+#nexus-root:has(> .app.light) ~ #nexus-tools-bridge .nexus-tools-pre {
+  background: #f7f9fc;
+  border-color: #0b122014;
+  color: #0b1220;
+}
+#nexus-root:has(> .app.light) ~ #nexus-tools-bridge .nexus-tools-tablewrap {
+  border-color: #0b122014;
+}
+#nexus-root:has(> .app.light) ~ #nexus-tools-bridge .nexus-tools-table th,
+#nexus-root:has(> .app.light) ~ #nexus-tools-bridge .nexus-tools-table td {
+  border-color: #0b122014;
+}
+@media (max-width: 760px) {
+  #nexus-tools-bridge {
+    top: auto;
+    bottom: 12px;
+    left: 12px;
+    right: 12px;
+    width: auto;
+    max-height: 78dvh;
+  }
+}
