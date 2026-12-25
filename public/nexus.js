@@ -373,6 +373,25 @@ function renderStatusFeed(record) {
     record.timer = null;
   }
 }
+const AUTO_APPROVE_KEY = "nexus-autoapprove-";
+function autoApproveOn(connectorId) {
+  try {
+    return (
+      !!connectorId &&
+      localStorage.getItem(AUTO_APPROVE_KEY + connectorId) === "1"
+    );
+  } catch {
+    return false;
+  }
+}
+function setAutoApprove(connectorId, on) {
+  try {
+    if (on) localStorage.setItem(AUTO_APPROVE_KEY + connectorId, "1");
+    else localStorage.removeItem(AUTO_APPROVE_KEY + connectorId);
+  } catch {
+    return;
+  }
+}
 const APPROVAL_LABELS = {
   create_github_repo: "Create GitHub repository",
   commit_to_github: "Commit to GitHub",
@@ -406,12 +425,19 @@ function showApprovalCard(approval, feedEl) {
     li.textContent = line;
     list.append(li);
   }
+  const autoApprove =
+    !!approval.connector &&
+    approval.autoApprovable !== false &&
+    autoApproveOn(approval.connector);
   const meta = document.createElement("p");
   meta.className = "nexus-approval-meta";
   meta.textContent =
     "Nothing has run yet. Single-use approval for exactly these changes" +
     (approval.expiresAt ? ` · expires ${new Date(approval.expiresAt).toLocaleTimeString()}` : "") +
-    (approval.argsHash ? ` · ref ${approval.argsHash}` : "");
+    (approval.argsHash ? ` · ref ${approval.argsHash}` : "") +
+    (autoApprove
+      ? " · Auto-approve ON for this connector — running without asking"
+      : "");
   const buttons = document.createElement("div");
   buttons.className = "nexus-approval-buttons";
   const status = document.createElement("p");
@@ -428,7 +454,12 @@ function showApprovalCard(approval, feedEl) {
   const decide = async (decision) => {
     approveBtn.disabled = true;
     rejectBtn.disabled = true;
-    status.textContent = decision === "approve" ? "Running the approved action…" : "Rejecting…";
+    status.textContent =
+      decision === "approve"
+        ? autoApprove
+          ? "Auto-approved — running the action…"
+          : "Running the approved action…"
+        : "Rejecting…";
     try {
       const r = await apiFetch("/api/connectors/approve", {
         method: "POST",
@@ -459,8 +490,13 @@ function showApprovalCard(approval, feedEl) {
   approveBtn.onclick = () => decide("approve");
   rejectBtn.onclick = () => decide("reject");
   buttons.append(approveBtn, rejectBtn);
+  if (autoApprove) buttons.style.display = "none";
   card.append(title, target, list, meta, buttons, status);
   feedEl.after(card);
+  // Auto-approve is an explicit per-connector user preference: run the
+  // same server-enforced single-use approval immediately, but keep the
+  // card visible so every auto-approved action is on the record.
+  if (autoApprove) setTimeout(() => decide("approve"), 350);
 }
 function placeStatusFeeds() {
   for (const record of statusRecords.values()) {
@@ -1091,10 +1127,23 @@ window.nexusPoll = async ({ kind, id }) => {
           }
           li.append(btn);
         }
+        if (c.id !== "neon") {
+          const autoRow = document.createElement("label");
+          autoRow.className = "nexus-connector-auto";
+          const sw = document.createElement("input");
+          sw.type = "checkbox";
+          sw.className = "nexus-connector-switch";
+          sw.checked = autoApproveOn(c.id);
+          sw.onchange = () => setAutoApprove(c.id, sw.checked);
+          const swText = document.createElement("span");
+          swText.textContent = "Auto-approve writes";
+          autoRow.append(sw, swText);
+          li.append(autoRow);
+        }
         list.append(li);
       });
       panel.querySelector(".nexus-connector-foot").textContent =
-        "GitHub: tap Connect GitHub to link your own account (one click, on github.com). Other connectors: add env var(s) in Vercel\u2192 Project Settings \u2192 Environment Variables (Production), then redeploy. A connector\u2019s tools appear in chat only after it\u2019s connected.";
+        "GitHub: tap Connect GitHub to link your own account (one click, on github.com). Other connectors: add env var(s) in Vercel\u2192 Project Settings \u2192 Environment Variables (Production), then redeploy. A connector\u2019s tools appear in chat only after it\u2019s connected. A connector\u2019s Auto-approve switch skips its confirmation card (Neon SQL always asks).";
     };
     const load = async () => {
       try {

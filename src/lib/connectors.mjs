@@ -1329,11 +1329,33 @@ async function consumeTokenApproval(token, decision) {
   return { approved: true, tool: intent.tool, target: intent.target, result };
 }
 
+// Tool -> owning connector, so the client can apply that connector's
+// auto-approve preference when a confirmation card would appear.
+const TOOL_CONNECTOR = {
+  create_github_repo: "github",
+  commit_to_github: "github",
+  deploy_to_vercel: "vercel",
+  deploy_to_netlify: "netlify",
+  commit_to_gitlab: "gitlab",
+  create_gitlab_project: "gitlab",
+  supabase_insert: "supabase",
+  neon_sql: "neon",
+  cloudflare_upsert_dns: "cloudflare",
+  sentry_resolve_issue: "sentry",
+  deploy_to_render: "render",
+  hf_create_repo: "huggingface",
+};
+
 async function gateWrite({ toolName, args, files = [], target, changes, emit }, execute) {
   const argsHash = approvalHash(toolName, args, files);
   const approval =
     createTokenApproval({ toolName, args, files, target, changes, argsHash }) ||
     createApproval({ toolName, target, changes, argsHash, execute });
+  // The client may skip the card only when the user enabled
+  // auto-approve for this connector. Arbitrary SQL is never
+  // auto-approvable: a statement can delete or drop data.
+  approval.connector = TOOL_CONNECTOR[toolName] || null;
+  approval.autoApprovable = toolName !== "neon_sql";
   emit?.({ approval_required: approval });
   return {
     approval_required: true,
