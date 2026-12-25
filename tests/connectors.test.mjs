@@ -311,6 +311,35 @@ test("createGitHubRepo posts to /user/repos", async () => {
   }
 });
 
+test("API errors surface the provider's detail message, not just its headline", async () => {
+  const { restore } = mockFetch((call) => {
+    if (call.method === "POST" && call.url === "https://api.github.com/user/repos")
+      return jsonRes(
+        {
+          message: "Repository creation failed.",
+          errors: [
+            {
+              resource: "Repository",
+              field: "name",
+              code: "custom",
+              message: "name already exists on this account",
+            },
+          ],
+        },
+        422,
+      );
+    throw Error("unexpected " + call.method + " " + call.url);
+  });
+  try {
+    await assert.rejects(
+      createGitHubRepo({ token: "t", name: "taken", isPrivate: true }),
+      /422.*Repository creation failed\..*name already exists on this account/,
+    );
+  } finally {
+    restore();
+  }
+});
+
 test("deployFiles creates a v13 deployment and polls until PROMOTED", async () => {
   let polls = 0;
   const { calls, restore } = mockFetch((call) => {

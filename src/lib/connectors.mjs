@@ -74,15 +74,19 @@ async function apiJson(url, options = {}) {
     fail("Could not reach the service. Check the connection and retry.");
   }
   const body = await res.json().catch(() => null);
-  if (!res.ok)
+  if (!res.ok) {
+    // Providers like GitHub put the actionable reason in errors[0]
+    // behind a generic headline ("Repository creation failed." /
+    // "name already exists on this account") — surface both.
+    const detail = Array.isArray(body?.errors) ? body.errors[0]?.message : null;
+    const base =
+      body?.message || body?.error?.message || detail || "unknown error";
     fail(
       `${options.label || "Service"} request failed (HTTP ${res.status}): ${
-        body?.message ||
-        body?.error?.message ||
-        (Array.isArray(body?.errors) ? body.errors[0]?.message : null) ||
-        "unknown error"
+        detail && detail !== base ? `${base} ${detail}` : base
       }`,
     );
+  }
   return body;
 }
 
