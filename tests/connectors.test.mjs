@@ -1792,3 +1792,37 @@ test(
     }
   }),
 );
+
+test(
+  "dedicated NEXUS_APPROVAL_SECRET signs approvals independently of the access key",
+  withEnv(
+    { ...clearConnectorEnvs(), NEXUS_ACCESS_KEY: null, NEXUS_APPROVAL_SECRET: null },
+    async () => {
+      process.env.GITHUB_TOKEN = "gh-test";
+      process.env.NEXUS_ACCESS_KEY = "access-key-one";
+      process.env.NEXUS_APPROVAL_SECRET = "dedicated-approval-secret";
+      const { calls, restore } = mockFetch((call) => {
+        if (call.method === "POST" && call.url === "https://api.github.com/user/repos")
+          return jsonRes({ full_name: "octo/nexus-test-9", html_url: "https://github.com/octo/nexus-test-9", default_branch: "main" }, 201);
+        throw Error("unexpected " + call.method + " " + call.url);
+      });
+      try {
+        const t = registry("").find((x) => x.spec.function.name === "create_github_repo");
+        const pending = await t.run({ name: "nexus-test-9", private: true }, () => {});
+        assert.equal(pending.approval_required, true);
+        // Same dedicated secret (access key rotated away) still verifies.
+        process.env.NEXUS_ACCESS_KEY = "access-key-two-rotated";
+        const done = await consumeApproval(pending.approvalId, "approve");
+        assert.equal(done.result.repo, "octo/nexus-test-9");
+        assert.equal(calls.length, 1);
+        // A token signed under a different dedicated secret must not verify.
+        const pending2 = await t.run({ name: "nexus-test-9", private: true }, () => {});
+        process.env.NEXUS_APPROVAL_SECRET = "some-other-secret";
+        await assert.rejects(consumeApproval(pending2.approvalId, "approve"), /confirmation link is invalid/);
+        assert.equal(calls.length, 1, "foreign-signed approvals never execute");
+      } finally {
+        restore();
+      }
+    },
+  ),
+);

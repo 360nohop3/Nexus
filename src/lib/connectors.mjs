@@ -1692,7 +1692,11 @@ const usedApprovalIds = new Set();
 let ephemeralApprovalSecret = null;
 
 function approvalSecret() {
-  const key = (process.env.NEXUS_ACCESS_KEY || "").trim();
+  // Dedicated secret preferred (set NEXUS_APPROVAL_SECRET in production so
+  // approval signatures survive a NEXUS_ACCESS_KEY rotation and vice versa).
+  // Falls back to the access key, then an ephemeral per-process secret (dev).
+  const dedicated = (process.env.NEXUS_APPROVAL_SECRET || "").trim();
+  const key = dedicated || (process.env.NEXUS_ACCESS_KEY || "").trim();
   if (key)
     return createHash("sha256").update(`nexus-approval-v1:${key}`).digest();
   ephemeralApprovalSecret ??= randomBytes(32);

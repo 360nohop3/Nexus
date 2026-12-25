@@ -34,10 +34,10 @@ Full per-connector token steps: [CONNECTORS-SETUP.md](CONNECTORS-SETUP.md).
 
 ## C. Security hardening — [ME] / [DECIDE]
 
-- [ ] **[ME]** Move approval signing to a dedicated server-only secret (today: derived from `NEXUS_ACCESS_KEY`).
+- [x] **[ME]** Move approval signing to a dedicated server-only secret — code done (`NEXUS_APPROVAL_SECRET` preferred, falls back to `NEXUS_ACCESS_KEY`); **[YOU]** set a random value in Vercel env (see `docs/ROTATION.md`).
 - [ ] **[DECIDE]** Require `NEXUS_SESSION_SECRET` in production (fail-closed) once set in Vercel.
-- [ ] **[ME]** Secret-rotation runbook (how to rotate every token safely, in what order).
-- [ ] **[ME]** Pre-launch abuse audit: rate limits on every route, upload/media caps, approval edge cases.
+- [x] **[ME]** Secret-rotation runbook — done: `docs/ROTATION.md` (per-secret blast radius + leak order).
+- [x] **[ME]** Pre-launch abuse audit — done: `limited()` rate limits now on chat/upload/media/bridge/approve/connect/disconnect **plus convert, tools/web, tools/proxy, guest/models** (were missing); upload 5 MB / convert 4 MB caps verified; approvals single-use + tamper-evident. Known residual: rate limits are per-instance in-memory (reset on deploy, not shared across regions) — fine at current scale; revisit with Phase 2 metering.
 - [ ] **[YOU]** Rotate any token that was ever pasted outside Vercel env.
 
 ## D. Phase 2 — real multi-user (the big build) — [ME] after [DECIDE] scope
