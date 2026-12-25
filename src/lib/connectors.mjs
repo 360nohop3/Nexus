@@ -1,7 +1,7 @@
 import { tool, string } from "./core.mjs";
 import { fail } from "./web.mjs";
 import Zip from "adm-zip";
-import { createHash, randomUUID } from "node:crypto";
+import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 
 // Top 10 coding connectors: GitHub, Vercel, Netlify, GitLab, Supabase,
 // Neon, Cloudflare DNS, Sentry, Render and Hugging Face. Tokens are
@@ -972,10 +972,12 @@ const filesSchema = {
 // is emitted for the UI confirmation card, and NOTHING executes. The
 // stored execute() runs only when POST /api/connectors/approve consumes
 // the single-use id; that endpoint accepts no arguments, so an approval
-// cannot be replayed or altered. Approvals expire after 5 minutes and
-// live in memory per instance (another instance cannot approve them —
-// the user retries the request there). A prompt instruction alone is
-// never the enforcement; this gate is.
+// cannot be replayed or altered. Approvals expire after 5 minutes.
+// The primary path is a stateless HMAC-signed token carrying the exact
+// intent, so approval works on any server instance (hosted serverless
+// runs chat and approve on different instances); oversized intents fall
+// back to the in-memory store. A prompt instruction alone is never the
+// enforcement; this gate is.
 
 export const APPROVAL_TTL_MS = 5 * 60 * 1000;
 const approvalStore = new Map();
@@ -1042,7 +1044,9 @@ export function createApproval({ toolName, target, changes, argsHash, execute, t
 }
 
 export async function consumeApproval(id, decision) {
-  const record = approvalStore.get(String(id || ""));
+  const key = String(id || "");
+  if (key.includes(".")) return consumeTokenApproval(key, decision);
+  const record = approvalStore.get(key);
   if (!record)
     fail("This confirmation is no longer valid. It may have expired or already been used — ask Nexus to prepare the action again.");
   approvalStore.delete(record.id); // single-use, even if execution fails
@@ -1054,14 +1058,200 @@ export async function consumeApproval(id, decision) {
   return { approved: true, tool: record.tool, target: record.target, result };
 }
 
-async function gateWrite({ toolName, args, files = [], target, changes, emit }, execute) {
-  const approval = createApproval({
-    toolName,
+// --- Stateless signed approvals (cross-instance) --------------------------
+// The token carries the exact intent (tool, args, resolved file contents)
+// plus target/changes/hash/expiry, HMAC-signed with a key derived from
+// NEXUS_ACCESS_KEY (required in production and identical on every
+// instance), so any instance can verify and execute it — the hosted
+// approve click works even when chat and approve land on different
+// serverless instances. Tampering breaks the signature, expiry is inside
+// the signed payload, and a per-instance used-id set makes tokens
+// single-use per instance (the only caller is the access-key holder,
+// who could simply ask again anyway). Oversized intents fall back to
+// the in-memory store above.
+const MAX_APPROVAL_TOKEN_CHARS = 3_500_000;
+const usedApprovalIds = new Set();
+let ephemeralApprovalSecret = null;
+
+function approvalSecret() {
+  const key = (process.env.NEXUS_ACCESS_KEY || "").trim();
+  if (key)
+    return createHash("sha256").update(`nexus-approval-v1:${key}`).digest();
+  ephemeralApprovalSecret ??= randomBytes(32);
+  return ephemeralApprovalSecret;
+}
+function signApprovalPayload(payloadB64) {
+  return createHmac("sha256", approvalSecret())
+    .update(payloadB64)
+    .digest("base64url");
+}
+function markApprovalUsed(jti) {
+  usedApprovalIds.add(jti);
+  while (usedApprovalIds.size > 1000)
+    usedApprovalIds.delete(usedApprovalIds.values().next().value);
+}
+
+// Executors reconstructed from a verified token intent. Each mirrors the
+// closure its tool wrapper passes to gateWrite(), reading tokens from
+// the server env at execution time (never from the client).
+const WRITE_EXECUTORS = {
+  create_github_repo: ({ args }) =>
+    createGitHubRepo({
+      token: githubToken(),
+      name: args.name,
+      isPrivate: !!args.private,
+    }),
+  commit_to_github: ({ args, files }) => {
+    const target = parseRepo(args.repo) || defaultGithubRepo();
+    if (!target)
+      fail("No GitHub repo specified. Ask the user for owner/repo (for example octo/my-site), then retry.");
+    return commitFiles({
+      token: githubToken(),
+      ...target,
+      branch: args.branch,
+      message: (args.message || "Update files via Nexus").slice(0, 200),
+      files,
+    });
+  },
+  deploy_to_vercel: ({ args, files }) =>
+    deployFiles({
+      token: vercelToken(),
+      teamId: vercelTeamId(),
+      name: args.name,
+      files,
+    }),
+  deploy_to_netlify: ({ args, files }) =>
+    deployFilesToNetlify({
+      token: netlifyToken(),
+      siteId: args.siteId || netlifySiteId(),
+      files,
+    }),
+  create_gitlab_project: ({ args }) =>
+    createGitLabProject({
+      token: gitlabToken(),
+      name: args.name,
+      isPrivate: args.private !== false,
+    }),
+  commit_to_gitlab: ({ args, files }) =>
+    commitFilesToGitLab({
+      token: gitlabToken(),
+      project: args.project,
+      branch: args.branch,
+      message: (args.message || "Update files via Nexus").slice(0, 200),
+      files,
+    }),
+  supabase_insert: ({ args }) =>
+    insertSupabaseRows({
+      url: supabaseUrl(),
+      key: supabaseServiceKey(),
+      table: args.table,
+      rows: args.rows,
+    }),
+  neon_sql: ({ args }) =>
+    neonSql({
+      connectionString: neonConnectionString(),
+      query: args.query,
+      params: args.params || [],
+    }),
+  cloudflare_upsert_dns: ({ args }) =>
+    upsertCloudflareDns({
+      token: cloudflareToken(),
+      zoneId: args.zoneId || cloudflareZoneId(),
+      name: args.name,
+      type: args.type,
+      content: args.content,
+      ttl: args.ttl ?? 1,
+    }),
+  sentry_resolve_issue: ({ args }) =>
+    resolveSentryIssue({
+      token: sentryToken(),
+      org: sentryOrg(),
+      issueId: args.issueId,
+    }),
+  deploy_to_render: ({ args }) =>
+    deployToRender({
+      token: renderToken(),
+      serviceId: args.serviceId || renderServiceId(),
+      clearCache: !!args.clearCache,
+    }),
+  hf_create_repo: ({ args }) =>
+    createHuggingFaceRepo({
+      token: huggingFaceToken(),
+      name: args.name,
+      type: args.type || "model",
+      isPrivate: !!args.private,
+    }),
+};
+
+function createTokenApproval({ toolName, args, files, target, changes, argsHash }) {
+  if (!WRITE_EXECUTORS[toolName]) return null;
+  const intent = {
+    v: 1,
+    jti: randomUUID(),
+    tool: toolName,
+    args,
+    files: files.map((f) => ({
+      path: f.path,
+      content: Buffer.from(f.content).toString("base64"),
+    })),
     target,
     changes,
-    argsHash: approvalHash(toolName, args, files),
-    execute,
-  });
+    argsHash,
+    exp: Date.now() + APPROVAL_TTL_MS,
+  };
+  const payload = Buffer.from(JSON.stringify(intent), "utf8").toString("base64url");
+  const token = `${payload}.${signApprovalPayload(payload)}`;
+  if (token.length > MAX_APPROVAL_TOKEN_CHARS) return null;
+  return {
+    id: token,
+    tool: toolName,
+    target,
+    changes,
+    argsHash: argsHash.slice(0, 12),
+    expiresAt: new Date(intent.exp).toISOString(),
+  };
+}
+
+const invalidApproval = () =>
+  fail("This confirmation is no longer valid. It may have expired or already been used — ask Nexus to prepare the action again.");
+
+async function consumeTokenApproval(token, decision) {
+  if (!["approve", "reject"].includes(decision))
+    fail("Provide decision 'approve' or 'reject'.");
+  const dot = token.lastIndexOf(".");
+  const payload = dot > 0 ? token.slice(0, dot) : "";
+  const signature = dot > 0 ? token.slice(dot + 1) : "";
+  const expected = Buffer.from(signApprovalPayload(payload));
+  const given = Buffer.from(signature);
+  if (!payload || given.length !== expected.length || !timingSafeEqual(given, expected))
+    invalidApproval();
+  let intent;
+  try {
+    intent = JSON.parse(Buffer.from(payload, "base64url").toString("utf8"));
+  } catch {
+    invalidApproval();
+  }
+  if (!intent || typeof intent !== "object" || !WRITE_EXECUTORS[intent.tool])
+    invalidApproval();
+  if (usedApprovalIds.has(intent.jti)) invalidApproval();
+  markApprovalUsed(intent.jti); // single-use, even if execution fails
+  if (!intent.exp || intent.exp <= Date.now())
+    fail("This confirmation expired before it was used. Ask Nexus to prepare the action again.");
+  if (decision === "reject")
+    return { rejected: true, tool: intent.tool, target: intent.target, summary: "Rejected — nothing was changed." };
+  const files = (intent.files || []).map((f) => ({
+    path: f.path,
+    content: Buffer.from(f.content || "", "base64"),
+  }));
+  const result = await WRITE_EXECUTORS[intent.tool]({ args: intent.args || {}, files });
+  return { approved: true, tool: intent.tool, target: intent.target, result };
+}
+
+async function gateWrite({ toolName, args, files = [], target, changes, emit }, execute) {
+  const argsHash = approvalHash(toolName, args, files);
+  const approval =
+    createTokenApproval({ toolName, args, files, target, changes, argsHash }) ||
+    createApproval({ toolName, target, changes, argsHash, execute });
   emit?.({ approval_required: approval });
   return {
     approval_required: true,
