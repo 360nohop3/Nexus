@@ -1034,6 +1034,78 @@ window.nexusPoll = async ({ kind, id }) => {
   }
 };
 
+/* Theme mode: Dark (AMOLED black + blue) / Light / OLED (pure black
+   & white). The host shell toggles its own `.light` class from React
+   state and re-renders often, which would wipe any class we add — so
+   the chosen mode (persisted in localStorage) is re-applied by a
+   MutationObserver whenever the .app class list drifts from it. The
+   toggle sits next to the Connect button in the header. */
+(() => {
+  const KEY = "nexus-theme-mode";
+  const MODES = ["dark", "light", "oled"];
+  const LABELS = { dark: "Dark", light: "Light", oled: "OLED" };
+  let stored = null;
+  try {
+    const v = localStorage.getItem(KEY);
+    if (MODES.includes(v)) stored = v;
+  } catch {}
+  let mode = stored;
+  let btn = null;
+  function apply() {
+    const app = document.querySelector(".app");
+    if (!app) return;
+    if (!mode) mode = app.classList.contains("light") ? "light" : "dark";
+    const wantOled = mode === "oled";
+    const wantLight = mode === "light";
+    if (app.classList.contains("oled") !== wantOled)
+      app.classList.toggle("oled", wantOled);
+    if (app.classList.contains("light") !== wantLight)
+      app.classList.toggle("light", wantLight);
+    const root = document.documentElement;
+    if (root.classList.contains("nexus-oled") !== wantOled)
+      root.classList.toggle("nexus-oled", wantOled);
+    if (btn) {
+      const label = LABELS[mode];
+      const span = btn.querySelector("span");
+      if (span && span.textContent !== label) span.textContent = label;
+      const aria = "Theme: " + label + ". Activate to change theme.";
+      if (btn.getAttribute("aria-label") !== aria)
+        btn.setAttribute("aria-label", aria);
+    }
+  }
+  function cycle() {
+    if (!mode) apply();
+    mode = MODES[(MODES.indexOf(mode) + 1) % MODES.length];
+    try {
+      localStorage.setItem(KEY, mode);
+    } catch {}
+    apply();
+  }
+  addEventListener("DOMContentLoaded", () => {
+    btn = document.createElement("button");
+    btn.type = "button";
+    btn.id = "nexus-theme-toggle";
+    btn.innerHTML =
+      '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 1 0 18Z" fill="currentColor" stroke="none"/></svg><span>Dark</span>';
+    btn.onclick = cycle;
+    document.body.append(btn);
+    const place = () => {
+      const conn = document.getElementById("nexus-connectors-toggle");
+      if (conn && btn.nextSibling !== conn) conn.before(btn);
+      else if (!conn && !btn.isConnected) document.body.append(btn);
+    };
+    place();
+    new MutationObserver(place).observe(document.body, { childList: true });
+    apply();
+    new MutationObserver(apply).observe(document.documentElement, {
+      subtree: true,
+      childList: true,
+      attributes: true,
+      attributeFilter: ["class"],
+    });
+  });
+})();
+
 /* Connectors panel: the Top 10 coding connectors and their connection
    status. Tokens are server-side env configuration; this panel only
    ever displays boolean status plus safe account/host hints. */
@@ -1097,6 +1169,15 @@ window.nexusPoll = async ({ kind, id }) => {
       huggingface: [["huggingface", "Token", "password"]],
     };
     const WHATS_NEW = [
+      {
+        v: "2026-12-22",
+        title: "OLED theme + rainbow buffering",
+        points: [
+          "New OLED theme: pure black and white only. Tap the theme button beside Connect to cycle Dark \u2192 Light \u2192 OLED.",
+          "While Nexus is working, watch for the rainbow buffering light \u2014 sliding spectrum bar plus color-cycling spinners (a white light sweep in OLED).",
+          "Premium motion pass: panels pop in, lists stagger, buttons lift. Honors reduced-motion settings.",
+        ],
+      },
       {
         v: "2026-12-21",
         title: "50 tools + paste-your-token",
@@ -1350,11 +1431,14 @@ window.nexusPoll = async ({ kind, id }) => {
         "GitHub: tap Connect GitHub to link your own account (one click, on github.com). Other connectors: set env var(s) in Vercel \u2192 Project Settings \u2192 Environment Variables (Production) then redeploy \u2014 or paste your own token below (this tab only). A connector\u2019s tools appear in chat only after it\u2019s connected. Auto-approve skips its confirmation card (Neon SQL always asks). <a href=\"/privacy\" target=\"_blank\" rel=\"noopener\">Privacy policy</a> \u00b7 <a href=\"/terms\" target=\"_blank\" rel=\"noopener\">Terms</a>";
     };
     const load = async () => {
+      panel.classList.add("is-loading");
       try {
         render(await (await apiFetch("/api/connectors/status", { credentials: "same-origin" })).json());
       } catch {
         panel.querySelector(".nexus-connector-foot").textContent =
           "Connector status unavailable.";
+      } finally {
+        panel.classList.remove("is-loading");
       }
     };
     const show = (open) => {

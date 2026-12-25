@@ -40,7 +40,7 @@ test("shell theme is white/blue + AMOLED black and loads after the bundle CSS", 
   );
   assert.match(
     fs.readFileSync("public/sw.js", "utf8"),
-    /nexus-shell-v25-polish-headers/,
+    /nexus-shell-v26-oled-motion/,
   );
   assert.match(
     fs.readFileSync("public/sw.js", "utf8"),
@@ -210,4 +210,26 @@ test("legal pages, 404 page, shell meta and security headers exist", () => {
     "X-Frame-Options",
   ])
     assert.ok(config.includes(header), header + " header configured");
+});
+
+test("OLED theme, rainbow buffering and motion are wired", () => {
+  const css = fs.readFileSync("public/nexus.css", "utf8");
+  assert.match(css, /\.app\.oled \{[^}]*--accent: #ffffff;/s);
+  assert.match(css, /\.app\.oled \{[^}]*--bg: #000000;/s);
+  assert.doesNotMatch(
+    css.match(/\.app\.oled \{[^}]*\}/s)[0],
+    /#2f6bff|#4ade80|#3ecf8e/i,
+    "OLED tokens stay strictly black and white",
+  );
+  assert.match(css, /@keyframes nexusHue/);
+  assert.match(css, /nexusBufferSlide/);
+  assert.match(css, /#nexus-connectors\.is-loading::before/);
+  assert.match(css, /\.nexus-status-feed:has\(\.nexus-spinner\)::before/);
+  assert.match(css, /html\.nexus-oled \.nexus-spinner/);
+  assert.match(css, /@media \(prefers-reduced-motion: reduce\)/);
+  const js = fs.readFileSync("public/nexus.js", "utf8");
+  assert.match(js, /nexus-theme-mode/);
+  assert.match(js, /nexus-theme-toggle/);
+  assert.match(js, /"oled"/);
+  assert.match(js, /is-loading/);
 });
