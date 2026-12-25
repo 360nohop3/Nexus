@@ -1,6 +1,8 @@
 import { allowed } from "../../../lib/access.mjs";
 import { invalid, handle, json, limited, reject } from "../../../lib/http.mjs";
 import { consumeApproval } from "../../../lib/connectors.mjs";
+import { requestGithubTokenFromRequest } from "../../../lib/github-oauth.mjs";
+import { runWithRequestContext } from "../../../lib/request-context.mjs";
 
 // Consume a pending write confirmation created by gateWrite() in
 // connectors.mjs. The request carries only {id, decision} — never tool
@@ -21,6 +23,13 @@ export default async function handler(req, res) {
       !["approve", "reject"].includes(body.decision)
     )
       reject(400, "Provide {id, decision: 'approve'|'reject'}.");
-    res.json(await consumeApproval(body.id, body.decision));
+    // Execution reads credentials from the approving visitor's own
+    // connected GitHub (their encrypted cookie) before env fallback.
+    res.json(
+      await runWithRequestContext(
+        { githubToken: requestGithubTokenFromRequest(req) },
+        () => consumeApproval(body.id, body.decision),
+      ),
+    );
   });
 }

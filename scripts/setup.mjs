@@ -73,6 +73,9 @@ export const OPTIONAL_CONNECTOR_VARS = [
   ["RENDER_API_TOKEN", "Render API token"],
   ["RENDER_SERVICE_ID", "Render service id"],
   ["HUGGINGFACE_TOKEN", "Hugging Face token"],
+  ["GITHUB_OAUTH_CLIENT_ID", "GitHub OAuth client id (per-user Connect button)"],
+  ["GITHUB_OAUTH_CLIENT_SECRET", "GitHub OAuth client secret"],
+  ["NEXUS_SESSION_SECRET", "Session secret (encrypts the per-user GitHub cookie)"],
 ];
 
 // Line input with an explicit queue: piped answers can arrive all at

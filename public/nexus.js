@@ -1050,11 +1050,51 @@ window.nexusPoll = async ({ kind, id }) => {
                   ? c.missing.join(" + ")
                   : c.env || "") +
                 " then redeploy";
+        if (c.id === "github" && c.oauthConnect && cStatus !== "connected" && cStatus !== "unverified")
+          env.textContent = "Connect your GitHub account, or set GITHUB_TOKEN";
         li.append(rank, body, status, env);
+        if (c.id === "github" && c.oauthConnect) {
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "nexus-connector-connect";
+          if (c.via === "oauth") {
+            btn.textContent = "Disconnect GitHub";
+            btn.onclick = async () => {
+              btn.disabled = true;
+              await apiFetch("/api/connectors/github/disconnect", {
+                method: "POST",
+                headers: { "X-Nexus": "1", "Content-Type": "application/json" },
+                credentials: "same-origin",
+                body: "{}",
+              }).catch(() => {});
+              load();
+            };
+          } else {
+            btn.textContent = cStatus === "connected" ? "Use your own GitHub" : "Connect GitHub";
+            btn.onclick = async () => {
+              btn.disabled = true;
+              try {
+                const r = await apiFetch("/api/connectors/github/connect", {
+                  method: "POST",
+                  headers: { "X-Nexus": "1", "Content-Type": "application/json" },
+                  credentials: "same-origin",
+                  body: "{}",
+                });
+                const d = await r.json().catch(() => ({}));
+                if (!r.ok || !d.url) throw Error(d.error || "Could not start GitHub connect.");
+                location.href = d.url;
+              } catch (e) {
+                btn.disabled = false;
+                status.textContent = e.message || "Could not start GitHub connect.";
+              }
+            };
+          }
+          li.append(btn);
+        }
         list.append(li);
       });
       panel.querySelector(".nexus-connector-foot").textContent =
-        "To connect any of these, add its env var(s) in Vercel → Project Settings → Environment Variables (Production), then redeploy. Tokens stay on the server and never reach the browser. A connector’s tools appear in chat only after it’s connected.";
+        "GitHub: tap Connect GitHub to link your own account (one click, on github.com). Other connectors: add env var(s) in Vercel\u2192 Project Settings \u2192 Environment Variables (Production), then redeploy. A connector\u2019s tools appear in chat only after it\u2019s connected.";
     };
     const load = async () => {
       try {
@@ -1071,6 +1111,20 @@ window.nexusPoll = async ({ kind, id }) => {
     };
     button.onclick = () => show(panel.hidden);
     panel.querySelector("header button").onclick = () => show(false);
+    const oauthParams = new URLSearchParams(location.search);
+    if (oauthParams.has("github")) {
+      const connected = oauthParams.get("github") === "connected";
+      oauthParams.delete("github");
+      oauthParams.delete("reason");
+      const qs = oauthParams.toString();
+      history.replaceState(null, "", location.pathname + (qs ? "?" + qs : "") + location.hash);
+      load().then(() => {
+        panel.querySelector(".nexus-connector-foot").textContent = connected
+          ? "GitHub connected \u2014 Nexus will now act as your GitHub account in this browser. Tap Disconnect GitHub to remove it."
+          : "GitHub connection didn\u2019t finish. Open this panel and tap Connect GitHub to try again.";
+        show(true);
+      });
+    }
     document.addEventListener("keydown", (e) => {
       if (e.key === "Escape") show(false);
     });
