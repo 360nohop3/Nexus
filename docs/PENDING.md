@@ -30,12 +30,12 @@ Full per-connector token steps: [CONNECTORS-SETUP.md](CONNECTORS-SETUP.md).
 - [ ] Optional: set `ARENA_DEFAULT_MODEL` (which model "Auto" picks).
 - [ ] Optional: custom domain instead of `*.vercel.app`.
 - [ ] Optional: `NEXUS_GITHUB_REPO=owner/repo` default commit target.
-- [ ] Cleanup: delete test repos `nexus-test-1` (and `nexus-oauth-test` if created).
+- [ ] Cleanup: delete test repos `nexus-test-1` (and `nexus-oauth-test` if created). — Assistant checked 2026-12-21: the Arena GitHub integration can only see the Nexus repo, so it cannot verify/delete them; please check github.com/360nohop3?tab=repositories and delete if present.
 
 ## C. Security hardening — [ME] / [DECIDE]
 
 - [x] **[ME]** Move approval signing to a dedicated server-only secret — code done (`NEXUS_APPROVAL_SECRET` preferred, falls back to `NEXUS_ACCESS_KEY`); **[YOU]** set a random value in Vercel env (see `docs/ROTATION.md`).
-- [ ] **[DECIDE]** Require `NEXUS_SESSION_SECRET` in production (fail-closed) once set in Vercel.
+- [x] **[DECIDE+ME]** Fail-closed session secret — code done: set `NEXUS_REQUIRE_SESSION_SECRET=1` and cookie crypto refuses access-key derivation (connect answers 503, callback bounces, until the dedicated secret exists). **[YOU]** set `NEXUS_SESSION_SECRET` in Vercel, redeploy, then flip the flag.
 - [x] **[ME]** Secret-rotation runbook — done: `docs/ROTATION.md` (per-secret blast radius + leak order).
 - [x] **[ME]** Pre-launch abuse audit — done: `limited()` rate limits now on chat/upload/media/bridge/approve/connect/disconnect **plus convert, tools/web, tools/proxy, guest/models** (were missing); upload 5 MB / convert 4 MB caps verified; approvals single-use + tamper-evident. Known residual: rate limits are per-instance in-memory (reset on deploy, not shared across regions) — fine at current scale; revisit with Phase 2 metering.
 - [ ] **[YOU]** Rotate any token that was ever pasted outside Vercel env.
@@ -58,7 +58,7 @@ Full per-connector token steps: [CONNECTORS-SETUP.md](CONNECTORS-SETUP.md).
 - [ ] **[ME]** Usage metering: per-user credit pool by model cost; free-tier daily caps; Pro pool enforcement.
 - [ ] **[ME]** Paywall UX: locked connectors/models on Free, upgrade prompts, billing page.
 - [ ] **[YOU+ME]** Measure real Arena cost per active user for ~2 weeks after connector launch → tune pools/prices.
-- [ ] **[ME]** Privacy policy + terms pages (required by payment providers).
+- [x] **[ME]** Privacy policy + terms pages — draft pages live at `/privacy` and `/terms` (linked in the Connect panel footer). **[YOU]** review + fill bracketed placeholders (contact email, legal name/jurisdiction, processor) before enabling payments.
 - [ ] **[DECIDE]** Refund/grace handling (failed renewals, downgrade behavior).
 
 ## F. Live verification — [YOU+ME] together
@@ -82,11 +82,11 @@ Full per-connector token steps: [CONNECTORS-SETUP.md](CONNECTORS-SETUP.md).
 ## H. Product polish — [ME] / [DECIDE]
 
 - [ ] **[DECIDE]** Model access by tier (e.g. light models on Free, Opus-class on Pro+).
-- [ ] **[ME]** First-run onboarding: sign in → connect GitHub → guided first commit.
-- [ ] **[ME]** In-panel "paste your token" guided setup (alternative to Vercel env for owners).
-- [ ] **[ME]** "What's new" changelog panel in-app.
+- [x] **[ME]** First-run onboarding — done: 3-step guide at the top of the Connect panel (signed in → Connect GitHub → prefills a guided first-commit prompt into the message box). Dismissable, stored locally.
+- [x] **[ME]** In-panel "paste your token" — done: per-connector paste forms in the Connect panel. Credentials live only in tab sessionStorage, ride along as a request header, are used server-side for those requests only (never persisted/logged), and beat env fallbacks per-request. GitHub excluded (OAuth button). Strict server-side parsing (id allowlist, size caps).
+- [x] **[ME]** "What's new" panel — done: header button + entries list + "New" badge on the Connect button until viewed.
 - [ ] **[DECIDE]** Support email + custom domain for trust/payments.
-- [ ] **[ME]** Dogfood Sentry (once its token is set): production error visibility for Nexus itself.
+- [ ] **[ME]** Dogfood Sentry (once its token is set): production error visibility for Nexus itself. — Blocked on the Sentry token (§A); connector tools are ready.
 
 ## I. Tools — the road to 50 — [ME]
 

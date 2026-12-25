@@ -12,6 +12,8 @@ import {
   requestGithubTokenFromRequest,
   requestOrigin,
   SESSION_COOKIE,
+  sessionSecretReady,
+  sessionSecretRequired,
   verifyOAuthState,
 } from "../src/lib/github-oauth.mjs";
 import connectRoute from "../src/pages/api/connectors/github/connect.js";
@@ -368,3 +370,46 @@ test("requestOrigin normalizes forwarded proto/host for exact redirect matching"
     "http://localhost:3000",
   );
 });
+
+test(
+  "fail-closed session secret: required-but-unset refuses crypto and connect",
+  withEnv(
+    {
+      NEXUS_SESSION_SECRET: null,
+      NEXUS_REQUIRE_SESSION_SECRET: "1",
+      NEXUS_ACCESS_KEY: null,
+      GITHUB_OAUTH_CLIENT_ID: "cid",
+      GITHUB_OAUTH_CLIENT_SECRET: "csecret",
+    },
+    async () => {
+      assert.equal(sessionSecretRequired(), true);
+      assert.equal(sessionSecretReady(), false);
+      assert.throws(() => encryptSecret("gho_x"), /NEXUS_SESSION_SECRET is required/);
+      assert.equal(decryptSecret("v1.whatever.whatever.whatever"), "");
+      const res = mockRes();
+      await connectRoute(mockReq({ body: {} }), res);
+      assert.equal(res.statusCode, 503);
+      assert.match(res.data.error, /NEXUS_SESSION_SECRET/);
+      // Setting the dedicated secret restores service immediately.
+      process.env.NEXUS_SESSION_SECRET = "now-set-secret";
+      assert.equal(sessionSecretReady(), true);
+      assert.equal(decryptSecret(encryptSecret("gho_x")), "gho_x");
+    },
+  ),
+);
+
+test(
+  "session secret not required by default: access-key derivation still works",
+  withEnv(
+    {
+      NEXUS_SESSION_SECRET: null,
+      NEXUS_REQUIRE_SESSION_SECRET: null,
+      NEXUS_ACCESS_KEY: "plain-access-key",
+    },
+    async () => {
+      assert.equal(sessionSecretRequired(), false);
+      assert.equal(sessionSecretReady(), true);
+      assert.equal(decryptSecret(encryptSecret("gho_y")), "gho_y");
+    },
+  ),
+);

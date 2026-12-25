@@ -1826,3 +1826,130 @@ test(
     },
   ),
 );
+
+const { connectorTokensFromRequest, requestContextFromRequest } =
+  await import("../src/lib/request-tokens.mjs");
+const { runWithRequestContext } = await import(
+  "../src/lib/request-context.mjs"
+);
+const pasteHeader = (obj) => ({
+  headers: {
+    "x-nexus-connector-tokens": Buffer.from(JSON.stringify(obj)).toString(
+      "base64url",
+    ),
+  },
+});
+
+test("pasted-token header parsing is strict and fail-silent", () => {
+  assert.deepEqual(
+    connectorTokensFromRequest(
+      pasteHeader({ vercel: "tok", neon: "postgres://u:p@h/db", github: "nope", bogus: "x" }),
+    ),
+    { vercel: "tok", neon: "postgres://u:p@h/db" },
+    "unknown and github ids are dropped",
+  );
+  assert.deepEqual(
+    connectorTokensFromRequest(pasteHeader({ vercel: "has space" })),
+    {},
+    "whitespace-bearing values are dropped",
+  );
+  assert.deepEqual(
+    connectorTokensFromRequest(pasteHeader({ vercel: 42, render: null })),
+    {},
+    "non-string values are dropped",
+  );
+  assert.deepEqual(connectorTokensFromRequest({ headers: {} }), {});
+  assert.deepEqual(
+    connectorTokensFromRequest({
+      headers: { "x-nexus-connector-tokens": "!!!not-base64-json!!!" },
+    }),
+    {},
+  );
+  assert.deepEqual(
+    connectorTokensFromRequest(
+      pasteHeader({ vercel: "x".repeat(2000) }),
+    ),
+    {},
+    "oversized values are dropped",
+  );
+});
+
+test(
+  "pasted tokens register connector tools without env, request token beats env",
+  withEnv(clearConnectorEnvs(), async () => {
+    const names = (ctx) =>
+      runWithRequestContext(ctx, () =>
+        registry("").map((t) => t.spec.function.name),
+      );
+    const off = names({});
+    assert.equal(off.includes("deploy_to_vercel"), false);
+    const ctx = requestContextFromRequest(
+      pasteHeader({
+        vercel: "pasted-vercel",
+        netlify: "pasted-netlify",
+        neon: "postgres://u:p@ep-foo.aws.neon.tech/db?sslmode=require",
+        supabaseUrl: "https://proj.supabase.co",
+        supabaseKey: "pasted-sb-key",
+      }),
+      "",
+    );
+    const on = names(ctx);
+    for (const n of [
+      "deploy_to_vercel",
+      "list_vercel_projects",
+      "deploy_to_netlify",
+      "list_netlify_sites",
+      "neon_sql",
+      "neon_list_tables",
+      "supabase_query",
+      "supabase_list_tables",
+    ])
+      assert.equal(on.includes(n), true, n + " registers from pasted token");
+    assert.equal(on.includes("list_gitlab_projects"), false);
+    // Env fallback still applies underneath a pasted token.
+    process.env.VERCEL_TOKEN = "env-vercel";
+    const { vercelToken, neonConnectionString } = await import(
+      "../src/lib/connectors.mjs"
+    );
+    assert.equal(
+      runWithRequestContext(ctx, () => vercelToken()),
+      "pasted-vercel",
+      "pasted token wins over env",
+    );
+    assert.equal(
+      runWithRequestContext({}, () => vercelToken()),
+      "env-vercel",
+      "env used when nothing pasted",
+    );
+    assert.equal(
+      runWithRequestContext(ctx, () => neonConnectionString()),
+      "postgres://u:p@ep-foo.aws.neon.tech/db?sslmode=require",
+    );
+  }),
+);
+
+test(
+  "pasted Vercel token actually calls the Vercel API (status probe path)",
+  withEnv(clearConnectorEnvs(), async () => {
+    const { calls, restore } = mockFetch((call) => {
+      if (call.url.startsWith("https://api.vercel.com/v2/user"))
+        return jsonRes({ user: { username: "octo" } });
+      throw Error("unexpected " + call.method + " " + call.url);
+    });
+    try {
+      const ctx = requestContextFromRequest(
+        pasteHeader({ vercel: "pasted-vc-token" }),
+        "",
+      );
+      const out = await runWithRequestContext(ctx, async () => {
+        const status = await connectorsStatus();
+        return status.connectors.find((c) => c.id === "vercel");
+      });
+      assert.equal(out.status, "connected");
+      assert.equal(calls.length, 1);
+      assert.equal(calls[0].headers.Authorization, "Bearer pasted-vc-token");
+    } finally {
+      restore();
+    }
+  }),
+);

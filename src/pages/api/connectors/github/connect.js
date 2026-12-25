@@ -5,6 +5,7 @@ import {
   createOAuthState,
   getSessionId,
   githubOAuthConfigured,
+  sessionSecretReady,
   OAUTH_STATE_COOKIE,
   setCookie,
 } from "../../../../lib/github-oauth.mjs";
@@ -18,6 +19,11 @@ export default async function handler(req, res) {
   if (!allowed(req, res)) return;
   if (invalid(req, res) || limited(req, res, "github-connect")) return;
   return handle(req, res, 4096, async () => {
+    if (!sessionSecretReady())
+      reject(
+        503,
+        "GitHub connect is unavailable: this deployment requires NEXUS_SESSION_SECRET on the server but it is not set yet.",
+      );
     if (!githubOAuthConfigured())
       reject(
         503,
