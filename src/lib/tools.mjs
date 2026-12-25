@@ -47,6 +47,14 @@ export function toolDiagnostics() {
     disabled.commit_to_github = "Set GITHUB_TOKEN";
     disabled.create_github_repo = "Set GITHUB_TOKEN";
     disabled.list_github_issues = "Set GITHUB_TOKEN";
+    disabled.get_github_repo = "Set GITHUB_TOKEN";
+    disabled.list_github_branches = "Set GITHUB_TOKEN";
+    disabled.get_github_file = "Set GITHUB_TOKEN";
+    disabled.list_github_commits = "Set GITHUB_TOKEN";
+    disabled.search_github_repositories = "Set GITHUB_TOKEN";
+    disabled.list_github_pull_requests = "Set GITHUB_TOKEN";
+    disabled.create_github_issue = "Set GITHUB_TOKEN";
+    disabled.fork_github_repo = "Set GITHUB_TOKEN";
   }
   if (!vercelToken()) disabled.deploy_to_vercel = "Set VERCEL_TOKEN";
   if (!netlifyToken()) disabled.deploy_to_netlify = "Set NETLIFY_AUTH_TOKEN";

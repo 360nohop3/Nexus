@@ -395,6 +395,8 @@ function setAutoApprove(connectorId, on) {
 const APPROVAL_LABELS = {
   create_github_repo: "Create GitHub repository",
   commit_to_github: "Commit to GitHub",
+  create_github_issue: "Create GitHub issue",
+  fork_github_repo: "Fork GitHub repository",
   deploy_to_vercel: "Deploy to Vercel",
   deploy_to_netlify: "Deploy to Netlify",
   commit_to_gitlab: "Commit to GitLab",

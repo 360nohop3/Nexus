@@ -366,6 +366,192 @@ export async function deployFiles({
 
 // --- GitHub issues (read) -------------------------------------------------
 
+function ghRepoOrFail(owner, repo) {
+  if (!OWNER_RE.test(owner || "") || !REPO_RE.test(repo || ""))
+    fail("Invalid GitHub owner/repo. Use the form owner/name.");
+}
+
+function ghLimitOrFail(limit) {
+  const perPage = Number(limit);
+  if (!Number.isInteger(perPage) || perPage < 1 || perPage > 50)
+    fail("Limit must be between 1 and 50.");
+  return perPage;
+}
+
+export async function getGitHubRepo({ token, owner, repo }) {
+  ghRepoOrFail(owner, repo);
+  const r = await gh(token, `/repos/${owner}/${repo}`);
+  return {
+    summary: `${r.full_name}: ${r.private ? "private" : "public"} repo, default branch ${r.default_branch || "main"}, ${r.stargazers_count ?? 0} stars, ${r.forks_count ?? 0} forks, ${r.open_issues_count ?? 0} open issues`,
+    repo: r.full_name,
+    description: String(r.description || "").slice(0, 500) || null,
+    language: r.language || null,
+    defaultBranch: r.default_branch || null,
+    stars: r.stargazers_count ?? null,
+    forks: r.forks_count ?? null,
+    openIssues: r.open_issues_count ?? null,
+    private: !!r.private,
+    url: r.html_url || null,
+  };
+}
+
+export async function listGitHubBranches({ token, owner, repo }) {
+  ghRepoOrFail(owner, repo);
+  const branches = await gh(token, `/repos/${owner}/${repo}/branches?per_page=100`);
+  const list = (Array.isArray(branches) ? branches : []).map((b) => ({
+    name: String(b.name || ""),
+    protected: !!b.protected,
+  }));
+  return {
+    summary: `${list.length} branch(es) in ${owner}/${repo}`,
+    repo: `${owner}/${repo}`,
+    branches: list,
+  };
+}
+
+export async function getGitHubFile({ token, owner, repo, path, ref }) {
+  ghRepoOrFail(owner, repo);
+  const cleanPath = String(path || "")
+    .replaceAll("\\", "/")
+    .replace(/^\/+/, "");
+  if (
+    !cleanPath ||
+    cleanPath.split("/").some((seg) => seg === "" || seg === "." || seg === "..")
+  )
+    fail("Invalid file path. Use a path inside the repo, for example src/index.js.");
+  const encoded = cleanPath.split("/").map(encodeURIComponent).join("/");
+  const query = ref ? `?ref=${encodeURIComponent(String(ref))}` : "";
+  const r = await gh(token, `/repos/${owner}/${repo}/contents/${encoded}${query}`);
+  if (Array.isArray(r))
+    return {
+      summary: `${cleanPath} is a directory in ${owner}/${repo} with ${r.length} entr${r.length === 1 ? "y" : "ies"}`,
+      repo: `${owner}/${repo}`,
+      path: cleanPath,
+      entries: r.map((e) => ({
+        name: String(e.name || ""),
+        type: e.type || null,
+      })),
+    };
+  if (r?.type !== "file" || r.encoding !== "base64" || typeof r.content !== "string")
+    return {
+      summary: `${cleanPath} in ${owner}/${repo} is not readable as a text file (${r?.size ?? "?"} bytes)`,
+      repo: `${owner}/${repo}`,
+      path: cleanPath,
+      size: r?.size ?? null,
+      content: null,
+    };
+  const text = Buffer.from(r.content.replace(/\n/g, ""), "base64").toString("utf8");
+  const truncated = text.length > 20000;
+  return {
+    summary: `${cleanPath} in ${owner}/${repo}: ${text.length} chars${truncated ? ", truncated to 20000" : ""}`,
+    repo: `${owner}/${repo}`,
+    path: cleanPath,
+    branch: ref ? String(ref) : null,
+    content: truncated ? text.slice(0, 20000) : text,
+    truncated,
+  };
+}
+
+export async function listGitHubCommits({ token, owner, repo, branch, limit = 20 }) {
+  ghRepoOrFail(owner, repo);
+  const perPage = ghLimitOrFail(limit);
+  const params = new URLSearchParams({ per_page: String(perPage) });
+  if (branch) params.set("sha", String(branch));
+  const commits = await gh(token, `/repos/${owner}/${repo}/commits?${params}`);
+  const mapped = (Array.isArray(commits) ? commits : []).map((c) => ({
+    sha: String(c.sha || "").slice(0, 12),
+    message: String(c.commit?.message || "").split("\n")[0].slice(0, 200),
+    author: c.commit?.author?.name || c.author?.login || "unknown",
+    date: c.commit?.author?.date || null,
+  }));
+  return {
+    summary: `${mapped.length} commit(s) in ${owner}/${repo}${branch ? `@${branch}` : ""}`,
+    repo: `${owner}/${repo}`,
+    commits: mapped,
+  };
+}
+
+export async function searchGitHubRepositories({ token, query, limit = 20 }) {
+  const q = String(query || "").trim();
+  if (!q) fail("Search query is required.");
+  const perPage = ghLimitOrFail(limit);
+  const params = new URLSearchParams({ q, per_page: String(perPage) });
+  const r = await gh(token, `/search/repositories?${params}`);
+  const items = (Array.isArray(r?.items) ? r.items : []).map((i) => ({
+    repo: i.full_name,
+    description: String(i.description || "").slice(0, 300) || null,
+    stars: i.stargazers_count ?? null,
+    forks: i.forks_count ?? null,
+    language: i.language || null,
+    url: i.html_url || null,
+  }));
+  return {
+    summary: `${items.length} repositories matching "${q.slice(0, 80)}"`,
+    total: r?.total_count ?? items.length,
+    repositories: items,
+  };
+}
+
+export async function listGitHubPullRequests({ token, owner, repo, state = "open", limit = 20 }) {
+  ghRepoOrFail(owner, repo);
+  if (!["open", "closed", "all"].includes(state))
+    fail("Pull request state must be open, closed or all.");
+  const perPage = ghLimitOrFail(limit);
+  const pulls = await gh(
+    token,
+    `/repos/${owner}/${repo}/pulls?state=${state}&per_page=${perPage}`,
+  );
+  const mapped = (Array.isArray(pulls) ? pulls : []).map((p) => ({
+    number: p.number,
+    title: String(p.title || "").slice(0, 300),
+    author: p.user?.login || null,
+    head: p.head?.ref || null,
+    base: p.base?.ref || null,
+    url: p.html_url || null,
+  }));
+  return {
+    summary: `${mapped.length} ${state} pull request(s) in ${owner}/${repo}`,
+    repo: `${owner}/${repo}`,
+    pullRequests: mapped,
+  };
+}
+
+export async function createGitHubIssue({ token, owner, repo, title, body, labels }) {
+  ghRepoOrFail(owner, repo);
+  const cleanTitle = String(title || "").trim().slice(0, 500);
+  if (!cleanTitle) fail("Issue title is required.");
+  const payload = { title: cleanTitle };
+  if (typeof body === "string" && body) payload.body = body.slice(0, 65536);
+  if (Array.isArray(labels) && labels.length)
+    payload.labels = labels.map((l) => String(l).slice(0, 50)).slice(0, 20);
+  const r = await gh(token, `/repos/${owner}/${repo}/issues`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+  return {
+    summary: `Created issue #${r.number} on ${owner}/${repo}: ${r.title}`,
+    issue: r.number,
+    url: r.html_url || null,
+  };
+}
+
+export async function forkGitHubRepo({ token, owner, repo, organization }) {
+  ghRepoOrFail(owner, repo);
+  const r = await gh(token, `/repos/${owner}/${repo}/forks`, {
+    method: "POST",
+    body: JSON.stringify(
+      organization ? { organization: String(organization).slice(0, 100) } : {},
+    ),
+  });
+  return {
+    summary: r?.full_name
+      ? `Forked ${owner}/${repo} to ${r.full_name}`
+      : `Fork of ${owner}/${repo} requested — it is being created under your account`,
+    fork: r?.full_name || null,
+    url: r?.html_url || null,
+  };
+}
+
 export async function listGitHubIssues({ token, owner, repo, state = "open", limit = 20 }) {
   if (!OWNER_RE.test(owner || "") || !REPO_RE.test(repo || ""))
     fail("Invalid GitHub owner/repo. Use the form owner/name.");
@@ -1179,6 +1365,28 @@ const WRITE_EXECUTORS = {
       files,
     });
   },
+  create_github_issue: ({ args }) => {
+    const target = parseRepo(args.repo) || defaultGithubRepo();
+    if (!target)
+      fail("No GitHub repo specified. Ask the user for owner/repo (for example octo/my-site), then retry.");
+    return createGitHubIssue({
+      token: githubToken(),
+      ...target,
+      title: args.title,
+      body: args.body,
+      labels: args.labels,
+    });
+  },
+  fork_github_repo: ({ args }) => {
+    const target = parseRepo(args.repo) || defaultGithubRepo();
+    if (!target)
+      fail("No GitHub repo specified. Ask the user for owner/repo (for example octo/my-site), then retry.");
+    return forkGitHubRepo({
+      token: githubToken(),
+      ...target,
+      organization: args.organization,
+    });
+  },
   deploy_to_vercel: ({ args, files }) =>
     deployFiles({
       token: vercelToken(),
@@ -1334,6 +1542,8 @@ async function consumeTokenApproval(token, decision) {
 const TOOL_CONNECTOR = {
   create_github_repo: "github",
   commit_to_github: "github",
+  create_github_issue: "github",
+  fork_github_repo: "github",
   deploy_to_vercel: "vercel",
   deploy_to_netlify: "netlify",
   commit_to_gitlab: "gitlab",
@@ -1481,6 +1691,161 @@ export function connectorTools() {
           if (!target)
             fail("No GitHub repo specified. Ask the user for owner/repo (for example octo/my-site), then retry.");
           return listGitHubIssues({ token: githubToken(), ...target, state, limit });
+        },
+      ),
+      tool(
+        "get_github_repo",
+        "Get details of a GitHub repository: description, default branch, stars, forks, open issues, language and visibility. Omit repo to use the server default repo.",
+        { repo: { type: "string", maxLength: 200 } },
+        [],
+        ({ repo }) => {
+          const target = parseRepo(repo) || defaultGithubRepo();
+          if (!target)
+            fail("No GitHub repo specified. Ask the user for owner/repo (for example octo/my-site), then retry.");
+          return getGitHubRepo({ token: githubToken(), ...target });
+        },
+      ),
+      tool(
+        "list_github_branches",
+        "List the branches of a GitHub repo with their protected flags. Use before committing or opening pull requests to confirm exact branch names.",
+        { repo: { type: "string", maxLength: 200 } },
+        [],
+        ({ repo }) => {
+          const target = parseRepo(repo) || defaultGithubRepo();
+          if (!target)
+            fail("No GitHub repo specified. Ask the user for owner/repo (for example octo/my-site), then retry.");
+          return listGitHubBranches({ token: githubToken(), ...target });
+        },
+      ),
+      tool(
+        "get_github_file",
+        "Read a text file from a GitHub repo (decoded; directories return their entries instead). Optionally pin a branch or ref. Use to inspect code before editing it or answering questions about the repo.",
+        {
+          repo: { type: "string", maxLength: 200 },
+          path: string(500),
+          ref: string(120),
+        },
+        ["path"],
+        ({ repo, path, ref }) => {
+          const target = parseRepo(repo) || defaultGithubRepo();
+          if (!target)
+            fail("No GitHub repo specified. Ask the user for owner/repo (for example octo/my-site), then retry.");
+          return getGitHubFile({ token: githubToken(), ...target, path, ref });
+        },
+      ),
+      tool(
+        "list_github_commits",
+        "List recent commits on a GitHub repo (optionally on one branch): short sha, first line of the message, author and date.",
+        {
+          repo: { type: "string", maxLength: 200 },
+          branch: string(120),
+          limit: { type: "integer", minimum: 1, maximum: 50 },
+        },
+        [],
+        ({ repo, branch, limit = 20 }) => {
+          const target = parseRepo(repo) || defaultGithubRepo();
+          if (!target)
+            fail("No GitHub repo specified. Ask the user for owner/repo (for example octo/my-site), then retry.");
+          return listGitHubCommits({ token: githubToken(), ...target, branch, limit });
+        },
+      ),
+      tool(
+        "search_github_repositories",
+        "Search GitHub repositories by keywords. GitHub search syntax works (for example 'user:octo', 'language:rust', 'stars:>100'). Returns name, description, stars, language and URL.",
+        {
+          query: string(256),
+          limit: { type: "integer", minimum: 1, maximum: 50 },
+        },
+        ["query"],
+        ({ query, limit = 20 }) =>
+          searchGitHubRepositories({ token: githubToken(), query, limit }),
+      ),
+      tool(
+        "list_github_pull_requests",
+        "List pull requests on a GitHub repo (open by default): number, title, author, and head/base branches.",
+        {
+          repo: { type: "string", maxLength: 200 },
+          state: { type: "string", enum: ["open", "closed", "all"] },
+          limit: { type: "integer", minimum: 1, maximum: 50 },
+        },
+        [],
+        ({ repo, state = "open", limit = 20 }) => {
+          const target = parseRepo(repo) || defaultGithubRepo();
+          if (!target)
+            fail("No GitHub repo specified. Ask the user for owner/repo (for example octo/my-site), then retry.");
+          return listGitHubPullRequests({ token: githubToken(), ...target, state, limit });
+        },
+      ),
+      tool(
+        "create_github_issue",
+        "Create an issue on a GitHub repo with a title, optional body and labels. A confirmation card is shown and the issue is created only after approval.",
+        {
+          repo: { type: "string", maxLength: 200 },
+          title: string(500),
+          body: { type: "string", maxLength: 20000 },
+          labels: { type: "array", items: { type: "string" }, maxItems: 20 },
+        },
+        ["title"],
+        (args, emit) => {
+          const target = parseRepo(args.repo) || defaultGithubRepo();
+          if (!target)
+            fail("No GitHub repo specified. Ask the user for owner/repo (for example octo/my-site), then retry.");
+          return gateWrite(
+            {
+              toolName: "create_github_issue",
+              args,
+              emit,
+              target: `Issue on ${target.owner}/${target.repo}`,
+              changes: [
+                `Create issue: ${String(args.title || "").slice(0, 200)}`,
+                ...(args.body ? [`Body (${String(args.body).length} chars)`] : []),
+                ...(Array.isArray(args.labels) && args.labels.length
+                  ? [`Labels: ${args.labels.join(", ").slice(0, 200)}`]
+                  : []),
+              ],
+            },
+            () =>
+              createGitHubIssue({
+                token: githubToken(),
+                ...target,
+                title: args.title,
+                body: args.body,
+                labels: args.labels,
+              }),
+          );
+        },
+      ),
+      tool(
+        "fork_github_repo",
+        "Fork a GitHub repository into the connected account (or into an organization when given). A confirmation card is shown and the fork is created only after approval.",
+        {
+          repo: { type: "string", maxLength: 200 },
+          organization: string(100),
+        },
+        ["repo"],
+        (args, emit) => {
+          const target = parseRepo(args.repo) || defaultGithubRepo();
+          if (!target)
+            fail("No GitHub repo specified. Ask the user for owner/repo (for example octo/my-site), then retry.");
+          return gateWrite(
+            {
+              toolName: "fork_github_repo",
+              args,
+              emit,
+              target: `Fork of ${target.owner}/${target.repo}`,
+              changes: [
+                args.organization
+                  ? `Fork into organization ${args.organization}`
+                  : "Fork into the connected GitHub account",
+              ],
+            },
+            () =>
+              forkGitHubRepo({
+                token: githubToken(),
+                ...target,
+                organization: args.organization,
+              }),
+          );
         },
       ),
     );

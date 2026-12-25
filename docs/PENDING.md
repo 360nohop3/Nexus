@@ -88,10 +88,27 @@ Full per-connector token steps: [CONNECTORS-SETUP.md](CONNECTORS-SETUP.md).
 - [ ] **[DECIDE]** Support email + custom domain for trust/payments.
 - [ ] **[ME]** Dogfood Sentry (once its token is set): production error visibility for Nexus itself.
 
+## I. Tools — the road to 50 — [ME]
+
+Started at 25 tools (18 connector + 7 core). Target: 50.
+
+- [x] **Batch 1 — GitHub expansion (+8 → 33)**: `get_github_repo`,
+  `list_github_branches`, `get_github_file`, `list_github_commits`,
+  `search_github_repositories`, `list_github_pull_requests`,
+  `create_github_issue` (gated), `fork_github_repo` (gated).
+- [ ] **Batch 2 — Deploy platforms (+7 → 40)**: `list_vercel_projects`,
+  `list_vercel_deployments`, `get_vercel_deployment`, `list_netlify_sites`,
+  `list_netlify_deploys`, `list_render_services`, `list_render_deploys`.
+- [ ] **Batch 3 — Hosts & data (+6 → 46)**: `get_gitlab_project`,
+  `list_gitlab_issues`, `list_github_releases`, `hf_get_repo_info`,
+  `supabase_list_tables`, `supabase_list_storage_buckets`.
+- [ ] **Batch 4 — Core & misc (+4 → 50)**: `neon_list_tables`,
+  `sentry_get_issue`, `cloudflare_list_zones`, `regex_test`.
+
 ## Explicitly NOT pending (done & live)
 
 - Chat + model picker (26+ Arena models, multi-select, arena-auto).
 - GitHub per-user OAuth connect/disconnect (encrypted httpOnly cookie, no DB).
 - Server-enforced single-use approvals + per-connector auto-approve toggles (Neon SQL excluded).
-- All 10 connectors' code: tools, probes, status panel with Get-token links.
+- All 10 connectors' code: 33 tools (road to 50 in §I), probes, status panel with Get-token links.
 - Files → GitHub/GitLab commits and Vercel/Netlify/Render deploys (conversation-file carry).

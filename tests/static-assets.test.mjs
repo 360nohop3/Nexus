@@ -40,7 +40,7 @@ test("shell theme is white/blue + AMOLED black and loads after the bundle CSS", 
   );
   assert.match(
     fs.readFileSync("public/sw.js", "utf8"),
-    /nexus-shell-v22-tokenlinks/,
+    /nexus-shell-v23-githubtools/,
   );
   assert.match(
     fs.readFileSync("public/sw.js", "utf8"),
@@ -140,6 +140,8 @@ test("Top 10 coding connectors panel renders the ranked catalog", () => {
   assert.ok(fs.existsSync("src/pages/api/connectors/github/disconnect.js"));
   assert.match(js, /\/api\/connectors\/approve/);
   assert.match(js, /showApprovalCard/);
+  assert.match(js, /Create GitHub issue/);
+  assert.match(js, /Fork GitHub repository/);
   assert.match(js, /wantsOutputs/);
   assert.match(js, /invalid_token/);
   assert.match(js, /missing_setting/);
