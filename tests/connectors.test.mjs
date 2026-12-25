@@ -1400,3 +1400,157 @@ test("every connector def carries a token help link", () => {
     assert.match(def.tokenUrl || "", /^https:\/\//, def.id);
   }
 });
+
+test("GitHub read expansion tools call the right endpoints", withEnv(
+  clearConnectorEnvs(),
+  async () => {
+    process.env.GITHUB_TOKEN = "gh-test";
+    const { calls, restore } = mockFetch((call) => {
+      if (call.url === "https://api.github.com/repos/octo/r")
+        return jsonRes({
+          full_name: "octo/r",
+          private: false,
+          default_branch: "main",
+          stargazers_count: 3,
+          forks_count: 1,
+          open_issues_count: 2,
+          language: "JavaScript",
+          description: "demo",
+          html_url: "https://github.com/octo/r",
+        });
+      if (call.url.startsWith("https://api.github.com/repos/octo/r/branches"))
+        return jsonRes([
+          { name: "main", protected: true },
+          { name: "dev", protected: false },
+        ]);
+      if (call.url.startsWith("https://api.github.com/repos/octo/r/contents/README.md"))
+        return jsonRes({
+          type: "file",
+          encoding: "base64",
+          content: Buffer.from("hello file").toString("base64"),
+        });
+      if (call.url.startsWith("https://api.github.com/repos/octo/r/commits"))
+        return jsonRes([
+          {
+            sha: "abc1234deadbeef",
+            commit: {
+              message: "init\n\nbody",
+              author: { name: "Octo", date: "2026-01-01T00:00:00Z" },
+            },
+            author: { login: "octo" },
+          },
+        ]);
+      if (call.url.startsWith("https://api.github.com/search/repositories"))
+        return jsonRes({
+          total_count: 1,
+          items: [
+            {
+              full_name: "octo/r",
+              description: "demo",
+              stargazers_count: 3,
+              forks_count: 1,
+              language: "JavaScript",
+              html_url: "https://github.com/octo/r",
+            },
+          ],
+        });
+      if (call.url.startsWith("https://api.github.com/repos/octo/r/pulls"))
+        return jsonRes([
+          {
+            number: 7,
+            title: "Add thing",
+            user: { login: "octo" },
+            head: { ref: "feat" },
+            base: { ref: "main" },
+            html_url: "https://github.com/octo/r/pull/7",
+          },
+        ]);
+      throw Error("unexpected " + call.method + " " + call.url);
+    });
+    try {
+      const reg = registry("");
+      const run = (name, args) =>
+        reg.find((x) => x.spec.function.name === name).run(args, () => {});
+      const repo = await run("get_github_repo", { repo: "octo/r" });
+      assert.equal(repo.repo, "octo/r");
+      assert.equal(repo.stars, 3);
+      const branches = await run("list_github_branches", { repo: "octo/r" });
+      assert.deepEqual(
+        branches.branches.map((b) => b.name),
+        ["main", "dev"],
+      );
+      assert.equal(branches.branches[0].protected, true);
+      const file = await run("get_github_file", {
+        repo: "octo/r",
+        path: "README.md",
+      });
+      assert.equal(file.content, "hello file");
+      const commits = await run("list_github_commits", { repo: "octo/r" });
+      assert.equal(commits.commits[0].message, "init");
+      const search = await run("search_github_repositories", {
+        query: "octo",
+      });
+      assert.equal(search.repositories[0].repo, "octo/r");
+      const pulls = await run("list_github_pull_requests", { repo: "octo/r" });
+      assert.equal(pulls.pullRequests[0].number, 7);
+      assert.equal(pulls.pullRequests[0].head, "feat");
+    } finally {
+      restore();
+    }
+  },
+));
+
+test("GitHub issue and fork writes gate until approval is consumed", withEnv(
+  clearConnectorEnvs(),
+  async () => {
+    process.env.GITHUB_TOKEN = "gh-test";
+    const { calls, restore } = mockFetch((call) => {
+      if (
+        call.method === "POST" &&
+        call.url === "https://api.github.com/repos/octo/r/issues"
+      )
+        return jsonRes(
+          {
+            number: 42,
+            title: call.body.title,
+            html_url: "https://github.com/octo/r/issues/42",
+          },
+          201,
+        );
+      if (
+        call.method === "POST" &&
+        call.url === "https://api.github.com/repos/octo/r/forks"
+      )
+        return jsonRes(
+          { full_name: "me/r", html_url: "https://github.com/me/r" },
+          202,
+        );
+      throw Error("unexpected " + call.method + " " + call.url);
+    });
+    try {
+      const reg = registry("");
+      const find = (name) =>
+        reg.find((x) => x.spec.function.name === name);
+      const emitted = [];
+      const pendingIssue = await find("create_github_issue").run(
+        { repo: "octo/r", title: "Bug report" },
+        (e) => emitted.push(e),
+      );
+      assert.equal(pendingIssue.approval_required, true);
+      assert.equal(emitted[0].approval_required.connector, "github");
+      assert.equal(emitted[0].approval_required.autoApprovable, true);
+      assert.equal(calls.length, 0, "issue must not be created before approval");
+      const doneIssue = await consumeApproval(pendingIssue.approvalId, "approve");
+      assert.equal(doneIssue.result.issue, 42);
+      const pendingFork = await find("fork_github_repo").run(
+        { repo: "octo/r" },
+        () => {},
+      );
+      assert.equal(pendingFork.approval_required, true);
+      const doneFork = await consumeApproval(pendingFork.approvalId, "approve");
+      assert.equal(doneFork.result.fork, "me/r");
+    } finally {
+      restore();
+    }
+  },
+));
