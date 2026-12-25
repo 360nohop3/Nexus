@@ -40,7 +40,7 @@ test("shell theme is white/blue + AMOLED black and loads after the bundle CSS", 
   );
   assert.match(
     fs.readFileSync("public/sw.js", "utf8"),
-    /nexus-shell-v24-onboarding-paste/,
+    /nexus-shell-v25-polish-headers/,
   );
   assert.match(
     fs.readFileSync("public/sw.js", "utf8"),
@@ -183,4 +183,31 @@ test("tools bridge panel, status chips and endpoint are wired", () => {
   assert.match(css, /\.nexus-tool-chip\.is-key/);
   assert.ok(fs.existsSync("src/pages/api/tools/bridge.js"));
   assert.ok(fs.existsSync("src/lib/tool-bridge.mjs"));
+});
+
+test("legal pages, 404 page, shell meta and security headers exist", () => {
+  const privacy = fs.readFileSync("src/app/privacy/page.tsx", "utf8");
+  assert.match(privacy, /Privacy Policy/);
+  assert.match(privacy, /session storage/);
+  const terms = fs.readFileSync("src/app/terms/page.tsx", "utf8");
+  assert.match(terms, /Terms of Service/);
+  const notFound = fs.readFileSync("src/app/not-found.tsx", "utf8");
+  assert.match(notFound, /404/);
+  assert.match(notFound, /href="\/privacy"/);
+  const shell = fs.readFileSync("public/workspace.html", "utf8");
+  assert.match(shell, /name="description"/);
+  assert.match(shell, /property="og:title"/);
+  assert.match(shell, /<noscript>/);
+  const manifest = JSON.parse(
+    fs.readFileSync("public/manifest.webmanifest", "utf8"),
+  );
+  assert.equal(manifest.lang, "en");
+  assert.equal(manifest.id, "/");
+  const config = fs.readFileSync("next.config.ts", "utf8");
+  for (const header of [
+    "X-Content-Type-Options",
+    "Referrer-Policy",
+    "X-Frame-Options",
+  ])
+    assert.ok(config.includes(header), header + " header configured");
 });
