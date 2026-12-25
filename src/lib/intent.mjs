@@ -28,6 +28,16 @@ export function intent(text) {
     return "commit_to_github";
   if (/\bdeploy\b.{0,60}\bvercel\b|\bvercel\b.{0,60}\bdeploy(?:ment)?\b/.test(q))
     return "deploy_to_vercel";
+  if (/\bdeploy\b.{0,60}\bnetlify\b|\bnetlify\b.{0,60}\bdeploy(?:ment)?\b/.test(q))
+    return "deploy_to_netlify";
+  if (/\bdeploy\b.{0,60}\brender\b|\brender\b.{0,60}\bdeploy(?:ment)?\b/.test(q))
+    return "deploy_to_render";
+  if (
+    /\b(?:commit|push|upload|save)\b.{0,60}\bgitlab\b|\bgitlab\b.{0,60}\b(?:commit|push|upload|save)\b|\bput\b.{0,40}\bon gitlab\b/.test(
+      q,
+    )
+  )
+    return "commit_to_gitlab";
   if (
     /^(?:(?:generate|make|create|draw)(?: me)? (?:an? |the )?(?:image|picture|logo|illustration) (?:of|for|showing|depicting|with) |(?:crea|genera) (?:una imagen|un logo) de |dessine une image de )\S/.test(
       q,

@@ -1,8 +1,9 @@
 import { allowed } from "../../../lib/access.mjs";
-import { connectorsStatus } from "../../../lib/connectors.mjs";
+import { connectorsStatus, connectorCatalog } from "../../../lib/connectors.mjs";
 
-// Boolean-only connector status for the Connectors panel. Tokens never
-// leave the server; at most the connected account login is reported.
+// Boolean-only connector status for the Connectors panel (the Top 10
+// coding connectors). Tokens never leave the server; at most the
+// connected account login / safe host hints are reported.
 export default async function handler(req, res) {
   if (!allowed(req, res)) return;
   if (req.method !== "GET")
@@ -11,6 +12,7 @@ export default async function handler(req, res) {
     res.status(200).json(await connectorsStatus());
   } catch {
     res.status(200).json({
+      connectors: connectorCatalog(),
       github: { configured: false, login: null, defaultRepo: null },
       vercel: { configured: false, team: null },
     });

@@ -5,7 +5,21 @@ import { pythonTool, pythonToolWithArchive } from "./python.mjs";
 import { fileTool } from "./files.mjs";
 import { web } from "./web.mjs";
 import { artifactTools } from "./artifacts.mjs";
-import { connectorTools, githubToken, vercelToken } from "./connectors.mjs";
+import {
+  connectorTools,
+  githubToken,
+  vercelToken,
+  netlifyToken,
+  gitlabToken,
+  supabaseUrl,
+  supabaseServiceKey,
+  neonConnectionString,
+  cloudflareToken,
+  sentryToken,
+  sentryOrg,
+  renderToken,
+  huggingFaceToken,
+} from "./connectors.mjs";
 export function registry(query, { archiveFiles = [] } = {}) {
   return [
     ...media(),
@@ -32,8 +46,33 @@ export function toolDiagnostics() {
   if (!githubToken()) {
     disabled.commit_to_github = "Set GITHUB_TOKEN";
     disabled.create_github_repo = "Set GITHUB_TOKEN";
+    disabled.list_github_issues = "Set GITHUB_TOKEN";
   }
   if (!vercelToken()) disabled.deploy_to_vercel = "Set VERCEL_TOKEN";
+  if (!netlifyToken()) disabled.deploy_to_netlify = "Set NETLIFY_AUTH_TOKEN";
+  if (!gitlabToken()) {
+    disabled.list_gitlab_projects = "Set GITLAB_TOKEN";
+    disabled.create_gitlab_project = "Set GITLAB_TOKEN";
+    disabled.commit_to_gitlab = "Set GITLAB_TOKEN";
+  }
+  if (!supabaseUrl() || !supabaseServiceKey()) {
+    disabled.supabase_query = "Set SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY";
+    disabled.supabase_insert = "Set SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY";
+  }
+  if (!neonConnectionString()) disabled.neon_sql = "Set NEON_CONNECTION_STRING";
+  if (!cloudflareToken()) {
+    disabled.cloudflare_list_dns = "Set CLOUDFLARE_API_TOKEN";
+    disabled.cloudflare_upsert_dns = "Set CLOUDFLARE_API_TOKEN";
+  }
+  if (!sentryToken() || !sentryOrg()) {
+    disabled.sentry_list_issues = "Set SENTRY_AUTH_TOKEN and SENTRY_ORG";
+    disabled.sentry_resolve_issue = "Set SENTRY_AUTH_TOKEN and SENTRY_ORG";
+  }
+  if (!renderToken()) disabled.deploy_to_render = "Set RENDER_API_TOKEN";
+  if (!huggingFaceToken()) {
+    disabled.hf_search = "Set HUGGINGFACE_TOKEN";
+    disabled.hf_create_repo = "Set HUGGINGFACE_TOKEN";
+  }
   if (pythonMode === "unavailable") disabled.run_code = "Pyodide runtime missing; install project dependencies";
   if (pythonMode === "stdlib") notes.python_packages = "Optional wheels missing or invalid; run npm run setup:python and restart the app. The run_code standard library remains enabled.";
   return { enabled, disabled, notes };
