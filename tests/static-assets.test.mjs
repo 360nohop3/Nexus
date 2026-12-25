@@ -40,7 +40,7 @@ test("shell theme is white/blue + AMOLED black and loads after the bundle CSS", 
   );
   assert.match(
     fs.readFileSync("public/sw.js", "utf8"),
-    /nexus-shell-v19-approvalreject/,
+    /nexus-shell-v20-githubconnect/,
   );
   assert.match(
     fs.readFileSync("public/sw.js", "utf8"),
@@ -120,6 +120,15 @@ test("Top 10 coding connectors panel renders the ranked catalog", () => {
   assert.match(css, /\.nexus-connector\.is-on/);
   // Server-enforced write confirmations: card UI + approve endpoint.
   assert.match(js, /approval_required/);
+  // Per-user GitHub OAuth: Connect/Disconnect button wiring.
+  assert.match(js, /\/api\/connectors\/github\/connect/);
+  assert.match(js, /\/api\/connectors\/github\/disconnect/);
+  assert.match(js, /Connect GitHub/);
+  assert.match(js, /Disconnect GitHub/);
+  assert.match(css, /\.nexus-connector-connect/);
+  assert.ok(fs.existsSync("src/pages/api/connectors/github/connect.js"));
+  assert.ok(fs.existsSync("src/pages/api/connectors/github/callback.js"));
+  assert.ok(fs.existsSync("src/pages/api/connectors/github/disconnect.js"));
   assert.match(js, /\/api\/connectors\/approve/);
   assert.match(js, /showApprovalCard/);
   assert.match(js, /wantsOutputs/);

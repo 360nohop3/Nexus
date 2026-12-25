@@ -37,6 +37,9 @@ test("setup wizard offers every connector variable", () => {
     "SENTRY_ORG",
     "RENDER_SERVICE_ID",
     "HUGGINGFACE_TOKEN",
+    "GITHUB_OAUTH_CLIENT_ID",
+    "GITHUB_OAUTH_CLIENT_SECRET",
+    "NEXUS_SESSION_SECRET",
   ])
     assert.ok(offered.includes(name), name);
 });

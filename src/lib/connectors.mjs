@@ -2,6 +2,8 @@ import { tool, string } from "./core.mjs";
 import { fail } from "./web.mjs";
 import Zip from "adm-zip";
 import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
+import { requestGithubToken } from "./request-context.mjs";
+import { githubOAuthConfigured } from "./github-oauth.mjs";
 
 // Top 10 coding connectors: GitHub, Vercel, Netlify, GitLab, Supabase,
 // Neon, Cloudflare DNS, Sentry, Render and Hugging Face. Tokens are
@@ -12,8 +14,12 @@ import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from
 // manage DNS, triage errors and search ML models from chat — no
 // ZIP download/upload round-trip.
 
-export const githubToken = () =>
+export const envGithubToken = () =>
   (process.env.GITHUB_TOKEN || process.env.NEXUS_GITHUB_TOKEN || "").trim();
+
+// The visitor's own connected GitHub token (request context, from
+// their encrypted cookie) wins over the shared deployer env fallback.
+export const githubToken = () => requestGithubToken() || envGithubToken();
 export const vercelToken = () => (process.env.VERCEL_TOKEN || "").trim();
 export const vercelTeamId = () =>
   (process.env.VERCEL_TEAM_ID || "").trim() || null;
@@ -1909,7 +1915,6 @@ export function connectorTools() {
   return tools;
 }
 
-let loginCache = { at: 0, login: null };
 
 // The Top 10 coding connectors, in rank order. `env` names ALL required
 // variables; `missing` lists the ones actually unset. Status is one of:
@@ -1994,7 +1999,7 @@ function connectorMissing(id) {
 function connectorDetailHint(id) {
   switch (id) {
     case "github":
-      return loginCache.login ? `@${loginCache.login}` : "token configured";
+      return "token configured";
     case "vercel":
       return vercelTeamId() ? "team configured" : "personal account";
     case "netlify":
@@ -2039,8 +2044,15 @@ export function connectorCatalog() {
       configured: complete,
       missing: missing.missing,
       detail: complete ? connectorDetailHint(def.id) : null,
+      ...(def.id === "github"
+        ? { via: githubVia(), oauthConnect: githubOAuthConfigured() }
+        : {}),
     };
   });
+}
+
+function githubVia() {
+  return requestGithubToken() ? "oauth" : envGithubToken() ? "env" : null;
 }
 
 async function probeJson(url, headers) {
@@ -2213,11 +2225,6 @@ async function probeConnector(id) {
   if (hit && hit.at + 60000 > Date.now()) return hit.value;
   const value = await runProbe(id);
   probeCache.set(key, { at: Date.now(), value });
-  if (id === "github" && value.status === "connected")
-    loginCache = {
-      at: Date.now(),
-      login: value.detail?.startsWith("@") ? value.detail.slice(1) : null,
-    };
   return value;
 }
 
@@ -2230,11 +2237,16 @@ export async function connectorsStatus() {
   const entries = await Promise.all(
     CONNECTOR_DEFS.map(async (def) => {
       const missing = connectorMissing(def.id);
+      const ghExtra =
+        def.id === "github"
+          ? { via: githubVia(), oauthConnect: githubOAuthConfigured() }
+          : {};
       if (missing.status)
-        return { ...def, status: missing.status, configured: false, missing: missing.missing, detail: null };
+        return { ...def, ...ghExtra, status: missing.status, configured: false, missing: missing.missing, detail: null };
       const probed = await probeConnector(def.id);
       return {
         ...def,
+        ...ghExtra,
         status: probed.status,
         configured: probed.status === "connected",
         missing: [],
@@ -2247,7 +2259,13 @@ export async function connectorsStatus() {
     connectors: entries,
     github: {
       configured: !!githubToken(),
-      login: ghEntry?.status === "connected" ? loginCache.login : null,
+      // Derived from this request's own probe detail (never a shared
+      // cache): with per-user tokens, another visitor's login must
+      // never surface here.
+      login:
+        ghEntry?.detail?.startsWith("@") ? ghEntry.detail.slice(1) : null,
+      via: githubVia(),
+      oauthConnect: githubOAuthConfigured(),
       defaultRepo: repo ? `${repo.owner}/${repo.repo}` : null,
     },
     vercel: {
