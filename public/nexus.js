@@ -323,6 +323,7 @@ addEventListener("DOMContentLoaded", () => {
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape") showPanel(false);
   });
+  void restoreGeneratedFiles();
   loadCapabilities();
 });
 /* Flying send cube: when a message is sent, a small 3D cube carrying the
@@ -716,7 +717,7 @@ async function applyZipEdits(text, state, source) {
     const {validatedEdit} = await import('/archive-turn.mjs');
     const result = await validatedEdit(source,state,text);
     const name = source.file.name.replace(/\.zip$/i, "") + "-edited.zip";
-    window.nexusOutput({ name, blob: result.blob, mime: "application/zip" });
+    window.nexusOutput({ name, blob: result.blob, mime: "application/zip", chat: state.chat });
     return `Files panel: ${name}. Source: ${source.file.name}. Changed: ${result.changed.join(", ")}. Untouched entry bytes verified. Attach the edited download to continue editing it.`;
   } catch (error) {
     return `ZIP changes were not applied: ${error.message || "invalid edit instructions"}`;
@@ -728,6 +729,7 @@ window.nexusLocalZip = async (chat,files,get,prompt,hadZip) => {
   if(!zipFiles.length&&!/\b(?:zip|archive|manifest|entries|entry|read|load|open|list|continue|next|search|css|ui)\b|\.[a-z0-9]+\b/i.test(prompt))return null;
   const localFiles=await window.nexusFiles(zipFiles,get,prompt);
   const state=contexts.get(chat)||{chat,outputs:new Map()};
+  window.__nexusActiveChat = chat;
   const text=await prepare({localOnly:true,messages:[{content:prompt}]},state,archives.get(localFiles),hadZip);
   return {text:'Local ZIP inspection only (no AI model connected).\n'+text,tool:'Local ZIP'};
 };
@@ -737,6 +739,19 @@ window.nexusChat = async (id, update, body) => {
   const {localChat:chat,localFiles,hadZip}=body;
   delete body.localChat; delete body.localFiles; delete body.hadZip;
   const state=contexts.get(chat)||{chat,outputs:new Map()};
+  window.__nexusActiveChat = chat;
+  if (!contexts.has(chat)) {
+    try {
+      const restored = (await loadGeneratedFiles()).filter(
+        (r) => r.chat === chat && typeof r.data === "string" && r.data.length <= 2666668 && !/\.zip$/i.test(r.name || ""),
+      );
+      for (const r of restored) {
+        state.outputs.delete(r.name);
+        state.outputs.set(r.name, r.data);
+      }
+      while (state.outputs.size > 20) state.outputs.delete(state.outputs.keys().next().value);
+    } catch {}
+  }
   const attached=archives.get(localFiles);
   const images = pendingImages;
   pendingImages = [];
@@ -883,12 +898,13 @@ window.nexusChat = async (id, update, body) => {
           if (state.outputs.size > 20) {
             const oldest = state.outputs.keys().next().value;
             state.outputs.delete(oldest);
+            void forgetGeneratedByChatName(state.chat, oldest);
             window.nexusOutput({status:`${oldest} is no longer retained for edits. Re-attach the download.`});
           }
           remember(state);
         }
         window.nexusOutput({
-          ...e.artifact, name,
+          ...e.artifact, name, chat: state.chat,
           onRemove: () => {
             if (state.outputs.get(name) === data) state.outputs.delete(name);
           },
@@ -1075,6 +1091,115 @@ window.nexusFiles = async (files, get, query) => {
     throw e;
   }
 };
+/* Generated files used to live only in this page's memory, so any reload
+   or redeploy (a fresh page) emptied the Files panel. They are now also
+   persisted in IndexedDB -- the same pattern attached ZIPs use in
+   zip-browser.mjs: every panel output with content is saved, restored on
+   load, and, for its owning chat, rehydrates state.outputs so later turns
+   can still zip/commit it. Fail-soft: storage unavailable (private mode,
+   quota) keeps the old in-memory-only behavior. Caps: newest 30 files,
+   24 MiB counted bytes; a newer same-chat file replaces the older copy. */
+const GENERATED_DB = "nexus-generated-files";
+function generatedStore(mode) {
+  if (typeof indexedDB === "undefined") return Promise.resolve(null);
+  return new Promise((resolve, reject) => {
+    const request = indexedDB.open(GENERATED_DB, 1);
+    request.onupgradeneeded = () =>
+      request.result.createObjectStore("files", { keyPath: "id" });
+    request.onerror = () => reject(request.error);
+    request.onsuccess = () => {
+      const db = request.result;
+      const tx = db.transaction("files", mode);
+      resolve({ db, store: tx.objectStore("files"), tx });
+    };
+  });
+}
+async function loadGeneratedFiles() {
+  try {
+    const opened = await generatedStore("readonly");
+    if (!opened) return [];
+    const rows = await new Promise((resolve, reject) => {
+      const q = opened.store.getAll();
+      q.onsuccess = () => resolve(q.result || []);
+      q.onerror = () => reject(q.error);
+    });
+    opened.db.close();
+    return rows
+      .filter(
+        (r) =>
+          r &&
+          r.name &&
+          (typeof r.data === "string" ||
+            (r.blob && r.size === r.blob.size)),
+      )
+      .sort((a, b) => (a.ts || 0) - (b.ts || 0));
+  } catch {
+    return [];
+  }
+}
+async function persistGeneratedFile(record) {
+  try {
+    const opened = await generatedStore("readwrite");
+    if (!opened) return;
+    const { db, store, tx } = opened;
+    const done = new Promise((resolve, reject) => {
+      tx.oncomplete = resolve;
+      tx.onerror = () => reject(tx.error);
+      tx.onabort = () => reject(tx.error);
+    });
+    const q = store.getAll();
+    q.onsuccess = () => {
+      let rows = (q.result || []).filter((r) => r && r.id !== record.id);
+      if (record.chat != null) {
+        const replaced = rows.filter(
+          (r) => r.chat === record.chat && r.name === record.name,
+        );
+        for (const r of replaced) store.delete(r.id);
+        rows = rows.filter((r) => !replaced.includes(r));
+      }
+      let total = record.size || 0;
+      rows.sort((a, b) => (a.ts || 0) - (b.ts || 0));
+      while (rows.length && (total > 25165824 || rows.length >= 30)) {
+        const old = rows.shift();
+        total -= old.size || 0;
+        store.delete(old.id);
+      }
+      store.put(record);
+    };
+    await done;
+    db.close();
+  } catch {}
+}
+async function forgetGeneratedFiles(match) {
+  try {
+    const opened = await generatedStore("readwrite");
+    if (!opened) return;
+    const { db, store, tx } = opened;
+    const done = new Promise((resolve, reject) => {
+      tx.oncomplete = resolve;
+      tx.onerror = () => reject(tx.error);
+      tx.onabort = () => reject(tx.error);
+    });
+    const q = store.getAll();
+    q.onsuccess = () => {
+      for (const r of q.result || []) if (r && match(r)) store.delete(r.id);
+    };
+    await done;
+    db.close();
+  } catch {}
+}
+function forgetGeneratedByChatName(chat, name) {
+  return forgetGeneratedFiles((r) => r.chat === chat && r.name === name);
+}
+async function restoreGeneratedFiles() {
+  for (const r of await loadGeneratedFiles()) {
+    window.nexusOutput(
+      typeof r.data === "string"
+        ? { name: r.name, data: r.data, kind: r.kind, mime: r.mime, chat: r.chat, _restore: true, _id: r.id }
+        : { name: r.name, blob: r.blob, kind: r.kind, mime: r.mime, chat: r.chat, _restore: true, _id: r.id },
+    );
+  }
+}
 window.nexusOutput = ({
   name,
   data,
@@ -1084,12 +1209,19 @@ window.nexusOutput = ({
   status,
   mime,
   onRemove,
+  chat,
+  _restore,
+  _id,
 }) => {
+  const storeId = _restore ? _id : `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+  const chatKey = chat ?? window.__nexusActiveChat ?? null;
   const item = document.createElement("div");
   panel.querySelector("details").before(item);
   refreshFiles();
-  showPanel(true);
-  item.scrollIntoView({ block: "nearest" });
+  if (!_restore) {
+    showPanel(true);
+    item.scrollIntoView({ block: "nearest" });
+  }
   const close = item.appendChild(document.createElement("button"));
   close.textContent = "×";
   close.title = "Dismiss";
@@ -1097,25 +1229,25 @@ window.nexusOutput = ({
     item.remove();
     onRemove?.();
     refreshFiles();
+    void forgetGeneratedFiles((r) => r.id === storeId);
     if (data || blob) URL.revokeObjectURL(url);
   };
-  if (blob) url = URL.createObjectURL(blob);
-  else if (typeof data === "string")
-    url = URL.createObjectURL(
-      new Blob([Uint8Array.from(atob(data), (c) => c.charCodeAt(0))], {
-        type:
-          mime ||
-          (kind === "audio"
-            ? "audio/mpeg"
-            : name.endsWith(".png")
-              ? "image/png"
-              : name.endsWith(".jpg") || name.endsWith(".jpeg")
-                ? "image/jpeg"
-                : name.endsWith(".webp")
-                  ? "image/webp"
-                  : "application/octet-stream"),
-      }),
-    );
+  let fileBlob = blob || null;
+  if (!fileBlob && typeof data === "string")
+    fileBlob = new Blob([Uint8Array.from(atob(data), (c) => c.charCodeAt(0))], {
+      type:
+        mime ||
+        (kind === "audio"
+          ? "audio/mpeg"
+          : name.endsWith(".png")
+            ? "image/png"
+            : name.endsWith(".jpg") || name.endsWith(".jpeg")
+              ? "image/jpeg"
+              : name.endsWith(".webp")
+                ? "image/webp"
+                : "application/octet-stream"),
+    });
+  if (fileBlob) url = URL.createObjectURL(fileBlob);
   if (status) {
     const message = item.appendChild(document.createElement("span"));
     message.textContent = status;
@@ -1137,6 +1269,36 @@ window.nexusOutput = ({
   a.textContent = "↓ " + name;
   a.target = "_blank";
   a.rel = "noopener noreferrer";
+  if (!_restore && fileBlob)
+    void persistGeneratedFile({
+      id: storeId,
+      chat: chatKey,
+      name,
+      kind: kind || null,
+      mime: fileBlob.type || mime || null,
+      data: typeof data === "string" ? data : null,
+      blob: typeof data === "string" ? null : fileBlob,
+      size: fileBlob.size,
+      ts: Date.now(),
+    });
+  else if (!_restore && url && /^https?:/i.test(url))
+    void fetch(url)
+      .then((r) => (r.ok ? r.blob() : null))
+      .then((b) => {
+        if (b && b.size <= 16777216)
+          return persistGeneratedFile({
+            id: storeId,
+            chat: chatKey,
+            name,
+            kind: kind || null,
+            mime: b.type || mime || null,
+            data: null,
+            blob: b,
+            size: b.size,
+            ts: Date.now(),
+          });
+      })
+      .catch(() => {});
 };
 window.nexusPoll = async ({ kind, id }) => {
   const msg = window.nexusOutput({ status: "Queued " + kind + "…" });
@@ -1402,6 +1564,15 @@ window.nexusPoll = async ({ kind, id }) => {
       huggingface: [["huggingface", "Token", "password"]],
     };
     const WHATS_NEW = [
+      {
+        v: "2026-12-26-files-persist",
+        title: "Files now survive reloads and redeploys",
+        points: [
+          "Generated files used to live only in the page, so a reload or a redeploy made them vanish. They are now saved in this browser and restored on load.",
+          "Files from the current chat also come back for follow-up turns, so Nexus can still edit, zip or commit them later.",
+          "The x button on a file deletes it for good; the oldest files are pruned past 30 files / 24 MB.",
+        ],
+      },
       {
         v: "2026-12-26-phase2-accounts",
         title: "Accounts are here (Phase 2)",
