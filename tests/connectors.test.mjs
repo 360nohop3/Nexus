@@ -25,6 +25,7 @@ import {
   hfSearch,
   createHuggingFaceRepo,
   classifyNeonSql,
+  listVercelProjects,
   approvalHash,
   createApproval,
   consumeApproval,
@@ -1953,3 +1954,26 @@ test(
     }
   }),
 );
+
+test("list limits are clamped instead of failing the tool call", async () => {
+  const { calls, restore } = mockFetch(() =>
+    jsonRes({ projects: [{ id: "p1", name: "demo" }] }),
+  );
+  try {
+    // Model asking for 100 used to throw "Limit must be between 1 and
+    // 50" (seen live); it must clamp to 50 and succeed.
+    const over = await listVercelProjects({ token: "t", limit: 100 });
+    assert.equal(over.projects.length, 1);
+    assert.match(calls.at(-1).url, /limit=50(\b|&)/);
+    await listVercelProjects({ token: "t", limit: 0 });
+    assert.match(calls.at(-1).url, /limit=20(\b|&)/);
+    await listVercelProjects({ token: "t", limit: "abc" });
+    assert.match(calls.at(-1).url, /limit=20(\b|&)/);
+    await listVercelProjects({ token: "t", limit: 7.9 });
+    assert.match(calls.at(-1).url, /limit=7(\b|&)/);
+    await listVercelProjects({ token: "t" });
+    assert.match(calls.at(-1).url, /limit=20(\b|&)/);
+  } finally {
+    restore();
+  }
+});

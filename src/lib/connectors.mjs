@@ -393,11 +393,14 @@ function ghRepoOrFail(owner, repo) {
     fail("Invalid GitHub owner/repo. Use the form owner/name.");
 }
 
+/* Model-supplied list limits are clamped, never fatal: asking for 100
+   (or a fractional/blank value) used to fail the whole tool call and
+   force a retry round-trip (seen live with list_vercel_projects).
+   Missing/invalid/<1 falls back to 20; anything above 50 becomes 50. */
 function ghLimitOrFail(limit) {
-  const perPage = Number(limit);
-  if (!Number.isInteger(perPage) || perPage < 1 || perPage > 50)
-    fail("Limit must be between 1 and 50.");
-  return perPage;
+  const n = Number(limit);
+  if (!Number.isFinite(n) || n < 1) return 20;
+  return Math.min(50, Math.floor(n));
 }
 
 export async function getGitHubRepo({ token, owner, repo }) {
