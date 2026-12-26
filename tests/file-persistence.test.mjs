@@ -16,7 +16,7 @@ test("generated files persist in IndexedDB and restore on load", () => {
   assert.match(nexus, /async function restoreGeneratedFiles\(\)/);
   assert.match(
     nexus,
-    /void restoreGeneratedFiles\(\);\s*\n\s*loadCapabilities\(\)/,
+    /void restoreGeneratedFiles\(\)\.then\(\s*\n\s*\(\) => resumeActiveRun\(\)/,
   );
   // Restored items render quietly: no panel pop-open, no scroll hijack.
   assert.match(nexus, /if \(!_restore\) \{\s*\n\s*showPanel\(true\)/);
@@ -44,5 +44,5 @@ test("persisted outputs rehydrate the owning chat for later turns", () => {
 
 test("persistence ships with a fresh service-worker cache version", () => {
   const sw = fs.readFileSync("public/sw.js", "utf8");
-  assert.match(sw, /nexus-shell-v30-filespersist/);
+  assert.match(sw, /nexus-shell-v31-runresume/);
 });

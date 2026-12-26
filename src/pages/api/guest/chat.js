@@ -16,6 +16,7 @@ import { requestGithubTokenFromRequest } from "../../../lib/github-oauth.mjs";
 import { runWithRequestContext } from "../../../lib/request-context.mjs";
 import { requestContextFromRequest } from "../../../lib/request-tokens.mjs";
 import { enrichContextWithVault } from "../../../lib/accounts.mjs";
+import { createRun, getRun, pushRunEvent } from "../../../lib/runs.mjs";
 // Seeding prior outputs must never break a turn: connector/zip intents
 // get whatever valid prior files exist, everyone else an empty map.
 function safePrevious(outputs) {
@@ -71,11 +72,42 @@ async function chatTurn(req, res) {
   const streaming = body.stream === true;
   const artifacts = [];
   let text = "";
+  // Resumable run: when the shell passes its run id, every event is
+  // buffered server-side (lib/runs.mjs) and the turn keeps executing
+  // after the browser disconnects — leaving the page no longer stops
+  // generation. Only an explicit cancel stops it (see
+  // POST /api/runs/<id>/cancel); non-run requests keep the old
+  // disconnect-throws behavior exactly.
+  const runId =
+    streaming &&
+    typeof body.runId === "string" &&
+    /^[A-Za-z0-9][A-Za-z0-9:_-]{7,99}$/.test(body.runId)
+      ? body.runId
+      : null;
+  const run = runId ? createRun(runId) : null;
+  if (run) res.on?.("error", () => {});
   function emit(event) {
-    if (res.destroyed) throw Error("Cancelled");
+    if (run) {
+      if (run.aborted && !event.done && !event.error) {
+        const err = Error("Aborted");
+        err.code = "USER_ABORTED";
+        throw err;
+      }
+      pushRunEvent(run, event);
+    }
+    if (res.destroyed) {
+      if (run) return;
+      throw Error("Cancelled");
+    }
     if (!streaming && event.artifact) artifacts.push(event.artifact);
     if (event.delta) text += event.delta;
-    if (streaming) res.write(JSON.stringify(event) + "\n");
+    if (streaming) {
+      try {
+        res.write(JSON.stringify(event) + "\n");
+      } catch {
+        if (!run) throw Error("Cancelled");
+      }
+    }
   }
   try {
     const archiveEdit = body.archiveEdit === true && checked.messages.some(m=>m.content?.startsWith?.("Previously attached ZIP data"));
@@ -117,6 +149,14 @@ async function chatTurn(req, res) {
       res.end();
     } else res.json({ text, usage, model, ...(artifacts.length ? { artifacts } : {}) });
   } catch (e) {
+    if (run && getRun(run.id)?.status === "running")
+      pushRunEvent(run, {
+        error: run.aborted
+          ? "Stopped."
+          : e.safe
+            ? e.message
+            : "Nexus could not finish the chat. Please retry.",
+      });
     if (res.destroyed) return;
     const code =
       typeof e.code === "string" && /^[A-Z0-9_]{1,48}$/.test(e.code)
