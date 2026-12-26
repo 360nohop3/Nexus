@@ -6,7 +6,7 @@ Full per-connector token steps: [CONNECTORS-SETUP.md](CONNECTORS-SETUP.md).
 
 ## A. Connector tokens — [YOU] (~2 min each, paste into Vercel Production env)
 
-- [ ] **Vercel** → `VERCEL_TOKEN` (optional `VERCEL_TEAM_ID`)
+- [x] **Vercel** → `VERCEL_TOKEN` — **done, verified live 2026-12-26** (panel shows Connected; `list_vercel_projects` returned the account's 14 projects). Optional `VERCEL_TEAM_ID` still open.
 - [ ] **Netlify** → `NETLIFY_AUTH_TOKEN` (optional `NETLIFY_SITE_ID`)
 - [ ] **GitLab** → `GITLAB_TOKEN`, scope `api` (optional `GITLAB_URL`)
 - [ ] **Hugging Face** → `HUGGINGFACE_TOKEN`, Write role
