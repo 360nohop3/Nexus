@@ -40,7 +40,7 @@ test("shell theme is white/blue + AMOLED black and loads after the bundle CSS", 
   );
   assert.match(
     fs.readFileSync("public/sw.js", "utf8"),
-    /nexus-shell-v31-runresume/,
+    /nexus-shell-v32-zipcommit/,
   );
   assert.match(
     fs.readFileSync("public/sw.js", "utf8"),

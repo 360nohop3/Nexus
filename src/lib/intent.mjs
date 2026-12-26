@@ -21,6 +21,13 @@ export function intent(text) {
   )
     return "create_zip";
   if (
+    /\b(?:zip|archive)\b/.test(q) &&
+    /\b(?:commit|push|upload|save|put)\b.{0,80}\bgithub\b|\bgithub\b.{0,80}\b(?:commit|push|upload|save|put)\b|\bto my (?:github )?repo(?:sitory)?\b|\bunpack(?:ed)?\b.{0,60}\b(?:github|repo)/.test(
+      q,
+    )
+  )
+    return "commit_zip_to_github";
+  if (
     /\b(?:commit|push|upload|save)\b.{0,60}\bgithub\b|\bgithub\b.{0,60}\b(?:commit|push|upload|save)\b|\bput\b.{0,40}\bon github\b|\bto my (?:github )?repo(?:sitory)?\b/.test(
       q,
     )

@@ -138,5 +138,5 @@ Started at 25 tools (18 connector + 7 core). **Target reached: 50 tools** (43 co
 - Chat + model picker (26+ Arena models, multi-select, arena-auto).
 - GitHub per-user OAuth connect/disconnect (encrypted httpOnly cookie, no DB).
 - Server-enforced single-use approvals + per-connector auto-approve toggles (Neon SQL excluded).
-- All 10 connectors' code: 50 tools total (§I complete), probes, status panel with Get-token links.
+- All 10 connectors' code: 51 tools total (§I complete, incl. ZIP-to-GitHub), probes, status panel with Get-token links.
 - Files → GitHub/GitLab commits and Vercel/Netlify/Render deploys (conversation-file carry).

@@ -1,6 +1,7 @@
 import { tool, string } from "./core.mjs";
-import { fail } from "./web.mjs";
+import { fail, resolveSharedFile } from "./web.mjs";
 import Zip from "adm-zip";
+import { inspectZip, openZipEntry } from "./sections.mjs";
 import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { requestGithubToken, requestConnectorToken } from "./request-context.mjs";
 import { githubOAuthConfigured } from "./github-oauth.mjs";
@@ -1555,6 +1556,59 @@ export async function createHuggingFaceRepo({ token, name, type = "model", isPri
 
 // Resolve tool file references against inline content or files already in
 // this conversation (the `available` map the turn loop maintains).
+// Sensitive-looking ZIP entries never commit to a repo, mirroring
+// the browser-side policy in public/archive-policy.mjs.
+const ZIP_SENSITIVE = /(?:^|[\\/])(?:\.env(?:\..*)?|\.npmrc|\.netrc|\.pypirc|\.ssh|\.aws|\.gnupg|id_(?:rsa|ed25519|dsa|ecdsa)(?:\..*)?|(?:[^/]*[-_.])?(?:credentials?|secrets?|private[-_]?key|service[-_]?account|api[-_]?key|tokens?)(?:[-_.][^/]*)?|[^/]+\.(?:pem|key|p12|pfx|jks|keystore))(?:[\\/]|$)/i;
+
+// Unpack a ZIP buffer into commit-ready files: entry bytes preserved
+// (binary-safe), optional text edits replace entries by exact path,
+// sensitive entries are skipped and reported. All limits are checked
+// before anything is committed, so a bad archive fails clean.
+export function zipToCommitFiles(buffer, edits = []) {
+  if (!Buffer.isBuffer(buffer)) buffer = Buffer.from(buffer);
+  if (buffer[0] !== 0x50 || buffer[1] !== 0x4b)
+    fail("That is not a ZIP archive. Provide a .zip file or download link.");
+  const info = inspectZip(buffer);
+  const editMap = new Map();
+  for (const e of edits) {
+    const path = validRepoPath(e.path);
+    if (editMap.has(path)) fail(`Duplicate edit for ${path}.`);
+    editMap.set(path, Buffer.from(String(e.content ?? ""), "utf8"));
+  }
+  const files = [];
+  const skipped = [];
+  for (const item of info.items) {
+    if (item.type === "directory") continue;
+    const path = validRepoPath(item.name);
+    if (ZIP_SENSITIVE.test(path)) {
+      skipped.push(path);
+      continue;
+    }
+    const content = editMap.has(path)
+      ? editMap.get(path)
+      : openZipEntry(buffer, item.name);
+    if (content.length > 900000)
+      fail(
+        `"${path}" is ${content.length} bytes; the per-file commit limit is 900 KB.`,
+      );
+    files.push({ path, content });
+  }
+  for (const path of editMap.keys())
+    if (!files.some((f) => f.path === path))
+      fail(
+        `Edit targets "${path}", which is not a committable file in this ZIP (missing or sensitive).`,
+      );
+  if (files.length > 100)
+    fail(
+      `This ZIP has ${files.length} committable files; the limit is 100 per commit. Commit a subfolder ZIP instead.`,
+    );
+  if (!files.length)
+    fail(
+      "This ZIP contains no committable files (empty, or everything in it is sensitive).",
+    );
+  return { files, skipped };
+}
+
 export function resolveConnectorFiles(refs, available) {
   if (!Array.isArray(refs) || !refs.length || refs.length > 100)
     fail("Provide between 1 and 100 files.");
@@ -1760,6 +1814,18 @@ const WRITE_EXECUTORS = {
       files,
     });
   },
+  commit_zip_to_github: ({ args, files }) => {
+    const target = parseRepo(args.repo) || defaultGithubRepo();
+    if (!target)
+      fail("No GitHub repo specified. Ask the user for owner/repo (for example octo/my-site), then retry.");
+    return commitFiles({
+      token: githubToken(),
+      ...target,
+      branch: args.branch,
+      message: (args.message || "Update files via Nexus").slice(0, 200),
+      files,
+    });
+  },
   create_github_issue: ({ args }) => {
     const target = parseRepo(args.repo) || defaultGithubRepo();
     if (!target)
@@ -1937,6 +2003,7 @@ async function consumeTokenApproval(token, decision) {
 const TOOL_CONNECTOR = {
   create_github_repo: "github",
   commit_to_github: "github",
+  commit_zip_to_github: "github",
   create_github_issue: "github",
   fork_github_repo: "github",
   deploy_to_vercel: "vercel",
@@ -2092,6 +2159,79 @@ export function connectorTools() {
                 branch,
                 message: text,
                 files: resolved,
+              }),
+          );
+        },
+      ),
+      tool(
+        "commit_zip_to_github",
+        "Commit the CONTENTS of a ZIP archive unpacked into a GitHub repo, file by file, preserving binary files byte-for-byte. Source is either url (a public direct or sharing link - TransferNow, Google Drive, Dropbox, OneDrive; up to 50 MB, login/password links are refused) or name (a ZIP already in this conversation's Files panel, for example just fetched with fetch_file in the same message). Optional edits replace text entries by exact ZIP path before committing. Sensitive entries (.env, keys, credentials, tokens) are skipped and reported, and the approval card lists every file (max 100 files, 900 KB each). Requires approval like other writes. For individual authored text files use commit_to_github instead.",
+        {
+          repo: { type: "string", maxLength: 200 },
+          branch: string(120),
+          message: string(200),
+          url: string(2048),
+          name: string(180),
+          edits: {
+            type: "array",
+            maxItems: 100,
+            items: {
+              type: "object",
+              properties: {
+                path: string(300),
+                content: { type: "string", maxLength: 900000 },
+              },
+              required: ["path", "content"],
+              additionalProperties: false,
+            },
+          },
+        },
+        [],
+        async (args, emit, available) => {
+          const target = parseRepo(args.repo) || defaultGithubRepo();
+          if (!target)
+            fail("No GitHub repo specified. Ask the user for owner/repo (for example octo/my-site), then retry.");
+          let buffer;
+          if (args.url) {
+            const file = await resolveSharedFile(args.url);
+            buffer = file.buffer;
+          } else if (args.name) {
+            buffer = available?.get(args.name);
+            if (!buffer)
+              fail(
+                `"${args.name}" is not a ZIP in this conversation. Fetch it first with fetch_file in the same message, or pass its public url instead.`,
+              );
+          } else
+            fail("Provide url (public ZIP link) or name (ZIP in the Files panel).");
+          const { files, skipped } = zipToCommitFiles(
+            buffer,
+            args.edits || [],
+          );
+          const text = (args.message || "Update files via Nexus").slice(0, 200);
+          return gateWrite(
+            {
+              toolName: "commit_zip_to_github",
+              args,
+              files,
+              emit,
+              target: `${target.owner}/${target.repo}@${args.branch || "(default branch)"}`,
+              changes: [
+                `Commit message: ${text}`,
+                ...fileChangeLines(files),
+                ...(skipped.length
+                  ? [
+                      `Skipped (sensitive, not committed): ${skipped.join(", ")}`,
+                    ]
+                  : []),
+              ],
+            },
+            () =>
+              commitFiles({
+                token: githubToken(),
+                ...target,
+                branch: args.branch,
+                message: text,
+                files,
               }),
           );
         },
