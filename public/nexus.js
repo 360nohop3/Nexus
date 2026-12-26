@@ -1713,6 +1713,15 @@ window.nexusPoll = async ({ kind, id }) => {
     };
     const WHATS_NEW = [
       {
+        v: "2026-12-26-zip-commit",
+        title: "ZIP link in, GitHub repo out",
+        points: [
+          "Paste a TransferNow, Drive or Dropbox link and say \u201ccommit this zip to GitHub\u201d \u2014 its contents land in your repo unpacked, binary files intact.",
+          "Ask for tweaks in the same breath (\u201cchange the title in index.html first\u201d) and the edits are applied before committing.",
+          "Sensitive files (.env, keys) are skipped and reported; the approval card lists exactly what will be committed.",
+        ],
+      },
+      {
         v: "2026-12-26-run-resume",
         title: "Leaving the page no longer stops generation",
         points: [

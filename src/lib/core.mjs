@@ -533,7 +533,7 @@ export async function turn(payload, tools, model, emit, available = new Map()) {
   if (mode === "none" || archiveEdit) mode = "unknown";
   const fileTask =
     archiveEdit ||
-    ["create_zip", "create_file", "commit_to_github", "commit_to_gitlab", "deploy_to_vercel", "deploy_to_netlify"].includes(target);
+    ["create_zip", "create_file", "commit_to_github", "commit_zip_to_github", "commit_to_gitlab", "deploy_to_vercel", "deploy_to_netlify"].includes(target);
   // Arena's hard per-response cap: clamp once here so every retry below
   // reasons about budgets that can actually be granted.
   {

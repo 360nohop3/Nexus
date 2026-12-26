@@ -514,7 +514,7 @@ const setAllConnectorEnvs = () => {
 };
 
 const ALL_CONNECTOR_TOOLS = [
-  "commit_to_github", "create_github_repo", "list_github_issues",
+  "commit_to_github", "commit_zip_to_github", "create_github_repo", "list_github_issues",
   "deploy_to_vercel", "deploy_to_netlify",
   "list_gitlab_projects", "create_gitlab_project", "commit_to_gitlab",
   "supabase_query", "supabase_insert", "neon_sql",

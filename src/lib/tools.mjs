@@ -45,6 +45,7 @@ export function toolDiagnostics() {
   if (process.env.NEXUS_DOCUMENTS !== "1") disabled.create_document = "Set NEXUS_DOCUMENTS=1";
   if (!githubToken()) {
     disabled.commit_to_github = "Set GITHUB_TOKEN";
+    disabled.commit_zip_to_github = "Set GITHUB_TOKEN";
     disabled.create_github_repo = "Set GITHUB_TOKEN";
     disabled.list_github_issues = "Set GITHUB_TOKEN";
     disabled.get_github_repo = "Set GITHUB_TOKEN";

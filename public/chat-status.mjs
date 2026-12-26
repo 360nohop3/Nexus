@@ -18,6 +18,7 @@ export const TOOL_LABELS = Object.freeze({
   generate_video: "Generating a video",
   text_to_speech: "Creating speech audio",
   commit_to_github: "Committing to GitHub",
+  commit_zip_to_github: "Committing ZIP contents to GitHub",
   create_github_repo: "Creating a GitHub repo",
   deploy_to_vercel: "Deploying to Vercel",
 });
