@@ -11,7 +11,7 @@
 // credential exists only for the lifetime of individual API calls the
 // user themselves makes from their own browser.
 
-const ALLOWED_IDS = new Set([
+export const ALLOWED_IDS = new Set([
   "vercel",
   "vercelTeam",
   "netlify",

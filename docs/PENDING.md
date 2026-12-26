@@ -40,16 +40,44 @@ Full per-connector token steps: [CONNECTORS-SETUP.md](CONNECTORS-SETUP.md).
 - [x] **[ME]** Pre-launch abuse audit — done: `limited()` rate limits now on chat/upload/media/bridge/approve/connect/disconnect **plus convert, tools/web, tools/proxy, guest/models** (were missing); upload 5 MB / convert 4 MB caps verified; approvals single-use + tamper-evident. Known residual: rate limits are per-instance in-memory (reset on deploy, not shared across regions) — fine at current scale; revisit with Phase 2 metering.
 - [ ] **[YOU]** Rotate any token that was ever pasted outside Vercel env.
 
-## D. Phase 2 — real multi-user (the big build) — [ME] after [DECIDE] scope
+## D. Phase 2 — real multi-user
 
-- [ ] **[DECIDE]** Accounts approach: email/password vs social (Google/GitHub) vs magic link.
-- [ ] Sign-up / login; replace the shared `NEXUS_ACCESS_KEY` Basic gate.
-- [ ] Database-backed sessions + per-user encrypted token vault (connections follow the user across devices).
-- [ ] Per-user connection for the other 9 connectors (GitHub-button pattern generalized;
-      today they run on owner env tokens).
-- [ ] Server-side per-user auto-approve preferences (today: per-browser localStorage).
-- [ ] Chat history sync across devices (today: per-browser).
-- [ ] Password reset, email verification, account deletion (compliance basics).
+Decisions locked (owner, 2026-12-26): **GitHub social login** (reuses the
+existing OAuth App), accounts additive first (shared access-key gate stays
+until the vault is proven, then gate replacement is Phase 2b).
+
+**Phase 2a — shipped (dormant until `DATABASE_URL` is set):**
+
+- [x] Postgres layer (`src/lib/db.mjs`, `pg`): auto-created `nexus_` tables
+      (users, sessions, user_tokens, autoapprove, workspaces).
+- [x] Sign in with GitHub: purpose=login OAuth state on the existing single
+      callback → account row + 90-day DB session cookie (`nexus-user`);
+      sign-in also connects GitHub (`nexus-gh`). Panel account box +
+      sign out. No password/email stored (identity from GitHub).
+- [x] Per-user encrypted token vault for the other 9 connectors:
+      POST/DELETE `/api/auth/tokens` (AES-256-GCM at rest, values never
+      returned). Panel paste saves to the vault when signed in (plus the
+      existing tab-only paste). Chat/status/approve/session routes merge
+      vault credentials under tab-pasted ones (paste > vault > env).
+- [x] Server-side auto-approve prefs: `/api/auth/autoapprove` + `me`
+      payload; panel toggle writes through when signed in, approval card
+      honors the server value. Neon still always asks.
+- [x] Account deletion endpoint (cascades sessions/vault/prefs/workspace).
+
+**Phase 2b — next, after `DATABASE_URL` is set and 2a is verified live:**
+
+- [YOU] Set `DATABASE_URL` (Neon pooled string works; `NEON_CONNECTION_STRING`
+      is also accepted) + `NEXUS_SESSION_SECRET` (it now also keys vault
+      encryption — set it BEFORE anyone saves vault tokens).
+- [ ] Replace the shared `NEXUS_ACCESS_KEY` gate with account sessions
+      (keep owner break-glass key), incl. invite/open-signup decision.
+- [ ] Chat/workpace sync across devices: the shell's incremental
+      `/api/workspace` protocol needs a live DB to verify against;
+      `nexus_workspaces` table is ready, endpoint activation is 2b.
+- [ ] Per-connector OAuth buttons for the other 9 (today: vault paste
+      form / owner env), beyond GitHub.
+- [ ] Email/password accounts or magic links only if decided later;
+      password reset + email verification apply only then.
 
 ## E. Billing & pricing — [DECIDE] + [ME]
 

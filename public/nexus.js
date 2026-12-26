@@ -609,10 +609,13 @@ function showApprovalCard(approval, feedEl) {
     li.textContent = line;
     list.append(li);
   }
+  const serverAutoPref = window.__nexusServerAutoApprove?.[approval.connector];
   const autoApprove =
     !!approval.connector &&
     approval.autoApprovable !== false &&
-    autoApproveOn(approval.connector);
+    (typeof serverAutoPref === "boolean"
+      ? serverAutoPref
+      : autoApproveOn(approval.connector));
   const meta = document.createElement("p");
   meta.className = "nexus-approval-meta";
   meta.textContent =
@@ -1281,6 +1284,84 @@ window.nexusPoll = async ({ kind, id }) => {
     button.innerHTML =
       '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M9 2v6"/><path d="M15 2v6"/><path d="M5 8h14v3a7 7 0 0 1-14 0Z"/><path d="M12 18v4"/></svg><span>Connect</span><span class="nexus-badge" hidden>New</span>';
     document.body.append(panel, button);
+    // Phase 2 account box (hidden until DATABASE_URL enables accounts
+    // on the server). accountAuto/accountVault mirror /api/auth/me so
+    // render() can seed toggles and vault rows without extra fetches.
+    let accountUser = null;
+    let accountAuto = {};
+    let accountVault = [];
+    const accountBox = document.createElement("div");
+    accountBox.className = "nexus-account";
+    accountBox.hidden = true;
+    panel.querySelector(".nexus-connector-intro")?.after(accountBox);
+    async function refreshAccount() {
+      let me = null;
+      try {
+        const r = await apiFetch("/api/auth/me", { credentials: "same-origin" });
+        if (r.ok) me = await r.json();
+      } catch {}
+      accountUser = me?.enabled && me.user ? me.user : null;
+      accountAuto = me?.autoApprove || {};
+      accountVault = Array.isArray(me?.vault) ? me.vault : [];
+      window.__nexusServerAutoApprove = accountUser ? accountAuto : null;
+      accountBox.replaceChildren();
+      if (!me?.enabled) {
+        accountBox.hidden = true;
+        return;
+      }
+      accountBox.hidden = false;
+      const heading = document.createElement("strong");
+      heading.textContent = "Your account";
+      const note = document.createElement("p");
+      const action = document.createElement("button");
+      action.type = "button";
+      action.className = "nexus-connector-connect";
+      if (!accountUser) {
+        note.textContent =
+          "Sign in with GitHub to save connector tokens to your encrypted account vault and sync your auto-approve choices across devices.";
+        action.textContent = "Sign in with GitHub";
+        action.onclick = async () => {
+          action.disabled = true;
+          try {
+            const r = await apiFetch("/api/auth/github/connect", {
+              method: "POST",
+              headers: { "X-Nexus": "1", "Content-Type": "application/json" },
+              credentials: "same-origin",
+              body: "{}",
+            });
+            const d = await r.json().catch(() => ({}));
+            if (!r.ok || !d.url) throw Error(d.error || "Could not start sign-in.");
+            location.href = d.url;
+          } catch (e) {
+            action.disabled = false;
+            panel.querySelector(".nexus-connector-foot").textContent =
+              e.message || "Could not start sign-in.";
+          }
+        };
+      } else {
+        note.textContent =
+          "Signed in as @" +
+          accountUser.login +
+          ". Tokens you paste can be saved to your account (encrypted, this-device sessions only ever decrypt for you).";
+        action.textContent = "Sign out";
+        action.onclick = async () => {
+          action.disabled = true;
+          await apiFetch("/api/auth/logout", {
+            method: "POST",
+            headers: { "X-Nexus": "1", "Content-Type": "application/json" },
+            credentials: "same-origin",
+            body: "{}",
+          }).catch(() => {});
+          accountUser = null;
+          accountAuto = {};
+          accountVault = [];
+          window.__nexusServerAutoApprove = null;
+          await refreshAccount();
+          load();
+        };
+      }
+      accountBox.append(heading, note, action);
+    }
     const place = () => {
       const files = document.getElementById("nexus-files-toggle");
       if (files && button.nextSibling !== files) files.before(button);
@@ -1321,6 +1402,15 @@ window.nexusPoll = async ({ kind, id }) => {
       huggingface: [["huggingface", "Token", "password"]],
     };
     const WHATS_NEW = [
+      {
+        v: "2026-12-26-phase2-accounts",
+        title: "Accounts are here (Phase 2)",
+        points: [
+          "Sign in with GitHub at the top of this panel \u2014 your own account, separate from the shared access key.",
+          "Paste a connector token and it can save encrypted to your account vault, following you across devices (tab-only paste still works too).",
+          "Signed in? Your auto-approve switches now sync to your account instead of just this browser.",
+        ],
+      },
       {
         v: "2026-12-26-toggle-lock",
         title: "Auto-approve unlocks after connecting",
@@ -1493,8 +1583,20 @@ window.nexusPoll = async ({ kind, id }) => {
           sw.type = "checkbox";
           sw.className = "nexus-connector-switch";
           sw.disabled = !canAutoApprove;
-          sw.checked = canAutoApprove && autoApproveOn(c.id);
-          sw.onchange = () => setAutoApprove(c.id, sw.checked);
+          sw.checked =
+            canAutoApprove &&
+            (accountUser && typeof accountAuto[c.id] === "boolean"
+              ? accountAuto[c.id]
+              : autoApproveOn(c.id));
+          sw.onchange = () => {
+            setAutoApprove(c.id, sw.checked);
+            if (accountUser)
+              apiFetch("/api/auth/autoapprove", {
+                method: "POST",
+                headers: { "X-Nexus": "1", "Content-Type": "application/json" },
+                body: JSON.stringify({ connector: c.id, enabled: sw.checked }),
+              }).catch(() => {});
+          };
           const swText = document.createElement("span");
           swText.textContent = canAutoApprove
             ? "Auto-approve writes"
@@ -1598,9 +1700,42 @@ window.nexusPoll = async ({ kind, id }) => {
                 return;
               }
               savePastedConnectorTokens(next);
+              if (accountUser) {
+                const vaultFields = {};
+                for (const input of inputs) {
+                  const val = input.value.trim();
+                  if (val) vaultFields[input.dataset.pasteId] = val;
+                }
+                apiFetch("/api/auth/tokens", {
+                  method: "POST",
+                  headers: { "X-Nexus": "1", "Content-Type": "application/json" },
+                  body: JSON.stringify({ connector: c.id, fields: vaultFields }),
+                }).catch(() => {});
+              }
               load();
             };
             pasteRow.append(open, form);
+          }
+          if (accountUser && accountVault.includes(c.id)) {
+            const vaultRow = document.createElement("div");
+            vaultRow.className = "nexus-connector-paste";
+            const vaultNote = document.createElement("small");
+            vaultNote.textContent = "Token saved to your account (encrypted).";
+            const vaultRemove = document.createElement("button");
+            vaultRemove.type = "button";
+            vaultRemove.className = "nexus-connector-paste-remove";
+            vaultRemove.textContent = "Remove account token";
+            vaultRemove.onclick = async () => {
+              vaultRemove.disabled = true;
+              await apiFetch("/api/auth/tokens", {
+                method: "DELETE",
+                headers: { "X-Nexus": "1", "Content-Type": "application/json" },
+                body: JSON.stringify({ connector: c.id }),
+              }).catch(() => {});
+              load();
+            };
+            vaultRow.append(vaultNote, vaultRemove);
+            pasteRow.after(vaultRow);
           }
           li.append(pasteRow);
         }
@@ -1613,6 +1748,7 @@ window.nexusPoll = async ({ kind, id }) => {
     const load = async () => {
       panel.classList.add("is-loading");
       try {
+        await refreshAccount().catch(() => {});
         render(await (await apiFetch("/api/connectors/status", { credentials: "same-origin" })).json());
       } catch {
         panel.querySelector(".nexus-connector-foot").textContent =
@@ -1800,6 +1936,18 @@ window.nexusPoll = async ({ kind, id }) => {
         panel.querySelector(".nexus-connector-foot").textContent = connected
           ? "GitHub connected \u2014 Nexus will now act as your GitHub account in this browser. Tap Disconnect GitHub to remove it."
           : "GitHub connection didn\u2019t finish. Open this panel and tap Connect GitHub to try again.";
+        show(true);
+      });
+    }
+    if (oauthParams.has("signedin")) {
+      const signedInOk = oauthParams.get("signedin") === "1";
+      oauthParams.delete("signedin");
+      const signinQs = oauthParams.toString();
+      history.replaceState(null, "", location.pathname + (signinQs ? "?" + signinQs : "") + location.hash);
+      load().then(() => {
+        panel.querySelector(".nexus-connector-foot").textContent = signedInOk
+          ? "Signed in with GitHub \u2014 tokens you paste can now save to your account vault, and your auto-approve choices sync server-side."
+          : "GitHub sign-in didn\u2019t finish. Open this panel and tap Sign in with GitHub to try again.";
         show(true);
       });
     }

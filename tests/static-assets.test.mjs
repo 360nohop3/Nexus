@@ -40,7 +40,7 @@ test("shell theme is white/blue + AMOLED black and loads after the bundle CSS", 
   );
   assert.match(
     fs.readFileSync("public/sw.js", "utf8"),
-    /nexus-shell-v28-toggle-lock/,
+    /nexus-shell-v29-accounts/,
   );
   assert.match(
     fs.readFileSync("public/sw.js", "utf8"),
@@ -278,7 +278,8 @@ test("auto-approve switch stays locked until its connector is connected", () => 
   // reconnect), and says so in its label.
   assert.match(js, /canAutoApprove = cStatus === "connected"/);
   assert.match(js, /sw\.disabled = !canAutoApprove/);
-  assert.match(js, /sw\.checked = canAutoApprove && autoApproveOn\(c\.id\)/);
+  assert.match(js, /sw\.checked =\s*\n?\s*canAutoApprove &&/);
+  assert.match(js, /accountAuto\[c\.id\]/);
   assert.match(js, /Auto-approve writes \(connect first\)/);
   assert.match(css, /\.nexus-connector-switch:disabled \{/);
   assert.match(
