@@ -323,7 +323,16 @@ addEventListener("DOMContentLoaded", () => {
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape") showPanel(false);
   });
-  void restoreGeneratedFiles();
+  void restoreGeneratedFiles().then(
+    () => resumeActiveRun(),
+    () => resumeActiveRun(),
+  );
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden) void resumeActiveRun();
+  });
+  addEventListener("pageshow", (e) => {
+    if (e.persisted) void resumeActiveRun();
+  });
   loadCapabilities();
 });
 /* Flying send cube: when a message is sent, a small 3D cube carrying the
@@ -710,7 +719,130 @@ function placeStatusFeeds() {
     else grow.append(el);
   }
 }
-window.nexusAbort = (id) => nexusRuns.get(id)?.abort();
+const ACTIVE_RUN_KEY = "nexus-active-run";
+function clearActiveRun(id) {
+  try {
+    const rec = JSON.parse(localStorage.getItem(ACTIVE_RUN_KEY) || "null");
+    if (rec && rec.id === id) localStorage.removeItem(ACTIVE_RUN_KEY);
+  } catch {}
+}
+let resumingRun = false;
+function resumeApprovalAnchor() {
+  const holder = document.createElement("section");
+  holder.className = "nexus-status-feed";
+  holder.setAttribute("aria-label", "Live status");
+  const answer = [...document.querySelectorAll(".answer")].at(-1);
+  if (!answer) {
+    (document.getElementById("nexus-root") || document.body).append(holder);
+    return holder;
+  }
+  const grow = answer.querySelector("div.min-w-0.grow") || answer;
+  const prose = grow.querySelector(":scope > .prose");
+  if (prose) grow.insertBefore(holder, prose);
+  else grow.append(holder);
+  return holder;
+}
+/* If the user left mid-generation (tab switch, navigation, app
+   backgrounded), the server run kept going (see lib/runs.mjs). The
+   shell resumes the reply text itself via its remote-run SSE, but
+   artifacts and approval cards live on this side, so poll the run
+   snapshot: deliver any new files into the panel (and back into the
+   owning chat's outputs) and re-show a pending approval card. Text
+   marks the run done in localStorage cross-session via the shell. */
+async function resumeActiveRun() {
+  if (resumingRun) return;
+  resumingRun = true;
+  try {
+    let rec = null;
+    try {
+      rec = JSON.parse(localStorage.getItem(ACTIVE_RUN_KEY) || "null");
+    } catch {}
+    if (!rec?.id || Date.now() - (rec.ts || 0) > 900000) {
+      if (rec?.id) clearActiveRun(rec.id);
+      return;
+    }
+    const seenArtifacts = new Set();
+    let shownApprovalSeq = 0;
+    let state = contexts.get(rec.chat) || null;
+    const panelNames = () =>
+      new Set([...panel.querySelectorAll("a[download]")].map((a) => a.download));
+    const deadline = Date.now() + 900000;
+    while (Date.now() < deadline) {
+      let snap = null,
+        status = 0;
+      try {
+        const r = await apiFetch(
+          "/api/runs/" + encodeURIComponent(rec.id),
+          {
+            headers: { "X-Nexus": "1" },
+            credentials: "same-origin",
+            signal: AbortSignal.timeout(20000),
+          },
+        );
+        status = r.status;
+        if (r.ok) snap = await r.json();
+      } catch {}
+      if (status === 404) {
+        clearActiveRun(rec.id); // instance lost the run; shell marks it Failed itself
+        return;
+      }
+      if (!snap) {
+        await new Promise((r) => setTimeout(r, 2500));
+        continue;
+      }
+      for (const a of snap.artifacts || []) {
+        if (seenArtifacts.has(a.seq) || typeof a.data !== "string") continue;
+        seenArtifacts.add(a.seq);
+        if (!state) state = { chat: rec.chat, outputs: new Map() };
+        let name = a.name;
+        if (
+          /\.zip$/i.test(name) &&
+          state.outputs.has(name) &&
+          state.outputs.get(name) !== a.data
+        ) {
+          const stem = name.slice(0, -4);
+          let suffix = 2;
+          while (state.outputs.has(name)) name = `${stem}-${suffix++}.zip`;
+        }
+        state.outputs.delete(name);
+        state.outputs.set(name, a.data);
+        remember(state);
+        if (!panelNames().has(name))
+          window.nexusOutput({
+            name,
+            data: a.data,
+            mime: a.mime,
+            kind: a.kind,
+            chat: rec.chat,
+          });
+      }
+      const pending = snap.awaitingApproval;
+      if (pending && pending.seq > shownApprovalSeq) {
+        shownApprovalSeq = pending.seq;
+        showApprovalCard(pending.payload, resumeApprovalAnchor());
+      }
+      if (snap.status === "Completed" || snap.status === "Failed") {
+        clearActiveRun(rec.id);
+        return;
+      }
+      await new Promise((r) => setTimeout(r, 2000));
+    }
+    clearActiveRun(rec.id);
+  } finally {
+    resumingRun = false;
+  }
+}
+window.nexusAbort = (id) => {
+  nexusRuns.get(id)?.abort();
+  try {
+    void apiFetch("/api/runs/" + encodeURIComponent(id) + "/cancel", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Nexus": "1" },
+      body: "{}",
+      keepalive: true,
+    }).catch(() => {});
+  } catch {}
+};
 async function applyZipEdits(text, state, source) {
   if (!source?.editing) return text;
   try {
@@ -752,6 +884,20 @@ window.nexusChat = async (id, update, body) => {
       while (state.outputs.size > 20) state.outputs.delete(state.outputs.keys().next().value);
     } catch {}
   }
+  // Server-side resumable run: the turn keeps executing (buffered in
+  // lib/runs.mjs) even if this page goes away, and marking the run
+  // remote makes the shell resubscribe to it on reload instead of
+  // cancelling it as "Local operation interrupted".
+  if (typeof id === "string" && id) body.runId = id;
+  try {
+    update(id, { remote: true });
+  } catch {}
+  try {
+    localStorage.setItem(
+      ACTIVE_RUN_KEY,
+      JSON.stringify({ id, chat, ts: Date.now() }),
+    );
+  } catch {}
   const attached=archives.get(localFiles);
   const images = pendingImages;
   pendingImages = [];
@@ -932,9 +1078,11 @@ window.nexusChat = async (id, update, body) => {
     feed?.finish("Response ready.");
     if (finalText !== text) update(id, { text: finalText });
     remember(state);
+    clearActiveRun(id);
     return { ...result, text: finalText };
     }
   } catch (error) {
+    if (error.name !== "AbortError") clearActiveRun(id);
     const stopped = error.name === "AbortError";
     const reason =
       error.name === "TimeoutError"
@@ -1564,6 +1712,15 @@ window.nexusPoll = async ({ kind, id }) => {
       huggingface: [["huggingface", "Token", "password"]],
     };
     const WHATS_NEW = [
+      {
+        v: "2026-12-26-run-resume",
+        title: "Leaving the page no longer stops generation",
+        points: [
+          "Long tasks now keep running on the server when you switch tabs or apps \u2014 come back and the reply picks up where it left off, files included.",
+          "If Nexus is waiting on your approval for an action, the confirmation card reappears when you return.",
+          "The Stop button still cancels instantly, on the server too.",
+        ],
+      },
       {
         v: "2026-12-26-files-persist",
         title: "Files now survive reloads and redeploys",
