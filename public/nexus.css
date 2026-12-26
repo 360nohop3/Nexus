@@ -2277,3 +2277,29 @@ html.nexus-oled .nexus-cube-face.is-right {
     display: none;
   }
 }
+
+/* Phase 2 account box (top of the Connectors panel; hidden until the
+   server has DATABASE_URL configured). */
+.nexus-account {
+  border: 1px solid #ffffff1f;
+  border-radius: 14px;
+  padding: 14px;
+  margin: 0 0 14px;
+  background: #ffffff06;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.nexus-account p {
+  color: #aeb6c6;
+  font-size: 13px;
+  margin: 0;
+  line-height: 1.5;
+}
+.nexus-account .nexus-connector-connect {
+  align-self: flex-start;
+}
+html.nexus-oled .nexus-account {
+  border-color: #ffffff2e;
+  background: #ffffff08;
+}

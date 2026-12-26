@@ -175,11 +175,15 @@ function signState(payload) {
   );
 }
 
-export function createOAuthState(sid) {
+// purpose distinguishes "connect GitHub as a connector" (default) from
+// Phase 2 "sign in with GitHub" (accounts). Both flows share the one
+// registered OAuth callback URL; the signed state carries the purpose.
+export function createOAuthState(sid, purpose = "connect") {
   const payload = b64(
     Buffer.from(
       JSON.stringify({
         sid,
+        purpose,
         exp: Date.now() + STATE_MAX_AGE * 1000,
         nonce: randomUUID(),
       }),
@@ -189,25 +193,31 @@ export function createOAuthState(sid) {
   return `${payload}.${signState(payload)}`;
 }
 
-export function verifyOAuthState(state, sid) {
+export function readOAuthState(state, sid) {
   try {
     const raw = String(state || "");
     const dot = raw.lastIndexOf(".");
-    if (dot < 1 || !sid) return false;
+    if (dot < 1 || !sid) return null;
     const payload = raw.slice(0, dot);
     const given = Buffer.from(raw.slice(dot + 1));
     const expected = Buffer.from(signState(payload));
     if (given.length !== expected.length || !timingSafeEqual(given, expected))
-      return false;
+      return null;
     const data = JSON.parse(Buffer.from(payload, "base64url").toString("utf8"));
-    return (
-      data?.sid === sid &&
-      Number.isFinite(data?.exp) &&
-      data.exp > Date.now()
-    );
+    if (
+      data?.sid !== sid ||
+      !Number.isFinite(data?.exp) ||
+      data.exp <= Date.now()
+    )
+      return null;
+    return data;
   } catch {
-    return false;
+    return null;
   }
+}
+
+export function verifyOAuthState(state, sid) {
+  return readOAuthState(state, sid) !== null;
 }
 
 // --- GitHub OAuth endpoints ---------------------------------------------------

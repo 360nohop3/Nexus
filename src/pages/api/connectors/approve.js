@@ -4,6 +4,7 @@ import { consumeApproval } from "../../../lib/connectors.mjs";
 import { requestGithubTokenFromRequest } from "../../../lib/github-oauth.mjs";
 import { runWithRequestContext } from "../../../lib/request-context.mjs";
 import { requestContextFromRequest } from "../../../lib/request-tokens.mjs";
+import { enrichContextWithVault } from "../../../lib/accounts.mjs";
 
 // Consume a pending write confirmation created by gateWrite() in
 // connectors.mjs. The request carries only {id, decision} — never tool
@@ -28,7 +29,10 @@ export default async function handler(req, res) {
     // connected GitHub (their encrypted cookie) before env fallback.
     res.json(
       await runWithRequestContext(
-        requestContextFromRequest(req, requestGithubTokenFromRequest(req)),
+        await enrichContextWithVault(
+          req,
+          requestContextFromRequest(req, requestGithubTokenFromRequest(req)),
+        ),
         () => consumeApproval(body.id, body.decision),
       ),
     );
