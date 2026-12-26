@@ -40,7 +40,7 @@ test("shell theme is white/blue + AMOLED black and loads after the bundle CSS", 
   );
   assert.match(
     fs.readFileSync("public/sw.js", "utf8"),
-    /nexus-shell-v27-popups-cube/,
+    /nexus-shell-v28-toggle-lock/,
   );
   assert.match(
     fs.readFileSync("public/sw.js", "utf8"),
@@ -268,4 +268,21 @@ test("popup pops, flying send cube and freeze-proof buffering are wired", () => 
   // spinner node (and its animation) is never restarted mid-work.
   assert.match(js, /_feedSignature/);
   assert.match(js, /el\.childElementCount/);
+});
+
+test("auto-approve switch stays locked until its connector is connected", () => {
+  const js = fs.readFileSync("public/nexus.js", "utf8");
+  const css = fs.readFileSync("public/nexus.css", "utf8");
+  // The switch renders disabled unless the probed status is connected,
+  // shows unchecked while locked (a saved ON preference reappears on
+  // reconnect), and says so in its label.
+  assert.match(js, /canAutoApprove = cStatus === "connected"/);
+  assert.match(js, /sw\.disabled = !canAutoApprove/);
+  assert.match(js, /sw\.checked = canAutoApprove && autoApproveOn\(c\.id\)/);
+  assert.match(js, /Auto-approve writes \(connect first\)/);
+  assert.match(css, /\.nexus-connector-switch:disabled \{/);
+  assert.match(
+    css,
+    /\.nexus-connector-auto:has\(\.nexus-connector-switch:disabled\)/,
+  );
 });

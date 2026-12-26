@@ -1060,6 +1060,13 @@ body > #nexus-files-toggle {
   left: 18px;
   background: #0b1220;
 }
+.nexus-connector-switch:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+.nexus-connector-auto:has(.nexus-connector-switch:disabled) {
+  opacity: 0.55;
+}
 #nexus-root:has(> .app.light) ~ #nexus-connectors .nexus-connector {
   border-top-color: #0b122014;
 }

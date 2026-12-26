@@ -1322,6 +1322,13 @@ window.nexusPoll = async ({ kind, id }) => {
     };
     const WHATS_NEW = [
       {
+        v: "2026-12-26-toggle-lock",
+        title: "Auto-approve unlocks after connecting",
+        points: [
+          "The Auto-approve writes switch is now locked until its connector is connected \u2014 connect first, then flip it.",
+        ],
+      },
+      {
         v: "2026-12-23-popups-cube",
         title: "Popup pops + flying send cube",
         points: [
@@ -1474,15 +1481,27 @@ window.nexusPoll = async ({ kind, id }) => {
           li.append(btn);
         }
         if (c.id !== "neon") {
+          // Auto-approve stays locked until this connector is actually
+          // connected: flipping it for a token-less connector did nothing
+          // but confuse. A previously saved ON preference shows again
+          // (and is honored) once the connector reconnects; a valid
+          // pasted-in-tab token also unlocks it via the status probe.
+          const canAutoApprove = cStatus === "connected";
           const autoRow = document.createElement("label");
           autoRow.className = "nexus-connector-auto";
           const sw = document.createElement("input");
           sw.type = "checkbox";
           sw.className = "nexus-connector-switch";
-          sw.checked = autoApproveOn(c.id);
+          sw.disabled = !canAutoApprove;
+          sw.checked = canAutoApprove && autoApproveOn(c.id);
           sw.onchange = () => setAutoApprove(c.id, sw.checked);
           const swText = document.createElement("span");
-          swText.textContent = "Auto-approve writes";
+          swText.textContent = canAutoApprove
+            ? "Auto-approve writes"
+            : "Auto-approve writes (connect first)";
+          if (!canAutoApprove)
+            autoRow.title =
+              "Connect this connector first \u2014 then auto-approve unlocks";
           autoRow.append(sw, swText);
           li.append(autoRow);
         }
