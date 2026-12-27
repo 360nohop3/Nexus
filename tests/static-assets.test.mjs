@@ -288,6 +288,21 @@ test("auto-approve switch stays locked until its connector is connected", () => 
   );
 });
 
+test("the premium page is what the site root serves", () => {
+  const config = fs.readFileSync("next.config.ts", "utf8");
+  assert.match(config, /source: "\/", destination: "\/liquid-glass\.html"/);
+  assert.match(config, /source: "\/workspace", destination: "\/workspace\.html"/);
+  assert.ok(fs.existsSync("public/liquid-glass.html"));
+  assert.ok(fs.existsSync("public/workspace.html"));
+  // the premium page must not depend on relative asset paths now that it
+  // lives at "/" (rewrites keep the URL path, so relative would 404)
+  const html = fs.readFileSync("public/liquid-glass.html", "utf8");
+  const relative = [...html.matchAll(/(?:src|href)="(?!https?:|\/|#|data:|mailto:)([^"]+)"/g)]
+    .map((m) => m[1])
+    .filter((url) => !url.includes("${"));
+  assert.deepEqual(relative, [], `relative asset references at root: ${relative.join(", ")}`);
+});
+
 test("liquid-glass page is the premium implementation, really wired", () => {
   const html = fs.readFileSync("public/liquid-glass.html", "utf8");
   // the premium design: AMOLED graph field, busy tracking, theme popover
