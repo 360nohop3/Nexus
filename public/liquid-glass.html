@@ -344,6 +344,25 @@ body.chat::before{top:0;height:calc(env(safe-area-inset-top) + 72px);background:
 body.chat::after{bottom:0;height:calc(var(--ch) + 4px);background:linear-gradient(transparent,#000 70%)}
 body.chat[data-theme="day"]::before{background:linear-gradient(#fff 55%,transparent)}
 body.chat[data-theme="day"]::after{background:linear-gradient(transparent,#fff 70%)}
+/* ── liquid glass materials ─────────────────────────────────────────────
+   The shader paints the surface for every [data-g] element, so the CSS plate
+   is dropped while GL is alive — typography, radii and spacing stay untouched */
+body.gl .user,body.gl .ai,body.gl .composer{background:transparent;box-shadow:none;text-shadow:none}
+body.gl .user{border-radius:22px}
+body.gl #bJump.jumpdown,body.gl[data-theme="day"] #bJump.jumpdown{background:none;box-shadow:none;backdrop-filter:none;-webkit-backdrop-filter:none}
+/* no GPU: the same surfaces become frosted glass with a lit rim, never flat plates */
+body.nogl .user,body.nogl .ai,body.nogl .composer,body.nogl #bJump.jumpdown{
+  background:rgba(20,21,25,.56);
+  -webkit-backdrop-filter:blur(20px) saturate(1.7);backdrop-filter:blur(20px) saturate(1.7);
+  box-shadow:inset 0 0 0 1px rgba(255,255,255,.17),inset 0 1px 0 rgba(255,255,255,.26),
+             inset 0 -22px 34px -26px rgba(160,200,255,.4),0 18px 42px -24px rgba(0,0,0,.9)}
+body.nogl[data-theme="day"] .user,body.nogl[data-theme="day"] .ai,body.nogl[data-theme="day"] .composer,body.nogl[data-theme="day"] #bJump.jumpdown{
+  background:rgba(255,255,255,.6);
+  box-shadow:inset 0 0 0 1px rgba(0,0,0,.07),inset 0 1px 0 rgba(255,255,255,.9),
+             inset 0 -22px 34px -26px rgba(120,150,220,.35),0 18px 40px -26px rgba(0,0,0,.3)}
+/* and the three droplets keep merging, through a goo field instead of the shader */
+body.nogl .think .orbit{filter:url(#goo)}
+body.nogl .think .orbit i{box-shadow:0 0 10px 2px currentColor}
 /* tool steps stay on one line, with quiet dots */
 .step{gap:11px;font-size:14px}
 .step>span{white-space:nowrap}
@@ -359,6 +378,11 @@ button:focus-visible{outline:2px solid var(--fg2);outline-offset:2px}
 
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
   <defs id="defs">
+    <filter id="goo" x="-60%" y="-60%" width="220%" height="220%" color-interpolation-filters="sRGB">
+      <feGaussianBlur in="SourceGraphic" stdDeviation="4.5" result="b"/>
+      <feColorMatrix in="b" type="matrix" values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 20 -8" result="g"/>
+      <feComposite in="SourceGraphic" in2="g" operator="over"/>
+    </filter>
     <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 8h16M4 16h11"/></symbol>
     <symbol id="i-grid" viewBox="0 0 24 24"><circle cx="10" cy="10" r="6.5"/><path d="M15 15l5.5 5.5M7 10h6M10 7v6"/></symbol>
     <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 010 16z" fill="currentColor"/></symbol>
@@ -406,7 +430,7 @@ button:focus-visible{outline:2px solid var(--fg2);outline-offset:2px}
 
   <div class="hint">Drag the two drops together, then pull them apart</div>
 
-  <form class="composer boot" id="composer">
+  <form class="composer boot" id="composer" data-g="chrome" data-r="26" data-t=".38" data-k="10">
     <div class="tray" id="tray"></div>
     <textarea id="input" rows="1" placeholder="Ask anything" aria-label="Message"></textarea>
     <div class="bar">
@@ -469,7 +493,18 @@ function stepSprings(dt){
 
 /* ───────── WebGL liquid glass ───────── */
 const canvas=$('#gl');
-const gl=canvas.getContext('webgl',{alpha:false,antialias:false,depth:false,powerPreference:'high-performance'});
+/* several context recipes: some mobile GPUs refuse the 'high-performance' hint
+   while a plainer request on the very same canvas succeeds */
+let gl=null;
+function getGL(){
+  if(gl) return gl;
+  for(const o of [{alpha:false,antialias:false,depth:false,powerPreference:'high-performance'},{alpha:false,antialias:false,depth:false},{alpha:false}]){
+    try{ gl=canvas.getContext('webgl',o)||canvas.getContext('experimental-webgl',o) }catch(e){ gl=null }
+    if(gl) break;
+  }
+  return gl;
+}
+getGL();
 const theme={from:0,to:0,x:0,y:0,r:1e5};
 const fxState={grid:0,bend:1,light:1,amoled:1,fx:0,fy:0,dir:-1,was:false,speed:0,busy:0,until:0};
 const ripples=[];
@@ -483,7 +518,7 @@ function initGL(){
   if(!gl) return null;
   const deriv=gl.getExtension('OES_standard_derivatives');
   const maxU=gl.getParameter(gl.MAX_FRAGMENT_UNIFORM_VECTORS);
-  const N=Math.max(8,Math.min(30,Math.floor((maxU-16)/2)));
+  let N=Math.max(8,Math.min(30,Math.floor((maxU-16)/2)));
   const prec=gl.getShaderPrecisionFormat(gl.FRAGMENT_SHADER,gl.HIGH_FLOAT).precision>0?'highp':'mediump';
   const VS='attribute vec2 a;void main(){gl_Position=vec4(a,0.,1.);}';
   const HEAD=(deriv?'#extension GL_OES_standard_derivatives : enable\n#define HAS_D\n':'')+`
@@ -546,8 +581,8 @@ void main(){
   c=mix(vec3(al),vec3(1.0-al*0.75),th);
   gl_FragColor=vec4(c,1.0);
 }`;
-  const GLASS=HEAD+`
-#define N ${N}
+  const glassSrc=n=>HEAD+`
+#define N ${n}
 uniform sampler2D uTex; uniform vec4 uS[N]; uniform vec4 uP[N]; uniform int uCount; uniform vec2 uPtr; uniform float uBend; uniform float uLight;
 vec3 tx(vec2 s){ return texture2D(uTex, vec2(s.x/uRes.x, 1.0-s.y/uRes.y)).rgb; }
 float sq(float v){ return v*v; }
@@ -644,7 +679,15 @@ void main(){
     const u={};names.forEach(n=>u[n]=gl.getUniformLocation(p,n));return{p,u}}
   const common=['uRes','uScale','uWave','uTheme','uAmoled'];
   const bg=prog(BG,[...common,'uTime','uGrid','uFlow','uRip[0]']);
-  const glass=prog(GLASS,[...common,'uTex','uS[0]','uP[0]','uCount','uPtr','uBend','uLight']);
+  const glU=[...common,'uTex','uS[0]','uP[0]','uCount','uPtr','uBend','uLight'];
+  /* if the array-heavy glass shader will not compile on this GPU, step the shape
+     budget down instead of dropping the whole glass layer */
+  let glass=null;
+  for(const n of [N,24,16,12,8]){
+    if(n>N) continue;
+    try{ glass=prog(glassSrc(n),glU); N=n; break }
+    catch(e){ console.warn('NEXUS glass shader (N='+n+') failed:',e&&e.message||e); if(n<=8) throw e }
+  }
   const buf=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,buf);
   gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),gl.STATIC_DRAW);
   gl.enableVertexAttribArray(0);gl.vertexAttribPointer(0,2,gl.FLOAT,false,0,0);
@@ -653,10 +696,39 @@ void main(){
     return{tex,fbo}};
   return{bg,glass,N,targets:[target(),target()],w:0,h:0,S:new Float32Array(N*4),P:new Float32Array(N*4),rip:new Float32Array(16)};
 }
-try{G=initGL()}catch(err){console.warn('NEXUS shader fallback:',err);G=null}
-if(!G){body.classList.add('nogl');canvas.style.display='none'}
-canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();G=null;body.classList.add('nogl')});
-canvas.addEventListener('webglcontextrestored',()=>{try{G=initGL();body.classList.remove('nogl')}catch(e){}});
+/* boot the glass; if the GPU says no, say so once and keep trying — a lost or
+   refused context must never silently turn the whole page flat for good */
+let glassError='';
+function bootGlass(){
+  G=null;
+  if(getGL()&&!gl.isContextLost()){
+    try{ G=initGL(); glassError='' }
+    catch(err){ glassError=String(err&&err.message||err); console.warn('NEXUS liquid glass: shader could not start →',glassError) }
+  } else glassError='no webgl context';
+  const ok=!!G;
+  body.classList.toggle('nogl',!ok);
+  body.classList.toggle('gl',ok);
+  canvas.style.display=ok?'':'none';
+  window.__nexusGlass={mode:ok?'gl':'css',error:glassError};
+  return ok;
+}
+bootGlass();
+/* retry is debounced rather than capped: a context that comes back after the
+   phone has been asleep for a minute still gets its glass */
+let glTried=performance.now();
+function retryGlass(){
+  if(G) return;
+  const t=performance.now();
+  if(t-glTried<1500) return;
+  glTried=t;
+  bootGlass();
+}
+canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();G=null;body.classList.remove('gl');body.classList.add('nogl')});
+canvas.addEventListener('webglcontextrestored',()=>{bootGlass()});
+addEventListener('pageshow',()=>setTimeout(retryGlass,80));
+addEventListener('focus',()=>retryGlass());
+document.addEventListener('visibilitychange',()=>{ if(!document.hidden) setTimeout(retryGlass,150) });
+addEventListener('pointerdown',()=>retryGlass(),{passive:true});
 
 function resizeGL(){
   if(!G) return;
@@ -666,6 +738,17 @@ function resizeGL(){
   for(const t of G.targets){
     gl.bindTexture(gl.TEXTURE_2D,t.tex);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,w,h,0,gl.RGBA,gl.UNSIGNED_BYTE,null);
     gl.bindFramebuffer(gl.FRAMEBUFFER,t.fbo);gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,t.tex,0);
+  }
+}
+
+/* saved chats are restored as markup: any card that predates the glass surfaces
+   (or any other path that builds one) gets its data-g back, so nothing renders
+   as an invisible plate */
+function glassifyCards(root=thread){
+  if(!root||!root.querySelectorAll) return;
+  for(const n of root.querySelectorAll('.user:not([data-g]),.ai:not([data-g])')){
+    const user=n.classList.contains('user');
+    n.dataset.g='content'; n.dataset.r='22'; n.dataset.t=user?'.32':'.5'; n.dataset.k='8';
   }
 }
 
@@ -850,7 +933,7 @@ const chip=(name,extra='')=>{const x=name.split('.').pop().toLowerCase();return 
 /* the thread never scrolls itself: you stay exactly where you scrolled to.
    A glass bubble rides beside whichever of your messages is on screen and
    drops you back down to the end when you tap it. */
-const jumpBtn=el(`<button type="button" class="jumpdown" id="bJump" aria-label="Jump to the latest message"><svg class="i"><use href="#i-down"/></svg></button>`);
+const jumpBtn=el(`<button type="button" class="jumpdown" id="bJump" aria-label="Jump to the latest message" data-g="chrome" data-r="21" data-t=".24" data-k="8"><svg class="i"><use href="#i-down"/></svg></button>`);
 app.append(jumpBtn);
 const JUMP_SIZE=42;
 let jumpOn=false, jumpTop=0, jumpLeft=14, jumpLast=performance.now();
@@ -1014,7 +1097,7 @@ async function attach(name){
 /* message pinches off the send button */
 async function sendBubble(text,files){
   const ep=epoch; toChat();
-  const node=el(`<div class="user">${files.length?`<div class="chips">${files.map(f=>chip(f)).join('')}</div>`:''}<div>${esc(text)}</div></div>`);
+  const node=el(`<div class="user" data-g="content" data-r="22" data-t=".32" data-k="8">${files.length?`<div class="chips">${files.map(f=>chip(f)).join('')}</div>`:''}<div>${esc(text)}</div></div>`);
   node._off=true;node.style.opacity=0;thread.append(node);
   await pause(40,ep);
   const from=centre($('#bSend')),to=centre(node);
@@ -1038,7 +1121,7 @@ async function sendBubble(text,files){
 /* ───────── AI states ───────── */
 function aiCard(){
   toChat();
-  const card=el(`<article class="ai rise"><div class="who"><i class="logo"></i>NEXUS</div><div class="body"></div></article>`);
+  const card=el(`<article class="ai rise" data-g="content" data-r="22" data-t=".5" data-k="8"><div class="who"><i class="logo"></i>NEXUS</div><div class="body"></div></article>`);
   thread.append(card);
   return $('.body',card);
 }
@@ -1449,7 +1532,7 @@ function openDrawer(t=tab){
 }
 function loadChat(kind){
   epoch++;thread.innerHTML='';drops.clear();updaters.forEach(u=>{if(u.temp)updaters.delete(u)});toChat();
-  thread.append(el(`<div class="user rise">${PROMPTS[kind]}</div>`));
+  thread.append(el(`<div class="user rise" data-g="content" data-r="22" data-t=".32" data-k="8">${PROMPTS[kind]}</div>`));
   const box=aiCard();
   if(kind==='data'){box.append(el('<p>Conversion fell five points after release 2.14. A missing retry on 503s was the main cause.</p>'));table(box);files(box,['signups.csv'])}
   if(kind==='code'){box.append(el('<p>Added exponential backoff to the signup call. All tests passed.</p>'));codeBlock(box)}
@@ -1904,7 +1987,7 @@ function pgRenderHistory(){
   p.innerHTML=html;
   $$('[data-h]',p).forEach(b=>b.onclick=()=>{
     const c=pgConvos[+b.dataset.h]; if(!c) return;
-    closeSheet(); epoch++; thread.innerHTML=c.html; pgMsgs=c.msgs.slice(); pgLastUser=null; pgLastTray=[];
+    closeSheet(); epoch++; thread.innerHTML=c.html; glassifyCards(); pgMsgs=c.msgs.slice(); pgLastUser=null; pgLastTray=[];
     $('#tray').innerHTML=''; toChat();
   });
 }
@@ -3197,7 +3280,7 @@ window.pgWidgetSend=pgWidgetSend;
     if(pop.dataset.busy) return;
     pop.dataset.busy=1;
     pour(row,e,()=>{ delete pop.dataset.busy; if(!state) return; go(0);
-    epoch++; thread.innerHTML=c.html; pgMsgs=c.msgs.slice(); pgLastUser=null; pgLastTray=[];
+    epoch++; thread.innerHTML=c.html; glassifyCards(); pgMsgs=c.msgs.slice(); pgLastUser=null; pgLastTray=[];
     const tray=document.getElementById('tray'); if(tray) tray.innerHTML='';
     toChat();
     });
