@@ -71,21 +71,27 @@ export function normalizePalette(value) {
 /* ───────────────────────── styles (injected once) ───────────────────────── */
 
 const CSS = `
-.nxc{--nxc-1:#8f8bf6;--nxc-2:#43d4c4;--nxc-3:#f2b46b;--nxc-4:#f0799f;--nxc-5:#6ea8ff;--nxc-6:#a9e26a;--nxc-7:#ffd06b;--nxc-8:#c78bf5;
+/* cyan leads, teal answers: the two hues the product already uses for
+   "thinking" and "working", so a chart reads as part of the same interface.
+   The palette lives on .nxc-full too — the full-screen panel is appended to
+   <body>, outside the figure, and used to render every mark black. */
+.nxc,.nxc-full{--nxc-1:#4fe3ff;--nxc-2:#2bdfb4;--nxc-3:#6f9bff;--nxc-4:#a6f2d0;--nxc-5:#a78bfa;--nxc-6:#ffc061;--nxc-7:#ff7d8a;--nxc-8:#bfe4ff;
   --nxc-accent:var(--nxc-1);--nxc-glass:rgba(255,255,255,.34);--nxc-core:rgba(255,255,255,.5);
-  --nxc-sp:cubic-bezier(.22,1,.36,1);position:relative;color:var(--nxw-fg,#eef0f3)}
-.nxc[data-palette="aurora"],.nxw-chart[data-palette="aurora"]{--nxc-1:#6ee7c8;--nxc-2:#7aa8ff;--nxc-3:#a48bff;--nxc-4:#5fd0f0;--nxc-5:#b8f2a8;--nxc-6:#8f9bff;--nxc-7:#59e0d0;--nxc-8:#c9a8ff}
-.nxc[data-palette="ember"],.nxw-chart[data-palette="ember"]{--nxc-1:#ffb27a;--nxc-2:#ff8f6b;--nxc-3:#f6d06b;--nxc-4:#f2798b;--nxc-5:#ffc48a;--nxc-6:#e8a0ff;--nxc-7:#ffdca8;--nxc-8:#ff9f7a}
-.nxc[data-palette="tide"],.nxw-chart[data-palette="tide"]{--nxc-1:#66d9ff;--nxc-2:#7f9bff;--nxc-3:#4fd1c5;--nxc-4:#8ad6ff;--nxc-5:#a6c8ff;--nxc-6:#5ee0e0;--nxc-7:#b9e6ff;--nxc-8:#8f8bf6}
-.nxc[data-palette="mono"],.nxw-chart[data-palette="mono"]{--nxc-1:#e8ecf4;--nxc-2:#aab4c6;--nxc-3:#cfd6e4;--nxc-4:#8c96a8;--nxc-5:#f2f5fa;--nxc-6:#b8c2d4;--nxc-7:#dbe2ee;--nxc-8:#9aa4b8}
-body[data-theme="day"] .nxc,.app.light .nxc{--nxc-1:#5b55d6;--nxc-2:#0f8f8a;--nxc-3:#a86412;--nxc-4:#c22a63;--nxc-5:#2a63c9;--nxc-6:#4c8a1e;--nxc-7:#8a6a00;--nxc-8:#7b34c4;
-  --nxc-glass:rgba(16,20,40,.22);--nxc-core:rgba(255,255,255,.72)}
+  --nxc-grid:rgba(255,255,255,.17);--nxc-ink:rgba(240,246,255,.9);
+  --nxc-sp:cubic-bezier(.22,1,.36,1)}
+.nxc{position:relative;color:var(--nxw-fg,#eef0f3)}
+.nxc[data-palette="aurora"],.nxc-full[data-palette="aurora"],.nxw-chart[data-palette="aurora"]{--nxc-1:#6ee7c8;--nxc-2:#7aa8ff;--nxc-3:#a48bff;--nxc-4:#5fd0f0;--nxc-5:#b8f2a8;--nxc-6:#8f9bff;--nxc-7:#59e0d0;--nxc-8:#c9a8ff}
+.nxc[data-palette="ember"],.nxc-full[data-palette="ember"],.nxw-chart[data-palette="ember"]{--nxc-1:#ffb27a;--nxc-2:#ff8f6b;--nxc-3:#f6d06b;--nxc-4:#f2798b;--nxc-5:#ffc48a;--nxc-6:#e8a0ff;--nxc-7:#ffdca8;--nxc-8:#ff9f7a}
+.nxc[data-palette="tide"],.nxc-full[data-palette="tide"],.nxw-chart[data-palette="tide"]{--nxc-1:#66d9ff;--nxc-2:#7f9bff;--nxc-3:#4fd1c5;--nxc-4:#8ad6ff;--nxc-5:#a6c8ff;--nxc-6:#5ee0e0;--nxc-7:#b9e6ff;--nxc-8:#8f8bf6}
+.nxc[data-palette="mono"],.nxc-full[data-palette="mono"],.nxw-chart[data-palette="mono"]{--nxc-1:#e8ecf4;--nxc-2:#aab4c6;--nxc-3:#cfd6e4;--nxc-4:#8c96a8;--nxc-5:#f2f5fa;--nxc-6:#b8c2d4;--nxc-7:#dbe2ee;--nxc-8:#9aa4b8}
+body[data-theme="day"] .nxc,body[data-theme="day"] .nxc-full,.app.light .nxc,.app.light .nxc-full{--nxc-1:#0a7d95;--nxc-2:#0a7a64;--nxc-3:#3a5bd0;--nxc-4:#2f8f6f;--nxc-5:#6d4bd0;--nxc-6:#8a6100;--nxc-7:#b02f4a;--nxc-8:#2a6ea8;
+  --nxc-glass:rgba(16,20,40,.22);--nxc-core:rgba(255,255,255,.72);--nxc-grid:rgba(20,26,50,.18);--nxc-ink:rgba(12,18,34,.92)}
 .nxw-chart{--nxc-accent:var(--nxc-1,#8f8bf6);border-color:color-mix(in srgb,var(--nxc-accent) 26%,var(--nxw-line,rgba(255,255,255,.14)))!important;
   box-shadow:0 0 0 1px color-mix(in srgb,var(--nxc-accent) 14%,transparent),
     0 30px 80px -62px color-mix(in srgb,var(--nxc-accent) 88%,transparent),inset 0 1px 0 rgba(255,255,255,.07);
   transition:box-shadow .5s var(--nxc-sp),border-color .5s var(--nxc-sp)}
-body[data-theme="day"] .nxw-chart,.app.light .nxw-chart{--nxc-accent:#5b55d6;border-color:color-mix(in srgb,#5b55d6 22%,rgba(20,26,50,.16))!important;
-  box-shadow:0 0 0 1px rgba(91,85,214,.1),0 24px 60px -54px rgba(91,85,214,.7),inset 0 1px 0 rgba(255,255,255,.7)}
+body[data-theme="day"] .nxw-chart,.app.light .nxw-chart{--nxc-accent:#0a7d95;border-color:color-mix(in srgb,#0a7d95 22%,rgba(20,26,50,.16))!important;
+  box-shadow:0 0 0 1px rgba(10,125,149,.12),0 24px 60px -54px rgba(10,125,149,.7),inset 0 1px 0 rgba(255,255,255,.7)}
 .nxc-plot{position:relative;border-radius:16px;padding:7px 5px 3px;isolation:isolate;overflow:hidden;cursor:zoom-in;
   background:
     radial-gradient(130% 110% at 8% -14%,color-mix(in srgb,var(--nxc-accent) 22%,transparent),transparent 64%),
@@ -128,16 +134,16 @@ body[data-theme="day"] .nxc-plot::before,.app.light .nxc-plot::before{opacity:.3
   transition:opacity .28s var(--nxc-sp),transform .28s var(--nxc-sp),box-shadow .28s var(--nxc-sp)}
 .nxc-swatch:hover{opacity:.85;transform:translateY(-1px)}
 .nxc-swatch[aria-pressed="true"]{opacity:1;box-shadow:0 0 0 1.5px color-mix(in srgb,var(--nxc-accent) 74%,transparent),inset 0 0 0 1.5px rgba(0,0,0,.3),0 0 16px -2px currentColor}
-.nxc-swatch[data-palette="premium"]{background:linear-gradient(140deg,#8f8bf6,#43d4c4);color:#8f8bf6}
+.nxc-swatch[data-palette="premium"]{background:linear-gradient(140deg,#4fe3ff,#2bdfb4);color:#4fe3ff}
 .nxc-swatch[data-palette="aurora"]{background:linear-gradient(140deg,#6ee7c8,#7aa8ff);color:#6ee7c8}
 .nxc-swatch[data-palette="ember"]{background:linear-gradient(140deg,#ffb27a,#f2798b);color:#ffb27a}
 .nxc-swatch[data-palette="tide"]{background:linear-gradient(140deg,#66d9ff,#7f9bff);color:#66d9ff}
 .nxc-swatch[data-palette="mono"]{background:linear-gradient(140deg,#e8ecf4,#aab4c6);color:#e8ecf4}
 .nxc-hint{display:flex;align-items:center;gap:7px;margin:7px 2px 0;font-size:11px;letter-spacing:.02em;color:var(--nxw-fg2,rgba(232,236,244,.66))}
 .nxc-hint b{font-weight:560;color:color-mix(in srgb,var(--nxc-accent) 78%,var(--nxw-fg,#eef0f3))}
-.nxc-legend{display:flex;flex-wrap:wrap;gap:7px 14px;margin-top:9px;font-size:11.5px;color:var(--nxw-fg2,rgba(232,236,244,.66))}
+.nxc-legend{display:flex;flex-wrap:wrap;gap:8px 16px;margin-top:10px;font-size:12.5px;color:var(--nxw-fg,#eef0f3);opacity:.86}
 .nxc-key{display:inline-flex;align-items:center;gap:6px}
-.nxc-key i{width:9px;height:9px;border-radius:3px;box-shadow:0 0 10px -1px currentColor,inset 0 0 0 1px rgba(255,255,255,.34)}
+.nxc-key i{width:10px;height:10px;border-radius:3px;box-shadow:0 0 12px 0 currentColor,inset 0 0 0 1px rgba(255,255,255,.4)}
 .nxc-full{position:fixed;inset:0;z-index:2147483000;display:grid;place-items:center;padding:12px;
   background:radial-gradient(130% 110% at 50% -10%,rgba(12,14,22,.72),rgba(5,6,9,.94));
   backdrop-filter:blur(24px) saturate(150%);-webkit-backdrop-filter:blur(24px) saturate(150%);
@@ -152,12 +158,31 @@ body[data-theme="day"] .nxc-full,.app.light .nxc-full{background:radial-gradient
 body[data-theme="day"] .nxc-full-inner,.app.light .nxc-full-inner{background:linear-gradient(180deg,color-mix(in srgb,var(--nxc-accent) 9%,rgba(255,255,255,.94)),rgba(250,251,255,.96));
   border-color:color-mix(in srgb,var(--nxc-accent) 40%,rgba(20,26,50,.16))}
 .nxc-full-head{display:flex;align-items:center;gap:10px;margin:0 0 10px}
-.nxc-full-head b{flex:1;min-width:0;font-size:13.5px;font-weight:560;letter-spacing:-.005em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.nxc-full-head span{font-size:10px;letter-spacing:.08em;text-transform:uppercase;color:var(--nxw-fg2,rgba(232,236,244,.66))}
+.nxc-full-head b{flex:1;min-width:0;font-size:15.5px;line-height:1.24;font-weight:600;letter-spacing:-.01em;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.nxc-full-head span{font-size:10.5px;letter-spacing:.1em;text-transform:uppercase;color:var(--nxw-fg2,rgba(232,236,244,.8));white-space:nowrap}
 .nxc-close{width:30px;height:30px;flex:none;border-radius:10px;display:grid;place-items:center;font:inherit;font-size:12px;cursor:pointer;
   color:inherit;border:1px solid var(--nxw-line,rgba(255,255,255,.14));background:rgba(255,255,255,.06)}
 .nxc-close:hover{background:rgba(255,255,255,.13)}
 .nxc-full .nxc-plot{cursor:zoom-out;border-radius:18px}
+/* the panel is grown from the card it was tapped from (FLIP), so the CSS
+   entrances stand down and only the JS timeline runs */
+.nxc-full.nxc-flip{animation:none}
+.nxc-full.nxc-flip .nxc-full-inner{animation:none;will-change:transform,opacity}
+.nxc-ghost{position:fixed;inset:0;z-index:2147483001;display:grid;place-items:center;padding:12px;pointer-events:none;
+  background:transparent;animation:nxcGhostOut .34s var(--nxc-sp) forwards}
+.nxc-ghost .nxc-full-inner{box-shadow:0 40px 120px -50px #000}
+.nxc-ripple{position:fixed;z-index:2147482999;border-radius:50%;pointer-events:none;
+  background:radial-gradient(closest-side,color-mix(in srgb,var(--nxc-accent) 42%,transparent),transparent 72%);
+  animation:nxcRipple .9s var(--nxc-sp) forwards}
+.nxc-sweep{position:absolute;inset:0;border-radius:inherit;overflow:hidden;pointer-events:none;z-index:2}
+.nxc-sweep::before{content:"";position:absolute;top:-30%;bottom:-30%;width:52%;left:-60%;
+  background:linear-gradient(100deg,transparent,color-mix(in srgb,var(--nxc-accent) 26%,transparent) 42%,rgba(255,255,255,.14) 52%,transparent 78%);
+  filter:blur(2px);transform:skewX(-9deg);animation:nxcSweep .95s var(--nxc-sp) .1s both}
+.nxc-anim .nxc-val{animation:nxcFadeUp .5s var(--nxc-sp) both}
+@keyframes nxcRipple{from{transform:scale(.16);opacity:.85}to{transform:scale(2.4);opacity:0}}
+@keyframes nxcSweep{from{left:-60%}to{left:118%}}
+@keyframes nxcFadeUp{from{opacity:0;transform:translateY(5px)}to{opacity:1;transform:none}}
+@keyframes nxcGhostOut{to{opacity:0}}
 .nxc-full .nxc-legend{font-size:12.5px;margin-top:12px}
 .nxc-anim .nxc-line{stroke-dasharray:1;stroke-dashoffset:1;animation:nxcDraw 1.15s var(--nxc-sp) forwards}
 .nxc-anim .nxc-bar{transform-box:fill-box;transform-origin:bottom;animation:nxcRiseUp .66s var(--nxc-sp) both}
@@ -173,7 +198,7 @@ body[data-theme="day"] .nxc-full-inner,.app.light .nxc-full-inner{background:lin
 @keyframes nxcSheen{0%,100%{transform:translateX(-34%)}50%{transform:translateX(34%)}}
 @keyframes nxcFade{from{opacity:0}to{opacity:1}}
 @keyframes nxcLift{from{opacity:0;transform:translateY(14px) scale(.985)}to{opacity:1;transform:none}}
-@media (prefers-reduced-motion:reduce){.nxc-anim *{animation:none!important}.nxc-plot::before{animation:none!important}.nxc-full,.nxc-full-inner{animation:none!important}}
+@media (prefers-reduced-motion:reduce){.nxc-anim *{animation:none!important}.nxc-plot::before{animation:none!important}.nxc-full,.nxc-full-inner,.nxc-ripple,.nxc-sweep::before,.nxc-ghost{animation:none!important}}
 `;
 
 let stylesMounted = false;
@@ -340,8 +365,11 @@ function makeContext(spec, { doc, width, height, animate }) {
   root.append(defs);
   const plot = svg(doc, "g");
   root.append(plot);
+  // charts are rendered at their real on-screen size, so one unit is one pixel;
+  // the scale keeps type proportionate between a narrow card and the full panel
+  const k = clamp(width / 760, 1, 1.35);
   return {
-    doc, spec, root, defs, plot, width, height, animate, uid, gid: 0,
+    doc, spec, root, defs, plot, width, height, animate, uid, gid: 0, k,
     kind: prepare.kind,
     cats: prepare.cats,
     series: prepare.series,
@@ -378,10 +406,11 @@ function glow(ctx, color, std = 3, opacity = 0.6) {
 }
 
 function label(ctx, x, y, text, opts = {}) {
-  const { anchor = "middle", size = 9.5, fill = "color-mix(in srgb,var(--nxw-fg,#eef0f3) 74%,transparent)", weight = 500, delay = null } = opts;
+  const { anchor = "middle", size = 11, fill = "var(--nxc-ink,rgba(240,246,255,.9))", weight = 540, delay = null, cls = null } = opts;
+  const px = r(size * (ctx.k || 1) * 10) / 10;
   const node = svg(ctx.doc, "text", {
-    x: r(x), y: r(y), "text-anchor": anchor,
-    style: `font-size:${size}px;font-weight:${weight};fill:${fill};letter-spacing:.01em`,
+    x: r(x), y: r(y), "text-anchor": anchor, ...(cls ? { class: cls } : {}),
+    style: `font-size:${px}px;font-weight:${weight};fill:${fill};letter-spacing:.005em;font-variant-numeric:tabular-nums`,
   }, String(text));
   if (delay != null) node.setAttribute("style", `${node.getAttribute("style")};animation-delay:${delay}ms`);
   return node;
@@ -457,7 +486,8 @@ function normalizeSpec(spec) {
 /* ───────────────────────────── frames and axes ───────────────────────────── */
 
 function frame(ctx, { left = 42, right = 16, top = 20, bottom = 32 } = {}) {
-  const pad = { l: left, r: right, t: top, b: bottom };
+  const k = ctx.k || 1;
+  const pad = { l: Math.round(left * k), r: Math.round(right * k), t: Math.round(top * (0.9 + 0.1 * k)), b: Math.round(bottom * k) };
   const plotW = ctx.width - pad.l - pad.r;
   const plotH = ctx.height - pad.t - pad.b;
   return {
@@ -471,7 +501,7 @@ function frame(ctx, { left = 42, right = 16, top = 20, bottom = 32 } = {}) {
   };
 }
 
-function xAxis(ctx, fr, cats, { numeric = null, labels = null } = {}) {
+function xAxis(ctx, fr, cats, { numeric = null, labels = null, band = false } = {}) {
   const n = labels ? labels.length : cats.length;
   if (numeric) {
     const [lo, hi] = numeric;
@@ -481,26 +511,34 @@ function xAxis(ctx, fr, cats, { numeric = null, labels = null } = {}) {
         x1: r(x), y1: fr.pad.t, x2: r(x), y2: fr.floor,
         style: "stroke:var(--nxw-line,rgba(255,255,255,.14));stroke-width:.6;stroke-dasharray:2 5",
       }));
-      ctx.plot.append(label(ctx, x, ctx.height - 8, fmt(t), { size: 9 }));
+      ctx.plot.append(label(ctx, x, ctx.height - 8, fmt(t), { size: 10 }));
     }
     return;
   }
   const list = labels || cats;
-  const skip = Math.max(1, Math.ceil(n / 9));
+  const room = Math.max(2, Math.floor(fr.plotW / Math.round(46 * (ctx.k || 1))));
+  const skip = Math.max(1, Math.ceil(list.length / room));
+  const perLabel = fr.plotW / Math.max(1, Math.ceil(list.length / skip));
+  const maxChars = Math.max(4, Math.floor(perLabel / (5.6 * (ctx.k || 1))));
   list.forEach((name, i) => {
     if (i % skip) return;
-    ctx.plot.append(label(ctx, fr.x(i, list.length), ctx.height - 8, short(name, 10), { size: 9 }));
+    const x = band ? fr.bandX(i, list.length) : fr.x(i, list.length);
+    ctx.plot.append(label(ctx, x, ctx.height - 8, short(name, maxChars), { size: 10.5 }));
   });
 }
 
 function yAxis(ctx, fr, min, max, { right = false } = {}) {
+  const zeroInside = min < 0 && max > 0;
   for (const t of ticks(min, max, 4)) {
     const y = fr.y(t, min, max);
+    const onZero = Math.abs(t) < 1e-9;
     ctx.plot.append(svg(ctx.doc, "line", {
       x1: right ? fr.pad.l : fr.pad.l, y1: r(y), x2: ctx.width - fr.pad.r, y2: r(y),
-      style: "stroke:var(--nxw-line,rgba(255,255,255,.14));stroke-width:.6;stroke-dasharray:2 5",
+      style: onZero && zeroInside
+        ? "stroke:var(--nxw-fg,rgba(240,246,255,.9));stroke-opacity:.42;stroke-width:1.2"
+        : `stroke:var(--nxc-grid,rgba(255,255,255,.17));stroke-width:1;stroke-dasharray:3 6`,
     }));
-    ctx.plot.append(label(ctx, fr.pad.l - 7, y + 3, fmt(t), { anchor: "end", size: 9 }));
+    ctx.plot.append(label(ctx, fr.pad.l - 7, y + 3.6, fmt(t), { anchor: "end", size: 10.5 }));
   }
 }
 
@@ -567,7 +605,7 @@ function drawBar(ctx, { stacked = false } = {}) {
   const max = Math.max(1, ...totals);
   const fr = frame(ctx, { left: 44, right: 18 });
   yAxis(ctx, fr, min, max);
-  xAxis(ctx, fr, cats.slice(0, n));
+  xAxis(ctx, fr, cats.slice(0, n), { band: true });
   const band = fr.bandW(n);
   const groupW = stacked ? band * 0.56 : band * 0.66;
   const barW = stacked ? groupW : Math.max(3, groupW / series.length);
@@ -584,11 +622,16 @@ function drawBar(ctx, { stacked = false } = {}) {
           x: r(fr.bandX(i, n) - groupW / 2), y: r(Math.min(y0, y1)),
           width: r(groupW), height: r(Math.abs(y0 - y1)),
           rx: 3, class: "nxc-bar",
-          style: `fill:${gradient(ctx, color, { from: 0.92, to: 0.42 })};stroke:var(--nxc-glass);stroke-width:.8;animation-delay:${i * 30 + si * 40}ms`,
+          style: `fill:${gradient(ctx, color, { from: 1, to: 0.72 })};stroke:var(--nxc-glass);stroke-width:.9;animation-delay:${i * 30 + si * 40}ms`,
         });
         ctx.plot.append(tip(ctx, bar, `${cats[i]} · ${item.name}: ${fmt(value)}`));
         acc += value;
       });
+      if (n <= 12) {
+        ctx.plot.append(label(ctx, fr.bandX(i, n), fr.y(acc, min, max) - 7, fmt(acc), {
+          size: 10.5, weight: 640, cls: "nxc-val", delay: `${i * 30}ms`,
+        }));
+      }
     });
     return;
   }
@@ -603,9 +646,15 @@ function drawBar(ctx, { stacked = false } = {}) {
         x: r(x), y: r(Math.min(zero, top)), width: r(Math.max(2, barW * 0.84)),
         height: r(Math.max(1, Math.abs(zero - top))), rx: Math.min(4, barW * 0.28),
         class: "nxc-bar",
-        style: `fill:${gradient(ctx, color, { from: 0.95, to: 0.18 })};stroke:var(--nxc-glass);stroke-width:.8;animation-delay:${i * 26 + si * 40}ms`,
+        style: `fill:${gradient(ctx, color, { from: 1, to: 0.7 })};stroke:var(--nxc-glass);stroke-width:.9;animation-delay:${i * 26 + si * 40}ms`,
       });
       ctx.plot.append(tip(ctx, bar, `${cats[i]} · ${item.name}: ${fmt(value)}`));
+      const showValue = barW * 0.84 >= 14 && n * series.length <= 30;
+      if (showValue && value !== 0) {
+        ctx.plot.append(label(ctx, x + barW * 0.42, value >= 0 ? top - 6 : top + 13, fmt(value), {
+          size: 9.6, weight: 640, cls: "nxc-val", delay: `${i * 26 + si * 40 + 140}ms`,
+        }));
+      }
     });
   });
 }
@@ -632,11 +681,20 @@ function drawPie(ctx, { donut = false } = {}) {
       style: `fill:${color};fill-opacity:.82;stroke:var(--nxc-core);stroke-width:1;filter:${glow(ctx, color, 5, 0.34)};animation-delay:${i * 55}ms`,
     });
     ctx.plot.append(tip(ctx, path, `${ctx.cats[i] ?? i + 1}: ${fmt(value)} (${Math.round((value / total) * 100)}%)`));
+    // a slice that has room says its own share, so the picture needs no legend
+    const pct = Math.round((value / total) * 100);
+    if (slice > Math.PI * 2 * 0.055 && pct > 0) {
+      const mid = angle + slice / 2;
+      const lr = donut ? (inner + radius) / 2 : radius * 0.62;
+      ctx.plot.append(label(ctx, cx + Math.cos(mid) * lr, cy + Math.sin(mid) * lr + 3.6, `${pct}%`, {
+        size: 11, weight: 650, fill: "rgba(7,11,15,.86)", cls: "nxc-val", delay: `${i * 55 + 120}ms`,
+      }));
+    }
     angle += slice;
   });
   if (donut) {
-    ctx.plot.append(label(ctx, cx, cy - 4, fmt(total), { size: 17, weight: 600, fill: "var(--nxw-fg,#eef0f3)" }));
-    ctx.plot.append(label(ctx, cx, cy + 12, "total", { size: 9 }));
+    ctx.plot.append(label(ctx, cx, cy - 4, fmt(total), { size: 17, weight: 620, fill: "var(--nxw-fg,#eef0f3)" }));
+    ctx.plot.append(label(ctx, cx, cy + 12, "total", { size: 10, fill: "var(--nxw-fg2,rgba(232,236,244,.72))" }));
   }
 }
 
@@ -661,7 +719,7 @@ function drawHistogram(ctx) {
   const max = Math.max(1, ...counts);
   const fr = frame(ctx, { left: 42, right: 18 });
   yAxis(ctx, fr, 0, max);
-  xAxis(ctx, fr, labels);
+  xAxis(ctx, fr, labels, { band: true });
   const band = fr.bandW(labels.length);
   const color = ctx.color(0);
   counts.forEach((value, i) => {
@@ -806,7 +864,7 @@ function drawHeatmap(ctx) {
         x: r(fr.pad.l + cellW * ci + 1.2), y: r(fr.pad.t + cellH * ri + 1.2),
         width: r(Math.max(2, cellW - 2.4)), height: r(Math.max(2, cellH - 2.4)),
         rx: Math.min(6, cellW * 0.18), class: "nxc-cell",
-        style: `fill:color-mix(in srgb,var(--nxc-4) ${Math.round(8 + t * 84)}%,var(--nxc-5));fill-opacity:.5;stroke:var(--nxc-glass);stroke-width:.6;animation-delay:${(ri * cats.length + ci) * 8}ms`,
+        style: `fill:color-mix(in srgb,var(--nxc-1) ${Math.round(16 + t * 84)}%,var(--nxc-3));fill-opacity:${(0.46 + t * 0.46).toFixed(2)};stroke:var(--nxc-glass);stroke-width:.6;animation-delay:${(ri * cats.length + ci) * 8}ms`,
       });
       ctx.plot.append(tip(ctx, cell, `${row.name} · ${name}: ${fmt(value)}`));
       if (cats.length * rows.length <= 60 && cellW > 30 && cellH > 18) {
@@ -1341,15 +1399,124 @@ function isVersus(spec) {
   return series.length === 2 && !CATEGORICAL.has(normalizeKind(spec.kind));
 }
 
+const openPanels = [];
+
 function closeFull(doc) {
+  // dispose first: a panel removed without its listeners would answer the next
+  // Escape and pour a ghost of itself over the page
+  for (const entry of openPanels.splice(0)) {
+    try { entry.dispose(); } catch { /* already gone */ }
+  }
   const open = doc.querySelector(".nxc-full");
   if (open) open.remove();
+  const ghost = doc.querySelector(".nxc-ghost");
+  if (ghost) ghost.remove();
   if (doc.documentElement) doc.documentElement.style.removeProperty("overflow");
 }
 
-function openFull(spec, doc) {
+function calmMotion(doc) {
+  try {
+    const view = doc.defaultView;
+    return !!(view && typeof view.matchMedia === "function" && view.matchMedia("(prefers-reduced-motion: reduce)").matches);
+  } catch { return false; }
+}
+
+const animatable = (node) => !!node && typeof node.animate === "function";
+
+// A rect the panel can grow out of, and fall back into on the way out.
+function rectOf(node) {
+  if (!node || typeof node.getBoundingClientRect !== "function") return null;
+  try {
+    const box = node.getBoundingClientRect();
+    return box && box.width > 2 && box.height > 2 ? box : null;
+  } catch { return null; }
+}
+
+/* The panel is not faded in — it is poured out of the card that was tapped.
+   Same centre, same size at t=0, then a liquid ease to full size while a ring
+   of light spreads from the tap and a sheen crosses the glass. */
+function pourOpen(overlay, inner, from, doc, accent) {
+  if (!from || calmMotion(doc)) return;
+  const rings = [0, 70].map((delay) => {
+    const size = Math.max(from.width, from.height, 130);
+    const ring = div(doc, "nxc-ripple");
+    ring.style.cssText = `left:${r(from.left + from.width / 2 - size / 2)}px;top:${r(from.top + from.height / 2 - size / 2)}px;` +
+      `width:${r(size)}px;height:${r(size)}px;animation-delay:${delay}ms;--nxc-accent:${accent}`;
+    doc.body.append(ring);
+    const view = doc.defaultView;
+    const drop = () => ring.remove();
+    if (view && typeof view.setTimeout === "function") view.setTimeout(drop, 1200 + delay);
+    return ring;
+  });
+  if (!animatable(inner)) return;
+  const to = inner.getBoundingClientRect();
+  if (!to.width || !to.height) return;
+  const sx = clamp(from.width / to.width, 0.04, 1);
+  const sy = clamp(from.height / to.height, 0.04, 1);
+  const dx = from.left + from.width / 2 - (to.left + to.width / 2);
+  const dy = from.top + from.height / 2 - (to.top + to.height / 2);
+  inner.animate([
+    { transform: `translate(${r(dx)}px,${r(dy)}px) scale(${r(sx * 1000) / 1000},${r(sy * 1000) / 1000})`, opacity: 0.4, borderRadius: "16px" },
+    { transform: "translate(0px,0px) scale(1,1)", opacity: 1, borderRadius: "22px", offset: 0.72 },
+    { transform: "none", opacity: 1, borderRadius: "22px" },
+  ], { duration: 620, easing: "cubic-bezier(.19,1,.22,1)" });
+  if (animatable(overlay)) {
+    overlay.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 340, easing: "ease-out" });
+  }
+  const sweep = div(doc, "nxc-sweep");
+  inner.append(sweep);
+  const view = doc.defaultView;
+  if (view && typeof view.setTimeout === "function") view.setTimeout(() => sweep.remove(), 1400);
+  return rings;
+}
+
+// On the way out the panel is reparented into a ghost layer and poured back into
+// the card, so the real overlay can leave the DOM immediately (and never trap a tap).
+function pourClose(overlay, inner, backTo, doc) {
+  if (!backTo || calmMotion(doc) || !animatable(inner)) return false;
+  const from = inner.getBoundingClientRect();
+  if (!from.width || !from.height) return false;
+  const ghost = div(doc, "nxc-ghost");
+  const sx = clamp(backTo.width / from.width, 0.04, 1);
+  const sy = clamp(backTo.height / from.height, 0.04, 1);
+  const dx = backTo.left + backTo.width / 2 - (from.left + from.width / 2);
+  const dy = backTo.top + backTo.height / 2 - (from.top + from.height / 2);
+  inner.style.transformOrigin = "center center";
+  overlay.removeChild(inner);
+  ghost.append(inner);
+  overlay.remove();
+  doc.body.append(ghost);
+  const kill = () => ghost.remove();
+  try {
+    const anim = inner.animate([
+      { transform: "translate(0px,0px) scale(1,1)", opacity: 1 },
+      { transform: `translate(${r(dx)}px,${r(dy)}px) scale(${r(sx * 1000) / 1000},${r(sy * 1000) / 1000})`, opacity: 0.15 },
+    ], { duration: 340, easing: "cubic-bezier(.4,0,.22,1)" });
+    if (anim && anim.finished && typeof anim.finished.then === "function") anim.finished.then(kill, kill);
+    else {
+      const view = doc.defaultView;
+      if (view && typeof view.setTimeout === "function") view.setTimeout(kill, 380); else kill();
+    }
+  } catch { kill(); }
+  return true;
+}
+
+// Estimate the panel's drawing size before layout, then redraw once it is real:
+// a chart rendered into a 720-unit viewBox and then squeezed onto a phone is
+// exactly how axis numbers end up 6 pixels tall.
+function panelSize(doc) {
+  const view = doc.defaultView || {};
+  const vw = Number(view.innerWidth) || 390;
+  const vh = Number(view.innerHeight) || 780;
+  const width = Math.round(clamp(Math.min(1180, vw) - 62, 260, 1044));
+  const height = Math.round(clamp(width * (width > 700 ? 0.46 : 0.6), 210, vh * 0.58));
+  return { width, height };
+}
+
+function openFull(spec, doc, origin) {
   if (!doc?.body) return null;
   closeFull(doc);
+  const from = rectOf(origin);
   const overlay = div(doc, "nxc-full");
   overlay.dataset.kind = normalizeKind(spec.kind);
   if (spec.palette) overlay.dataset.palette = normalizePalette(spec.palette);
@@ -1372,25 +1539,28 @@ function openFull(spec, doc) {
   close.textContent = "✕";
   head.append(title, kicker, close);
 
-  const wide = typeof window !== "undefined" && window.innerWidth ? window.innerWidth : 900;
-  const width = wide > 900 ? 1040 : 720;
   const plot = div(doc, "nxc-plot");
-  const svg = drawChart(spec, { doc, width, height: Math.round(width * 0.46) });
-  if (svg) plot.append(svg);
+  const flip = !!from && !calmMotion(doc);
+  const size = panelSize(doc);
+  let drawnAt = 0;
+  const paintPanel = (animate) => {
+    const box = plot.clientWidth ? { width: Math.round(plot.clientWidth) } : null;
+    const w = box ? Math.max(260, box.width) : size.width;
+    const h = box ? Math.round(clamp(w * (w > 700 ? 0.46 : 0.6), 210, size.height * 1.2)) : size.height;
+    const svg = drawChart(spec, { doc, width: w, height: h, animate });
+    if (!svg) return;
+    const old = plot.querySelector("svg");
+    if (old) old.remove();
+    plot.prepend(svg);
+    drawnAt = w;
+  };
+  // when the panel is being poured out of the card, the marks wait for it to land
+  paintPanel(!flip);
 
   const previousOverflow = doc.documentElement ? doc.documentElement.style.overflow : "";
   const returnFocus = doc.activeElement && doc.activeElement !== doc.body ? doc.activeElement : null;
-  const finish = () => {
-    overlay.remove();
-    if (doc.documentElement) {
-      if (previousOverflow) doc.documentElement.style.overflow = previousOverflow;
-      else doc.documentElement.style.removeProperty("overflow");
-    }
-    doc.removeEventListener("keydown", onKey, true);
-    if (returnFocus && typeof returnFocus.focus === "function") {
-      try { returnFocus.focus(); } catch { /* the element may be gone */ }
-    }
-  };
+  const view = doc.defaultView;
+  let closed = false;
   const onKey = (event) => {
     if (event.key === "Escape" || event.key === "Esc") {
       event.stopPropagation();
@@ -1398,22 +1568,64 @@ function openFull(spec, doc) {
       finish();
     }
   };
+  const onResize = () => {
+    const w = plot.clientWidth ? Math.round(plot.clientWidth) : 0;
+    if (w && Math.abs(w - drawnAt) > 12) paintPanel(false);
+  };
+  const entry = {
+    dispose() {
+      closed = true;
+      doc.removeEventListener("keydown", onKey, true);
+      if (view && view.removeEventListener) view.removeEventListener("resize", onResize);
+      const at = openPanels.indexOf(entry);
+      if (at >= 0) openPanels.splice(at, 1);
+    },
+  };
+  const finish = () => {
+    if (closed) return;
+    entry.dispose();
+    if (doc.documentElement) {
+      if (previousOverflow) doc.documentElement.style.overflow = previousOverflow;
+      else doc.documentElement.style.removeProperty("overflow");
+    }
+    if (!pourClose(overlay, inner, from, doc)) overlay.remove();
+    if (returnFocus && typeof returnFocus.focus === "function") {
+      try { returnFocus.focus(); } catch { /* the element may be gone */ }
+    }
+  };
+  openPanels.push(entry);
   close.addEventListener("click", finish);
   overlay.addEventListener("click", (event) => {
     if (event.target === overlay) finish();
   });
   plot.addEventListener("click", finish);
   doc.addEventListener("keydown", onKey, true);
+  if (view && view.addEventListener) view.addEventListener("resize", onResize);
   if (doc.documentElement) doc.documentElement.style.setProperty("overflow", "hidden");
 
   inner.append(head, plot);
   const legend = legendNode(doc, spec);
   if (legend) inner.append(legend);
   overlay.append(inner);
+  overlay.classList.toggle("nxc-flip", flip);
   doc.body.append(overlay);
+
+  // the panel is measured once it is in the document, then redrawn at that size
+  if (view && typeof view.requestAnimationFrame === "function") {
+    view.requestAnimationFrame(() => {
+      if (closed) return;
+      const w = plot.clientWidth ? Math.round(plot.clientWidth) : 0;
+      if (w && Math.abs(w - drawnAt) > 12) paintPanel(false);
+    });
+  }
+  pourOpen(overlay, inner, from, doc, accent);
+  if (flip && view && typeof view.setTimeout === "function") {
+    view.setTimeout(() => { if (!closed) paintPanel(true); }, 560);
+  }
   try { close.focus(); } catch { /* focus is a nicety */ }
   return overlay;
 }
+
 
 function normaliseKicker(spec) {
   const base = kindLabel(spec.kind).toUpperCase();
@@ -1437,9 +1649,6 @@ export function chartFigure(spec, options = {}) {
   plot.setAttribute("tabindex", "0");
   plot.setAttribute("role", "button");
   plot.setAttribute("aria-label", `${spec.title || kindLabel(kind)} — tap to expand`);
-  const svg = drawChart(spec, { doc, width: 560, height: options.height || 300 });
-  if (svg) plot.append(svg);
-
   const expand = doc.createElement("button");
   expand.type = "button";
   expand.className = "nxc-expand";
@@ -1447,15 +1656,51 @@ export function chartFigure(spec, options = {}) {
   expand.textContent = "⤢";
   expand.addEventListener("click", (event) => {
     event.stopPropagation();
-    openFull(spec, doc);
+    openFull(spec, doc, plot);
   });
   plot.append(expand);
   plot.addEventListener("keydown", (event) => {
     if (event.key === "Enter" || event.key === " ") {
       event.preventDefault();
-      openFull(spec, doc);
+      openFull(spec, doc, plot);
     }
   });
+
+  // One unit = one CSS pixel, so a tick label is the size it says it is.
+  // The first pass runs before layout (a sane 560×300 default); the second,
+  // after the card is measured, is the one people actually read.
+  let drawnW = 0;
+  const paintPlot = (animate) => {
+    const measured = Math.round(plot.clientWidth || 0);
+    const width = Math.max(280, measured || 560);
+    const height = Math.round(clamp(options.height || width * 0.58, 190, 340));
+    const next = drawChart(spec, { doc, width, height, animate });
+    if (!next) return;
+    const old = plot.querySelector("svg");
+    if (old) old.remove();
+    plot.insertBefore(next, expand);
+    drawnW = measured || 560;
+  };
+  paintPlot(true);
+  // the first measured pass replays the entrance (the provisional pass is
+  // replaced before anyone sees it); later resizes must not re-animate
+  let settled = 0;
+  const remeasure = () => {
+    const width = Math.round(plot.clientWidth || 0);
+    if (!width || Math.abs(width - drawnW) < 8) return;
+    paintPlot(settled++ === 0);
+  };
+  const view = doc.defaultView;
+  if (view && typeof view.requestAnimationFrame === "function") {
+    view.requestAnimationFrame(() => view.requestAnimationFrame(remeasure));
+  }
+  try {
+    if (view && typeof view.ResizeObserver === "function") {
+      new view.ResizeObserver(remeasure).observe(plot);
+    } else if (view && typeof view.addEventListener === "function") {
+      view.addEventListener("resize", remeasure);
+    }
+  } catch { /* measuring is an enhancement, never a requirement */ }
 
   const hint = div(doc, "nxc-hint");
   const kicker = doc.createElement("b");
@@ -1496,7 +1741,7 @@ export function chartFigure(spec, options = {}) {
   if (legend) figure.append(legend);
   figure.append(rail);
   // the full-screen panel keeps whatever palette is on screen
-  plot.addEventListener("click", () => openFull({ ...spec, palette: figure.dataset.palette || spec.palette }, doc), { once: false });
+  plot.addEventListener("click", () => openFull({ ...spec, palette: figure.dataset.palette || spec.palette }, doc, plot), { once: false });
   return figure;
 }
 

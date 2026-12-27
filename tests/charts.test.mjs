@@ -301,3 +301,85 @@ test("bad data degrades instead of throwing", () => {
     assert.ok(svg && svg.querySelectorAll("*").length > 2, `${spec.kind} collapsed`);
   }
 });
+
+const MONTHS = {
+  kind: "bar",
+  title: "Team Nova vs. Team Pulse",
+  categories: ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"],
+  series: [
+    { name: "Team Nova", values: [64, 71, 60, 79, 53, 74, 80, 66, 77, 84, 62, 79] },
+    { name: "Team Pulse", values: [58, 74, 66, 79, 62, 79, 71, 81, 70, 79, 66, 75] },
+  ],
+};
+
+test("cyan leads and teal answers, on the card and inside the full-screen panel", () => {
+  ensureChartStyles();
+  const css = document.querySelector("#nxc-styles").textContent;
+  // the two hues the product already uses, shipped as the default palette
+  assert.match(css, /\.nxc,\.nxc-full\{--nxc-1:#4fe3ff;--nxc-2:#2bdfb4;/);
+  // the panel is appended to <body>, outside .nxc — it needs its own tokens or
+  // every mark in it renders black (which is exactly how it looked dim)
+  assert.match(css, /\.nxc-full\[data-palette="aurora"\]/);
+  assert.match(css, /body\[data-theme="day"\] \.nxc-full/);
+  const legend = chartLegend(MONTHS);
+  assert.equal(legend[0].color, "var(--nxc-1)");
+  assert.equal(legend[1].color, "var(--nxc-2)");
+});
+
+test("labels are drawn at the size they are read at", () => {
+  const sizes = (width) => {
+    const svg = drawChart(MONTHS, { doc: document, width, height: Math.round(width * 0.58) });
+    return [...svg.querySelectorAll("text")].map((node) => Number((node.getAttribute("style") || "").match(/font-size:([\d.]+)/)?.[1]));
+  };
+  const card = sizes(340);
+  const full = sizes(1000);
+  assert.ok(card.length && card.every((px) => px >= 9.5), `card ticks too small: ${card.join(",")}`);
+  assert.ok(full.every((px) => px <= 16), `panel ticks too large: ${full.join(",")}`);
+  // and a narrow card does not try to print twelve month names
+  const svg = drawChart(MONTHS, { doc: document, width: 340, height: 197 });
+  const months = [...svg.querySelectorAll("text")].filter((node) => /^[A-Z][a-z]{2}$/.test(node.textContent));
+  assert.ok(months.length >= 4 && months.length <= 8, `card shows ${months.length} month labels`);
+});
+
+test("bars say their values when there is room for the number", () => {
+  const values = (width, height) => [...drawChart(MONTHS, { doc: document, width, height }).querySelectorAll("text.nxc-val")];
+  assert.equal(values(340, 197).length, 0, "a narrow card would only overlap itself");
+  const big = values(1000, 460);
+  assert.equal(big.length, 24, "the panel labels every one of the 24 bars");
+  assert.deepEqual(big.slice(0, 2).map((node) => node.textContent), ["64", "58"]);
+  const stacked = drawChart({ ...MONTHS, kind: "stackedBar" }, { doc: document, width: 1000, height: 460 });
+  assert.ok([...stacked.querySelectorAll("text.nxc-val")].length >= 12, "stacked bars label their totals");
+  const donut = drawChart({ kind: "donut", categories: ["a", "b", "c"], series: [{ name: "s", values: [50, 30, 20] }] }, { doc: document, width: 640, height: 380 });
+  assert.ok([...donut.querySelectorAll("text.nxc-val")].length >= 3, "slices state their share");
+});
+
+test("bars sit on their band, and the grid is visible", () => {
+  const svg = drawChart(MONTHS, { doc: document, width: 560, height: 320 });
+  const grid = [...svg.querySelectorAll("line")];
+  assert.ok(grid.length >= 4, "y grid lines are drawn");
+  assert.match(grid[0].getAttribute("style"), /stroke-width:1/);
+  // bars are centred in their band, so month labels must be centred too
+  const months = [...svg.querySelectorAll("text")].filter((node) => node.textContent === "Jan");
+  const bars = [...svg.querySelectorAll("rect")].slice(0, 2);
+  const janLabel = Number(months[0].getAttribute("x"));
+  const janBar = Number(bars[0].getAttribute("x"));
+  assert.ok(Math.abs(janLabel - janBar) < 40, "the first month label lines up with its bars");
+});
+
+test("the panel is poured out of the card it was tapped from", () => {
+  const source = fs.readFileSync("public/charts.mjs", "utf8");
+  // FLIP: the panel starts on the card's rect and grows to full size
+  assert.match(source, /function pourOpen\(overlay, inner, from, doc, accent\)/);
+  assert.match(source, /easing: "cubic-bezier\(\.19,1,\.22,1\)"/);
+  assert.match(source, /function pourClose\(overlay, inner, backTo, doc\)/);
+  assert.match(source, /classList\.toggle\("nxc-flip"/);
+  // light spreads from the tap, a sheen crosses the glass, the marks land after
+  assert.match(source, /const ring = div\(doc, "nxc-ripple"\)/);
+  assert.match(source, /const sweep = div\(doc, "nxc-sweep"\)/);
+  assert.match(source, /setTimeout\(\(\) => \{ if \(!closed\) paintPanel\(true\); \}, 560\)/);
+  // the overlay leaves the DOM at once, so a tap never lands on a dead layer
+  assert.match(source, /overlay\.removeChild\(inner\)/);
+  // and the panel is redrawn at its measured width, not a 720-unit guess
+  assert.match(source, /function panelSize\(doc\)/);
+  assert.match(source, /Math\.abs\(w - drawnAt\) > 12/);
+});
