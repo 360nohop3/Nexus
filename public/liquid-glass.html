@@ -2175,5 +2175,530 @@ pgLoadModels();
 pgLoadAccount();
 </script>
 
+<script>
+/* ───────── artifact canvas (side panel, versions, share, highlight-to-edit) ─────────
+   Same design language as the page: monochrome glass, one accent per state.
+   Artifacts produced during a turn can be opened in a persistent panel that
+   keeps running while you keep chatting (the iframe stays mounted, so app
+   state survives), plus version history and share links that carry the
+   artifact inside the URL fragment — no storage, no expiry. */
+(function(){
+  const STORE='nexus-artifact-versions-v1';
+  const MAX_VERSIONS=6, MAX_ONE=320000, MAX_TOTAL=900000;
+  let store={};                        // name -> [{ts, source, kind, mime}]
+  const frames=new Map();              // name -> {node, source} live iframe cache
+  let current=null;                    // {name, index}
+  let selection='';
+
+  try{ const v=JSON.parse(localStorage.getItem(STORE)||'{}'); if(v&&typeof v==='object') store=v; }catch{}
+
+  function persist(){
+    // keep newest-first per artifact, then trim global budget
+    let total=0;
+    for(const name of Object.keys(store)){
+      store[name]=store[name].filter(v=>typeof v.source==='string').slice(0,MAX_VERSIONS);
+      for(const v of store[name]){ total+=v.source.length; }
+      if(!store[name].length) delete store[name];
+    }
+    if(total>MAX_TOTAL){
+      const names=Object.keys(store).sort((a,b)=>(store[a][0]?.ts||0)-(store[b][0]?.ts||0));
+      while(total>MAX_TOTAL&&names.length){
+        const n=names.shift();
+        const list=store[n];
+        if(!list) continue;
+        while(list.length&&total>MAX_TOTAL){ total-=list.pop().source.length; }
+        if(!list.length) delete store[n];
+      }
+    }
+    try{ localStorage.setItem(STORE,JSON.stringify(store)); }catch{}
+  }
+
+  function record(name,source,extra){
+    if(typeof name!=='string'||!name||typeof source!=='string'||!source) return;
+    if(source.length>MAX_ONE) source=source.slice(0,MAX_ONE);
+    const list=store[name]||(store[name]=[]);
+    if(list[0]&&list[0].source===source) return;             // unchanged
+    list.unshift({ts:Date.now(),source,kind:extra?.kind||'',mime:extra?.mime||''});
+    persist();
+  }
+
+  /* ── styles ── */
+  const css=`
+  #pgc{position:fixed;top:0;right:0;bottom:0;width:min(720px,100vw);z-index:14;display:flex;flex-direction:column;
+    background:rgba(13,14,17,.82);backdrop-filter:blur(26px) saturate(1.05);-webkit-backdrop-filter:blur(26px) saturate(1.05);
+    border-left:1px solid var(--line);box-shadow:-24px 0 60px rgba(0,0,0,.45);
+    transform:translate3d(102%,0,0);transition:transform .5s var(--sp),opacity .35s ease;opacity:0;pointer-events:none}
+  #pgc.on{transform:none;opacity:1;pointer-events:auto}
+  body[data-theme="day"] #pgc{background:rgba(248,249,253,.86);box-shadow:-24px 0 60px rgba(20,30,70,.12)}
+  #pgc header{display:flex;align-items:center;gap:10px;padding:12px 12px 11px;border-bottom:1px solid var(--line);flex:none;min-height:56px}
+  #pgc .cap{display:flex;align-items:center;gap:9px;min-width:0;flex:1}
+  #pgc .cap i{width:9px;height:9px;border-radius:2px;background:var(--fg);transform:rotate(45deg);flex:none;opacity:.85}
+  #pgc .cap b{display:block;font-size:13.5px;font-weight:540;letter-spacing:-.01em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  #pgc .cap small{display:block;font-size:11.5px;color:var(--fg2);letter-spacing:.01em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  #pgc .acts{display:flex;align-items:center;gap:5px;flex:none}
+  #pgc button,#pgc select{font:inherit;font-size:12.5px;color:var(--fg);background:var(--soft);border:1px solid var(--line);
+    border-radius:9px;padding:6px 10px;cursor:pointer;transition:background .2s var(--sp),border-color .2s var(--sp)}
+  #pgc button:hover,#pgc select:hover{background:rgba(255,255,255,.13)}
+  #pgc .seg{display:flex;gap:0;border:1px solid var(--line);border-radius:9px;overflow:hidden}
+  #pgc .seg button{border:0;border-radius:0;background:transparent;padding:6px 11px}
+  #pgc .seg button[aria-selected="true"]{background:var(--fg);color:#0b0c0f}
+  #pgc #pgcX{padding:6px 9px;font-size:13px}
+  #pgc select{appearance:none;padding-right:10px;max-width:96px}
+  #pgc .body{flex:1;min-height:0;position:relative;background:transparent}
+  #pgc iframe{position:absolute;inset:0;width:100%;height:100%;border:0;background:#fff;border-radius:0}
+  #pgc .scroll{position:absolute;inset:0;overflow:auto;padding:22px 20px 44px}
+  #pgc pre{position:absolute;inset:0;overflow:auto;margin:0;padding:18px;font-family:var(--mono);font-size:12.6px;
+    line-height:1.62;white-space:pre;tab-size:2;color:var(--fg)}
+  #pgc .doc{max-width:640px;margin:0 auto;font-size:15.5px;line-height:1.66}
+  #pgc .doc h1,#pgc .doc h2,#pgc .doc h3{line-height:1.24;letter-spacing:-.02em;margin:1.3em 0 .45em;font-weight:550}
+  #pgc .doc h1{font-size:26px}#pgc .doc h2{font-size:20px}#pgc .doc h3{font-size:16.5px;color:var(--fg2)}
+  #pgc .doc p,#pgc .doc ul,#pgc .doc ol,#pgc .doc pre,#pgc .doc table,#pgc .doc blockquote{margin:0 0 .9em}
+  #pgc .doc ul,#pgc .doc ol{padding-left:1.2em}
+  #pgc .doc code{font-family:var(--mono);font-size:.87em;background:var(--soft);padding:1px 5px;border-radius:5px}
+  #pgc .doc pre{position:static;inset:auto;background:var(--soft);border:1px solid var(--line);border-radius:12px;padding:13px 15px}
+  #pgc .doc pre code{background:none;padding:0;font-size:12.6px}
+  #pgc .doc table{border-collapse:collapse;width:100%;font-size:13.5px}
+  #pgc .doc th,#pgc .doc td{border:1px solid var(--line);padding:6px 9px;text-align:left}
+  #pgc .doc img{max-width:100%;border-radius:10px}
+  #pgc footer{flex:none;padding:8px 12px;border-top:1px solid var(--line);font-size:11.5px;color:var(--fg2);display:flex;gap:8px;align-items:center}
+  #pgc footer span{flex:1}
+  #pgc .sel{position:absolute;left:50%;bottom:16px;transform:translate(-50%,14px);display:flex;align-items:center;gap:8px;
+    background:rgba(22,24,28,.96);border:1px solid var(--line);border-radius:12px;padding:7px 8px 7px 13px;
+    box-shadow:0 12px 30px rgba(0,0,0,.5);font-size:12.5px;opacity:0;pointer-events:none;transition:opacity .25s var(--sp),transform .25s var(--sp);max-width:calc(100% - 24px)}
+  #pgc .sel.on{opacity:1;pointer-events:auto;transform:translate(-50%,0)}
+  #pgc .sel em{font-style:normal;color:var(--fg2);max-width:230px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  #pgc .sel button{background:var(--fg);color:#0b0c0f;border-color:transparent;font-weight:540}
+  #pgc .sel button#pgcSelX{background:transparent;color:var(--fg2);padding:6px 8px}
+  #pgc .toast{position:absolute;left:50%;bottom:64px;transform:translate(-50%,10px);background:rgba(22,24,28,.97);
+    border:1px solid var(--line);border-radius:10px;padding:7px 13px;font-size:12px;opacity:0;transition:opacity .22s var(--sp),transform .22s var(--sp);pointer-events:none}
+  #pgc .toast.on{opacity:1;transform:translate(-50%,0)}
+  #thread .pgcanvas{display:inline-flex;align-items:center;gap:6px;margin:6px 0 0;border-radius:14px;padding:5px 11px;
+    background:var(--soft);border:1px solid var(--line);font-size:12.5px;color:var(--fg2);transition:background .2s var(--sp),color .2s var(--sp)}
+  #thread .pgcanvas:hover{background:rgba(255,255,255,.13);color:var(--fg)}
+  @media (max-width:640px){
+    #pgc{width:100vw;border-left:0}
+    #pgc .cap small{display:none}
+    #pgc .acts button,#pgc .acts select{padding:6px 8px;font-size:12px}
+    #pgc .seg button{padding:6px 9px}
+  }`;
+  const style=document.createElement('style'); style.id='pgcStyles'; style.textContent=css; document.head.append(style);
+
+  const panel=document.createElement('aside');
+  panel.id='pgc'; panel.setAttribute('aria-label','Artifact canvas'); panel.setAttribute('aria-hidden','true');
+  panel.innerHTML=`
+    <header>
+      <div class="cap"><i aria-hidden="true"></i><div style="min-width:0"><b id="pgcName">Artifact</b><small id="pgcSub">read-only preview</small></div></div>
+      <div class="acts">
+        <select id="pgcVer" aria-label="Version" hidden></select>
+        <div class="seg" role="tablist">
+          <button type="button" role="tab" data-tab="preview" aria-selected="true">Preview</button>
+          <button type="button" role="tab" data-tab="code" aria-selected="false">Code</button>
+        </div>
+        <button type="button" id="pgcShare" title="Copy a share link">Share</button>
+        <button type="button" id="pgcX" aria-label="Close canvas">✕</button>
+      </div>
+    </header>
+    <div class="body" id="pgcBody"></div>
+    <footer><span id="pgcHint">Select text in the preview to edit that part inline.</span><button type="button" id="pgcSave">Download</button><button type="button" id="pgcCopy">Copy</button></footer>
+    <div class="sel" id="pgcSel" hidden><em id="pgcSelText"></em><button type="button" id="pgcSelGo">Edit selection</button><button type="button" id="pgcSelX" aria-label="Dismiss">✕</button></div>
+    <div class="toast" id="pgcToast" role="status" aria-live="polite"></div>`;
+  document.body.append(panel);
+  const $p=s=>panel.querySelector(s);
+
+  let toastTimer=0;
+  function say(msg){ const t=$p('#pgcToast'); t.textContent=msg; t.classList.add('on'); clearTimeout(toastTimer); toastTimer=setTimeout(()=>t.classList.remove('on'),2000); }
+
+  /* ── rendering ── */
+  const BRIDGE=`<script>(function(){function send(){try{var s=window.getSelection();var t=s&&String(s).trim();if(t&&t.length>2&&t.length<1200)parent.postMessage({nexusArtifactSelection:t,nexusArtifactUrl:location.href},'*');}catch(e){}}document.addEventListener('mouseup',function(){setTimeout(send,20)});document.addEventListener('keyup',function(e){if(e.key==='Shift')setTimeout(send,20)});})();<\/script>`;
+
+  function withBridge(html){
+    const src=String(html);
+    if(/<\/body>/i.test(src)) return src.replace(/<\/body>/i,BRIDGE+'</body>');
+    return src+BRIDGE;
+  }
+
+  function artifactKind(name,extra){
+    const x=(name.split('.').pop()||'').toLowerCase();
+    if(extra?.kind==='image'||/^(png|jpe?g|gif|webp|svg)$/.test(x)) return x==='svg'?'svg':'image';
+    if(x==='html'||x==='htm') return 'html';
+    if(x==='md'||x==='markdown') return 'markdown';
+    if(/^(js|mjs|ts|tsx|jsx|css|json|py|sh|yml|yaml|sql|go|rs|java|rb|c|h|cpp|xml|txt|env|ini)$/.test(x)) return 'code';
+    return 'text';
+  }
+
+  let mode='preview';
+  function paint(){
+    const body=$p('#pgcBody');
+    if(!current) return;
+    const v=store[current.name]?.[current.index];
+    if(!v) return;
+    const kind=artifactKind(current.name,v);
+    $p('#pgcName').textContent=current.name;
+    const list=store[current.name].length;
+    $p('#pgcSub').textContent=`${kind} · ${list>1?`version ${list-current.index} of ${list} · `:''}${v.source.length.toLocaleString()} chars`;
+    $p('#pgcHint').textContent=kind==='html'?'Live preview — select text to edit that part inline.':'Select text to edit that part inline.';
+    body.replaceChildren();
+    if(mode==='code'||kind==='code'||kind==='text'){
+      const pre=document.createElement('pre');
+      pre.textContent=v.source;
+      body.append(pre);
+      if(kind!=='code'&&kind!=='text') mode='code';
+    }else if(kind==='markdown'&&window.pgMarkdown){
+      const wrap=document.createElement('div'); wrap.className='scroll';
+      if(window.pgMarkdown) wrap.innerHTML=window.pgMarkdown(v.source);
+      else { const pre=document.createElement('pre'); pre.textContent=v.source; wrap.append(pre); }
+      body.append(wrap);
+    }else if(kind==='markdown'){
+      const pre=document.createElement('pre'); pre.textContent=v.source; body.append(pre);
+    }else if(kind==='image'){
+      const wrap=document.createElement('div'); wrap.className='scroll';
+      const img=document.createElement('img');
+      img.style.cssText='max-width:100%;display:block;margin:0 auto;border-radius:12px';
+      img.alt=current.name;
+      const src=/^(data:|https?:)/.test(v.source)?v.source:'data:image/'+(current.name.toLowerCase().endsWith('.png')?'png':'jpeg')+';base64,'+v.source;
+      img.src=src; wrap.append(img); body.append(wrap);
+    }else if(kind==='svg'){
+      const wrap=document.createElement('div'); wrap.className='scroll';
+      const doc=document.createElement('div'); doc.innerHTML=v.source; wrap.append(doc); body.append(wrap);
+    }else{
+      // html: reuse a live iframe so app state survives a close/reopen
+      const cached=frames.get(current.name);
+      if(cached&&cached.source===v.source){
+        body.append(cached.node);
+      }else{
+        const f=document.createElement('iframe');
+        f.setAttribute('sandbox','allow-scripts allow-forms allow-modals allow-popups allow-downloads');
+        f.setAttribute('referrerpolicy','no-referrer');
+        f.title=current.name+' preview';
+        f.srcdoc=withBridge(v.source);
+        frames.set(current.name,{node:f,source:v.source});
+        body.append(f);
+      }
+    }
+    const ver=$p('#pgcVer');
+    ver.replaceChildren(...store[current.name].map((it,i)=>{
+      const o=document.createElement('option');
+      o.value=String(i);
+      o.textContent=`v${store[current.name].length-i}${i===0?' · latest':''}`;
+      return o;
+    }));
+    ver.value=String(current.index);
+    ver.hidden=store[current.name].length<2;
+    panel.querySelectorAll('.seg button').forEach(b=>b.setAttribute('aria-selected',String(b.dataset.tab===mode)));
+    $p('#pgcSel').classList.remove('on'); $p('#pgcSel').hidden=true; selection='';
+  }
+
+  function open(name,{code=false,version=0}={}){
+    const list=store[name];
+    if(!list||!list.length) return;
+    current={name,index:Math.min(version,list.length-1)};
+    mode=code?'code':'preview';
+    panel.classList.add('on');
+    panel.setAttribute('aria-hidden','false');
+    paint();
+    $p('#pgcX').focus({preventScroll:true});
+  }
+  function close(){
+    panel.classList.remove('on');
+    panel.setAttribute('aria-hidden','true');
+    $p('#pgcSel').classList.remove('on'); $p('#pgcSel').hidden=true;
+  }
+
+  /* ── actions ── */
+  $p('#pgcX').onclick=close;
+  panel.addEventListener('keydown',e=>{ if(e.key==='Escape'){ e.stopPropagation(); close(); } });
+  panel.querySelectorAll('.seg button').forEach(b=>b.onclick=()=>{ mode=b.dataset.tab; paint(); });
+  $p('#pgcVer').onchange=e=>{ if(current){ current.index=Number(e.target.value)||0; paint(); } };
+
+  function currentVersion(){ return current?store[current.name]?.[current.index]:null; }
+
+  $p('#pgcCopy').onclick=async()=>{
+    const v=currentVersion(); if(!v) return;
+    try{ await navigator.clipboard.writeText(v.source); say('Source copied'); }
+    catch{ say('Copy blocked by the browser'); }
+  };
+
+  $p('#pgcSave').onclick=()=>{
+    const v=currentVersion(); if(!v) return;
+    const url=URL.createObjectURL(new Blob([v.source],{type:'text/plain;charset=utf-8'}));
+    const a=document.createElement('a'); a.href=url; a.download=current.name;
+    document.body.append(a); a.click();
+    setTimeout(()=>{ URL.revokeObjectURL(url); a.remove(); },1500);
+  };
+
+  $p('#pgcShare').onclick=async()=>{
+    const v=currentVersion(); if(!v) return;
+    say('Building link…');
+    try{
+      const mod=await import('/artifact-render.mjs');
+      const payload=mod.payloadFor(current.name,v.source,{kind:v.kind,mime:v.mime});
+      const hash=await mod.encodePayload(payload);
+      const url=location.origin+'/artifact.html#'+hash;
+      if(url.length>120000){ say('Artifact too large to share as a link'); return; }
+      try{ await navigator.clipboard.writeText(url); say(`Share link copied (${Math.round(url.length/1024)} KB)`); }
+      catch{ window.prompt('Share link (copy it):',url); }
+    }catch{ say('Could not build the link'); }
+  };
+
+  /* ── highlight-to-edit ── */
+  window.addEventListener('message',e=>{
+    if(!panel.classList.contains('on')) return;
+    const d=e.data;
+    if(!d||typeof d!=='object'||typeof d.nexusArtifactSelection!=='string') return;
+    const frame=frames.get(current?.name)?.node;
+    if(frame&&e.source!==frame.contentWindow) return;
+    selection=d.nexusArtifactSelection.trim();
+    if(!selection) return;
+    const chip=$p('#pgcSel');
+    $p('#pgcSelText').textContent='“'+selection.replace(/\s+/g,' ').slice(0,80)+(selection.length>80?'…':'')+'”';
+    chip.hidden=false; chip.classList.add('on');
+  });
+  $p('#pgcSelX').onclick=()=>{ const c=$p('#pgcSel'); c.classList.remove('on'); c.hidden=true; selection=''; };
+  $p('#pgcSelGo').onclick=()=>{
+    if(!current||!selection) return;
+    const quote=selection.replace(/\s+/g,' ').slice(0,600);
+    close();
+    try{
+      if(typeof toChat==='function') toChat();
+      input.value=`In ${current.name}, change this part: "${quote}"\n\nWhat to change: `;
+      grow();
+      input.focus();
+      input.setSelectionRange(input.value.length,input.value.length);
+      toast('Selection added to the composer');
+    }catch{ try{ navigator.clipboard.writeText(`In ${current.name}, change this part: "${quote}"\n\nWhat to change: `); toast('Selection copied — paste it into the composer'); }catch{} }
+  };
+
+  import('/artifact-render.mjs').then(m=>{ window.pgMarkdown=m.markdown; window.pgArtifactKind=m.kindOf; }).catch(()=>{});
+
+  /* ── capture artifacts from the live chat ── */
+  window.pgCanvasOpen=open;
+  window.pgCanvasRecord=record;
+  window.pgCanvasStore=()=>store;
+
+  const baseArtifact=pgArtifactLive;
+  pgArtifactLive=function(box,art,ep){
+    baseArtifact(box,art,ep);
+    try{
+      if(!art||typeof art.name!=='string'||!art.name||typeof art.data!=='string'||!art.data) return;
+      if(/\.zip$/i.test(art.name)) return;
+      if(art.data.length>MAX_ONE*1.4) return;
+      record(art.name,art.data,{kind:art.kind||'',mime:art.mime||''});
+      const kinds=store[art.name]||[];
+      if(!kinds.length) return;
+      const btn=document.createElement('button');
+      btn.type='button';
+      btn.className='pgcanvas rise';
+      btn.innerHTML='<svg class="i" style="width:13px;height:13px"><use href="#i-doc"/></svg>Open in canvas';
+      btn.onclick=()=>open(art.name);
+      const row=document.createElement('div');
+      row.style.cssText='margin-top:6px';
+      row.append(btn);
+      box.append(row);
+    }catch{}
+  };
+
+  /* share-link handoff: /liquid-glass.html#a=z… opens the canvas immediately */
+  (async()=>{
+    try{
+      if(!/^(#a=)?[zr][A-Za-z0-9_-]{20,}$/.test(location.hash.replace(/^#/,''))) return;
+      const mod=await import('/artifact-render.mjs');
+      const payload=await mod.decodePayload(location.hash);
+      if(!payload) return;
+      record(payload.name,payload.source,{kind:payload.kind,mime:payload.mime});
+      history.replaceState(null,'',location.pathname);
+      open(payload.name);
+    }catch{}
+  })();
+})();
+</script>
+
+<script>
+/* ───────── MCP Apps: connect a server, run its tools in the conversation ─────────
+   The panel renders real MCP discovery (tools / prompts / resources) and for
+   MCP Apps servers also mounts the tool's `ui://` resource as a sandboxed
+   live panel fed with the tool result. Every call goes through Nexus's own
+   /api/tools/bridge, so the page never talks to the MCP server directly and
+   the server URL/token stay behind the same access-key check as everything else. */
+(function(){
+  const SERVERS_KEY='nexus-mcp-servers-v1';
+  const TOKEN_KEY='nexus-mcp-tokens-v1';
+  let servers=[];
+  try{ const v=JSON.parse(localStorage.getItem(SERVERS_KEY)||'[]'); if(Array.isArray(v)) servers=v.filter(s=>s&&typeof s.endpoint==='string'); }catch{}
+  function saveServers(){ try{ localStorage.setItem(SERVERS_KEY,JSON.stringify(servers.slice(0,8))); }catch{} }
+  function tokens(){ try{ const v=JSON.parse(sessionStorage.getItem(TOKEN_KEY)||'{}'); return v&&typeof v==='object'?v:{}; }catch{ return {}; } }
+  function setToken(endpoint,token){ try{ const t=tokens(); if(token) t[endpoint]=token; else delete t[endpoint]; sessionStorage.setItem(TOKEN_KEY,JSON.stringify(t)); }catch{} }
+
+  const css=`
+  .mcpwrap{margin:14px 0 0}
+  .mcpcard{border:1px solid var(--line);background:rgba(255,255,255,.035);border-radius:18px;padding:14px 15px;backdrop-filter:blur(12px)}
+  body[data-theme="day"] .mcpcard{background:rgba(255,255,255,.55)}
+  .mcpcard h4{font-size:14px;font-weight:560;letter-spacing:-.01em;margin:0 0 3px;display:flex;align-items:center;gap:8px}
+  .mcpcard h4 i{width:8px;height:8px;border-radius:2px;background:var(--fg);transform:rotate(45deg);opacity:.8}
+  .mcpcard p{font-size:12.5px;color:var(--fg2);margin:0 0 11px;line-height:1.5}
+  .mcprow{display:flex;gap:7px;flex-wrap:wrap}
+  .mcprow input{flex:1 1 190px;min-width:0;font-size:12.5px;background:var(--soft);border:1px solid var(--line);border-radius:10px;padding:8px 11px}
+  .mcprow input::placeholder{color:var(--fg2)}
+  .mcpbtn{font-size:12.5px;background:var(--soft);border:1px solid var(--line);border-radius:10px;padding:8px 12px;color:var(--fg);transition:background .2s var(--sp)}
+  .mcpbtn:hover{background:rgba(255,255,255,.13)}
+  .mcpbtn.primary{background:var(--fg);color:#0b0c0f;border-color:transparent;font-weight:540}
+  .mcpbtn[disabled]{opacity:.5;pointer-events:none}
+  .mcpstat{font-size:11.5px;color:var(--fg2);margin-top:9px;display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+  .mcperr{font-size:12px;color:var(--coral);margin-top:9px;line-height:1.45}
+  .mcplist{margin-top:11px;display:flex;flex-direction:column;gap:6px;max-height:270px;overflow:auto}
+  .mcptool{display:flex;align-items:center;gap:9px;border:1px solid var(--line);border-radius:11px;padding:8px 10px;text-align:left;background:transparent;transition:background .2s var(--sp)}
+  .mcptool:hover{background:var(--soft)}
+  .mcptool b{font-size:12.5px;font-weight:540;display:block}
+  .mcptool small{font-size:11.5px;color:var(--fg2);display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:280px}
+  .mcptool .tag{font-size:10px;letter-spacing:.06em;text-transform:uppercase;color:var(--fg2);border:1px solid var(--line);border-radius:6px;padding:1px 5px;margin-left:auto;flex:none}
+  .mcpout{margin-top:11px;border-top:1px solid var(--line);padding-top:11px}
+  .mcpout pre{font-family:var(--mono);font-size:11.8px;line-height:1.6;white-space:pre-wrap;word-break:break-word;max-height:230px;overflow:auto;background:rgba(0,0,0,.22);border-radius:10px;padding:10px 12px;margin:0}
+  body[data-theme="day"] .mcpout pre{background:rgba(20,30,70,.05)}
+  .mcpout.head{font-size:11.5px;color:var(--fg2);display:flex;justify-content:space-between;gap:8px;margin-bottom:7px}
+  .mcpframe{width:100%;height:340px;border:1px solid var(--line);border-radius:12px;background:#fff;margin-top:9px}
+  .mcpbusy{display:inline-block;width:9px;height:9px;border-radius:50%;border:1.5px solid var(--fg2);border-top-color:transparent;animation:mcpspin .8s linear infinite}
+  @keyframes mcpspin{to{transform:rotate(360deg)}}`;
+  const st=document.createElement('style'); st.textContent=css; document.head.append(st);
+
+  function card(){
+    const node=el(`<div class="mcpwrap rise"><div class="mcpcard">
+      <h4><i aria-hidden="true"></i>MCP Apps</h4>
+      <p>Connect any MCP server. Nexus lists its tools and runs them here; servers that ship a <code>ui://</code> panel render it live with the result.</p>
+      <div class="mcprow">
+        <input id="mcpEp" type="url" placeholder="https://your-server.example.com/mcp" autocomplete="off" spellcheck="false" aria-label="MCP server URL">
+        <input id="mcpTok" type="password" placeholder="Bearer token (optional)" autocomplete="off" aria-label="Bearer token">
+        <button type="button" class="mcpbtn primary" id="mcpGo">Connect</button>
+      </div>
+      <div class="mcpstat" id="mcpStat"></div>
+      <div class="mcperr" id="mcpErr" hidden></div>
+      <div class="mcplist" id="mcpList"></div>
+      <div class="mcpout" id="mcpOut" hidden></div>
+    </div></div>`);
+    return node;
+  }
+
+  async function openPanel(){
+    if(!document.body.classList.contains('chat')){ try{ toChat(); }catch{} }
+    const node=card();
+    thread.append(node);
+    try{ scrollBottom?.(); }catch{}
+    const $c=s=>node.querySelector(s);
+    const ep=$c('#mcpEp'), tok=$c('#mcpTok'), go=$c('#mcpGo'), stat=$c('#mcpStat'), err=$c('#mcpErr'), list=$c('#mcpList'), out=$c('#mcpOut');
+    const last=servers[0];
+    if(last){ ep.value=last.endpoint; if(tokens()[last.endpoint]) tok.value=tokens()[last.endpoint]; }
+    node.scrollIntoView({behavior:'smooth',block:'center'});
+
+    const { createMcpApp, uiTools, APP_SANDBOX, artworkPort }=await import('/mcp-apps.mjs');
+    const esc=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+
+    function fail(msg){ err.hidden=!msg; err.textContent=msg||''; }
+    function busy(on,label){ stat.innerHTML=on?`<span class="mcpbusy" aria-hidden="true"></span>${esc(label||'Working…')}`:''; go.disabled=!!on; }
+
+    let app=null, discovered=null;
+
+    async function connect(){
+      fail('');
+      const endpoint=ep.value.trim();
+      if(!/^https?:\/\//i.test(endpoint)){ fail('Enter the full https URL of your MCP server.'); return; }
+      const bearer=tok.value.trim();
+      setToken(endpoint,bearer);
+      if(!servers.some(s=>s.endpoint===endpoint)){ servers.unshift({endpoint}); saveServers(); }
+      busy(true,'Discovering server…'); list.innerHTML=''; out.hidden=true;
+      try{
+        app=createMcpApp({endpoint,bearer,fetch:(u,o)=>pgApiFetch(u,o)});
+        discovered=await app.discover();
+        const srv=discovered.server||{};
+        busy(false);
+        stat.innerHTML=`<span style="color:var(--ok)">●</span> ${esc(srv.name||'MCP server')}${srv.version?' '+esc(srv.version):''} · ${discovered.tools.length} tool${discovered.tools.length===1?'':'s'}${discovered.resources.length?` · ${discovered.resources.length} resource${discovered.resources.length===1?'':'s'}`:''}${discovered.prompts.length?` · ${discovered.prompts.length} prompt${discovered.prompts.length===1?'':'s'}`:''}`;
+        render();
+      }catch(e){ busy(false); fail(e?.message||'Could not reach that MCP server.'); }
+    }
+
+    function render(){
+      if(!discovered) return;
+      list.innerHTML='';
+      const panelTools=new Set(uiTools(discovered).map(t=>t.name));
+      if(!discovered.tools.length){
+        list.innerHTML=`<p style="font-size:12px;color:var(--fg2);margin:0">This server exposes no tools.</p>`;
+      }
+      discovered.tools.forEach(t=>{
+        const b=el(`<button type="button" class="mcptool"><div style="min-width:0"><b>${esc(t.name)}</b><small>${esc(t.description||'No description')}</small></div>${panelTools.has(t.name)?'<span class="tag">panel</span>':'<span class="tag">run</span>'}</button>`);
+        b.onclick=()=>runTool(t,panelTools.has(t.name)).catch(()=>{});
+        list.append(b);
+      });
+      if(discovered.resources.length){
+        const rb=el(`<button type="button" class="mcptool"><div style="min-width:0"><b>Resources</b><small>${esc(discovered.resources.map(r=>r.name||r.uri).join(', ').slice(0,120))}</small></div><span class="tag">read</span></button>`);
+        rb.onclick=()=>readFirstResource().catch(()=>{});
+        list.append(rb);
+      }
+    }
+
+    async function runTool(tool,hasPanel){
+      fail('');
+      out.hidden=false;
+      out.innerHTML=`<div class="mcpstat"><span class="mcpbusy" aria-hidden="true"></span>Running ${esc(tool.name)}…</div><div class="mcpframe" hidden></div>`;
+      const frame=out.querySelector('.mcpframe');
+      try{
+        const result=await app.callTool(tool.name,{});
+        const body=String(result.text||'').slice(0,12000)||(result.structured?JSON.stringify(result.structured,null,2).slice(0,12000):'(no content)');
+        out.innerHTML=`<div class="mcpout head"><span>${esc(tool.name)} · ${result.ok?'ok':'error'}</span><button type="button" class="mcpbtn" data-copy>Copy</button></div><pre>${esc(body)}</pre><div class="mcpframe" ${hasPanel?'':'hidden'}></div>`;
+        out.querySelector('[data-copy]').onclick=()=>{ navigator.clipboard?.writeText(body).catch(()=>{}); toast('Result copied'); };
+        if(hasPanel){
+          const f=out.querySelector('.mcpframe');
+          try{
+            const res=await app.readResource(tool.ui.resourceUri);
+            const html=(res.contents||[]).find(c=>c.text)?.text||'';
+            if(!html) throw Error('empty panel');
+            const iframe=document.createElement('iframe');
+            iframe.setAttribute('sandbox',APP_SANDBOX);
+            iframe.setAttribute('referrerpolicy','no-referrer');
+            iframe.style.cssText='width:100%;height:340px;border:1px solid var(--line);border-radius:12px;background:#fff;margin-top:9px';
+            iframe.srcdoc=html;
+            iframe.addEventListener('load',()=>artworkPort(iframe).mount(tool.name,result));
+            out.append(iframe);
+            frame.remove();
+          }catch{
+            out.querySelector('.mcpframe')?.remove();
+            const n=el(`<div class="mcperr">This tool declares a panel but its <code>ui://</code> resource did not load.</div>`);
+            out.append(n);
+          }
+        }
+      }catch(e){ out.innerHTML=`<div class="mcperr">${esc(e?.message||'The tool call failed.')}</div>`; }
+    }
+
+    async function readFirstResource(){
+      const r=(discovered.resources||[])[0];
+      if(!r) return;
+      out.hidden=false;
+      out.innerHTML=`<div class="mcpstat"><span class="mcpbusy" aria-hidden="true"></span>Reading ${esc(r.uri)}…</div>`;
+      try{
+        const res=await app.readResource(r.uri);
+        const text=(res.contents||[]).map(c=>c.text).filter(Boolean).join('\n\n').slice(0,12000)||'(binary content)';
+        out.innerHTML=`<div class="mcpout head"><span>${esc(r.uri)}</span><button type="button" class="mcpbtn" data-copy>Copy</button></div><pre>${esc(text)}</pre>`;
+        out.querySelector('[data-copy]').onclick=()=>{ navigator.clipboard?.writeText(text).catch(()=>{}); toast('Resource copied'); };
+      }catch(e){ out.innerHTML=`<div class="mcperr">${esc(e?.message||'Could not read that resource.')}</div>`; }
+    }
+
+    go.onclick=connect;
+    ep.addEventListener('keydown',e=>{ if(e.key==='Enter'){ e.preventDefault(); connect(); } });
+    if(ep.value) connect();
+  }
+
+  window.pgMcpApps=openPanel;
+
+  // Add an entry point to the connectors sheet.
+  const baseRender=pgRenderConnectors;
+  pgRenderConnectors=async function(){
+    await baseRender();
+    try{
+      const pane=document.querySelector('#inner #pane');
+      if(!pane||pane.querySelector('[data-mcp-apps]')) return;
+      const row=el(`<button type="button" class="item rise" data-mcp-apps><div><b>MCP Apps</b><small>Connect an MCP server and run its tools in the chat</small></div><span style="color:var(--fg2)">↗</span></button>`);
+      row.onclick=async()=>{ try{ await closeSheet(); }catch{} setTimeout(()=>openPanel(),120); };
+      pane.append(row);
+    }catch{}
+  };
+})();
+</script>
+
 </body>
 </html>

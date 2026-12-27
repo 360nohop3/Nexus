@@ -308,3 +308,48 @@ test("liquid-glass page is the premium implementation, really wired", () => {
   assert.match(html, /\/api\/guest\/upload/);
   assert.match(html, /chat-stream\.mjs/);
 });
+
+test("artifact canvas, share viewer and MCP apps are wired into the premium page", () => {
+  const html = fs.readFileSync("public/liquid-glass.html", "utf8");
+  // Artifact canvas: side panel, version history, highlight-to-edit, share.
+  assert.match(html, /pgCanvasOpen/);
+  assert.match(html, /nexus-artifact-versions-v1/);
+  assert.match(html, /nexusArtifactSelection/);
+  assert.match(html, /artifact-render\.mjs/);
+  assert.match(html, /Open in canvas/);
+  // MCP apps: bridge-backed discovery/call/read, sandboxed ui:// panels.
+  assert.match(html, /mcp-apps\.mjs/);
+  assert.match(html, /MCP Apps/);
+  assert.match(html, /\/mcp-apps\.mjs/);
+  // Share links carry payloads in the fragment, never to the server.
+  assert.match(html, /\/artifact\.html#/);
+
+  const viewer = fs.readFileSync("public/artifact.html", "utf8");
+  assert.match(viewer, /type="module"/);
+  assert.match(viewer, /artifact-render\.mjs/);
+  assert.match(viewer, /allow-scripts/);
+  assert.doesNotMatch(viewer, /allow-same-origin/);
+  assert.doesNotMatch(viewer, /, Sam\./);
+
+  assert.ok(fs.existsSync("public/artifact-render.mjs"));
+  assert.ok(fs.existsSync("public/mcp-apps.mjs"));
+});
+
+test("connector skills stay docs-only until their tools are enabled", () => {
+  const core = fs.readFileSync("src/lib/core.mjs", "utf8");
+  assert.match(core, /connectorSkillsText/);
+  const skills = fs.readFileSync("src/lib/skills.mjs", "utf8");
+  assert.match(skills, /export function connectorSkillsText/);
+  assert.match(skills, /Connector playbooks/);
+});
+
+test("MCP bridge grew tools/call and resources/read behind the same guards", () => {
+  const bridge = fs.readFileSync("src/lib/tool-bridge.mjs", "utf8");
+  assert.match(bridge, /export async function callMcp/);
+  assert.match(bridge, /"tools\/call"/);
+  assert.match(bridge, /export async function readMcpResource/);
+  assert.match(bridge, /"resources\/read"/);
+  assert.match(bridge, /validateEndpoint/);
+  assert.match(bridge, /Mcp-Session-Id/);
+  assert.match(bridge, /resourceUri/);
+});

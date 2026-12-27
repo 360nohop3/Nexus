@@ -386,7 +386,7 @@ function parseRpc(text, id) {
   );
 }
 
-export async function discoverMcp(body, { transport = pinnedRequest } = {}) {
+async function mcpOpen(body, transport) {
   const url = validateEndpoint(body?.endpoint, "MCP server URL");
   const secrets = [];
   const headers = {
@@ -402,7 +402,7 @@ export async function discoverMcp(body, { transport = pinnedRequest } = {}) {
     headers.Authorization = `Bearer ${bearer}`;
   }
   const timeoutSec = [10, 30, 60].includes(Number(body?.timeoutSec))
-    ? Number(body.timeoutSec)
+    ? Number(body?.timeoutSec)
     : 30;
   const timeoutMs = Math.min(timeoutSec, 30) * 1000;
 
@@ -456,6 +456,26 @@ export async function discoverMcp(body, { transport = pinnedRequest } = {}) {
   } catch {
     /* Some servers accept tools/list without the notification. */
   }
+  const terminate = async () => {
+    if (!sessionId) return;
+    try {
+      await transport(url, {
+        method: "DELETE",
+        headers: { ...headers, ...sessionHeaders },
+        body: null,
+        timeoutMs: 5000,
+        maxBytes: 65536,
+      });
+    } catch {
+      /* Session termination is best-effort. */
+    }
+  };
+  return { rpc, result, protocolVersion, sessionHeaders, terminate };
+}
+
+export async function discoverMcp(body, { transport = pinnedRequest } = {}) {
+  const { rpc, result, protocolVersion, sessionHeaders, terminate } =
+    await mcpOpen(body, transport);
   const caps = result?.serverCapabilities || result?.capabilities || {};
   const out = {
     tool: "mcp",
@@ -472,10 +492,22 @@ export async function discoverMcp(body, { transport = pinnedRequest } = {}) {
   try {
     if (caps.tools) {
       const { result: listed } = await rpc("tools/list", {}, 2, sessionHeaders);
-      out.tools = (listed?.tools || []).map((t) => ({
-        name: String(t?.name || ""),
-        description: String(t?.description || "").slice(0, 300),
-      }));
+      out.tools = (listed?.tools || []).map((t) => {
+        // MCP Apps: a tool may declare a UI resource (ui://…) to render.
+        const meta = t?._meta || {};
+        const ui = meta.ui || {};
+        const resourceUri =
+          typeof ui.resourceUri === "string"
+            ? ui.resourceUri
+            : typeof meta["ui/resourceUri"] === "string"
+              ? meta["ui/resourceUri"]
+              : "";
+        return {
+          name: String(t?.name || ""),
+          description: String(t?.description || "").slice(0, 300),
+          ...(resourceUri ? { ui: { resourceUri: resourceUri.slice(0, 2048) } } : {}),
+        };
+      });
     }
     if (caps.resources) {
       const { result: listed } = await rpc("resources/list", {}, 3, sessionHeaders);
@@ -492,21 +524,82 @@ export async function discoverMcp(body, { transport = pinnedRequest } = {}) {
       }));
     }
   } finally {
-    if (sessionId) {
-      try {
-        await transport(url, {
-          method: "DELETE",
-          headers: { ...headers, ...sessionHeaders },
-          body: null,
-          timeoutMs: 5000,
-          maxBytes: 65536,
-        });
-      } catch {
-        /* Session termination is best-effort. */
-      }
-    }
+    await terminate();
   }
   return out;
+}
+
+export async function readMcpResource(body, { transport = pinnedRequest } = {}) {
+  const uri = String(body?.uri || "").trim();
+  if (!/^[A-Za-z][A-Za-z0-9+.-]{0,31}:/.test(uri) || uri.length > 2048)
+    fail(400, "Invalid MCP resource URI.");
+  if (/^(javascript|data|file|vbscript):/i.test(uri))
+    fail(400, "That resource URI scheme is not allowed.");
+  const { rpc, sessionHeaders, terminate } = await mcpOpen(body, transport);
+  try {
+    const { result } = await rpc("resources/read", { uri }, 2, sessionHeaders);
+    const contents = (Array.isArray(result?.contents) ? result.contents : []).slice(0, 20);
+    return {
+      tool: "mcp-read",
+      ok: true,
+      uri,
+      mimeType: String(contents[0]?.mimeType || ""),
+      contents: contents.map((c) => ({
+        uri: String(c?.uri || uri),
+        mimeType: String(c?.mimeType || ""),
+        text: typeof c?.text === "string" ? c.text.slice(0, 524288) : "",
+        ...(typeof c?.blob === "string" && c.blob.length <= 699050
+          ? { blob: c.blob }
+          : {}),
+      })),
+    };
+  } finally {
+    await terminate();
+  }
+}
+
+export async function callMcp(body, { transport = pinnedRequest } = {}) {
+  const name = String(body?.name || "").trim();
+  if (!/^[A-Za-z0-9._-]{1,128}$/.test(name))
+    fail(400, "Invalid MCP tool name.");
+  const args = body?.arguments ?? {};
+  if (!args || typeof args !== "object" || Array.isArray(args))
+    fail(400, "MCP arguments must be a JSON object.");
+  let argJson;
+  try {
+    argJson = JSON.stringify(args);
+  } catch {
+    fail(400, "MCP arguments must be JSON.");
+  }
+  if (argJson.length > 65536) fail(400, "MCP arguments are too large.");
+  const { rpc, result, sessionHeaders, terminate } = await mcpOpen(body, transport);
+  try {
+    const { result: callResult } = await rpc(
+      "tools/call",
+      { name, arguments: args },
+      2,
+      sessionHeaders,
+    );
+    const content = Array.isArray(callResult?.content) ? callResult.content : [];
+    const text = content
+      .map((c) => (typeof c?.text === "string" ? c.text : JSON.stringify(c)))
+      .join("\n")
+      .slice(0, 20000);
+    return {
+      tool: "mcp-call",
+      ok: callResult?.isError !== true,
+      isError: callResult?.isError === true,
+      server: {
+        name: String(result?.serverInfo?.name || ""),
+        version: String(result?.serverInfo?.version || ""),
+      },
+      name,
+      text,
+      structured: callResult?.structuredContent ?? null,
+    };
+  } finally {
+    await terminate();
+  }
 }
 
 export async function runBridge(body, { transport = pinnedRequest } = {}) {
@@ -519,7 +612,11 @@ export async function runBridge(body, { transport = pinnedRequest } = {}) {
       return querySupabase(body, { transport });
     case "mcp":
       return discoverMcp(body, { transport });
+    case "mcp-call":
+      return callMcp(body, { transport });
+    case "mcp-read":
+      return readMcpResource(body, { transport });
     default:
-      fail(400, "Unknown bridge tool. Use n8n, supabase or mcp.");
+      fail(400, "Unknown bridge tool. Use n8n, supabase, mcp, mcp-call or mcp-read.");
   }
 }
