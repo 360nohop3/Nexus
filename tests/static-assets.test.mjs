@@ -40,7 +40,7 @@ test("shell theme is white/blue + AMOLED black and loads after the bundle CSS", 
   );
   assert.match(
     fs.readFileSync("public/sw.js", "utf8"),
-    /nexus-shell-v35-lean/,
+    /nexus-shell-v36-glass/,
   );
   assert.match(
     fs.readFileSync("public/sw.js", "utf8"),
@@ -324,6 +324,32 @@ test("liquid-glass page is the premium implementation, really wired", () => {
   assert.match(html, /chat-stream\.mjs/);
 });
 
+test("liquid glass stays on the real surfaces, and never silently dies", () => {
+  const html = fs.readFileSync("public/liquid-glass.html", "utf8");
+  // the surfaces the shader refracts: composer, both message cards, jump bubble
+  assert.match(html, /<form class="composer boot" id="composer" data-g="chrome"/);
+  assert.match(html, /class="user[^"]*" data-g="content"/);
+  assert.match(html, /class="ai rise" data-g="content"/);
+  assert.match(html, /id="bJump" aria-label="Jump to the latest message" data-g="chrome"/);
+  // while GL is alive those elements must not paint their own opaque plate
+  assert.match(html, /body\.gl \.user,body\.gl \.ai,body\.gl \.composer\{background:transparent/);
+  // without a GPU they are frosted glass with a rim, not flat cards
+  assert.match(html, /body\.nogl \.user,body\.nogl \.ai,body\.nogl \.composer/);
+  assert.match(html, /backdrop-filter:blur\(20px\) saturate\(1\.7\)/);
+  // the three merging droplets keep merging through a goo field
+  assert.match(html, /<filter id="goo"/);
+  assert.match(html, /body\.nogl \.think \.orbit\{filter:url\(#goo\)\}/);
+  // a lost or refused context is retried, never a one-way trip to flat
+  assert.match(html, /function bootGlass\(\)\{/);
+  assert.match(html, /function retryGlass\(\)\{/);
+  assert.match(html, /addEventListener\('webglcontextrestored'/);
+  assert.match(html, /addEventListener\('pageshow',\(\)=>setTimeout\(retryGlass/);
+  assert.match(html, /window\.__nexusGlass=/);
+  // the shape budget steps down rather than dropping the whole glass layer
+  assert.match(html, /const glassSrc=n=>HEAD/);
+  assert.match(html, /for\(const n of \[N,24,16,12,8\]\)/);
+});
+
 test("artifact canvas, share viewer and MCP apps are wired into the premium page", () => {
   const html = fs.readFileSync("public/liquid-glass.html", "utf8");
   // Artifact canvas: side panel, version history, highlight-to-edit, share.
@@ -431,7 +457,7 @@ test("the chart engine is a first-class public module, wired to the widget", () 
   const gallery = fs.readFileSync("public/widgets.html", "utf8");
   assert.match(gallery, /Charts — 20 kinds/);
   assert.match(sw, /\/charts\.mjs/);
-  assert.match(sw, /nexus-shell-v35/);
+  assert.match(sw, /nexus-shell-v36/);
 });
 
 test("MCP bridge grew tools/call and resources/read behind the same guards", () => {
