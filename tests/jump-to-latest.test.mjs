@@ -32,6 +32,15 @@ test("it rides left of whichever message you are looking at", () => {
   assert.match(html, /jumpLeft\+=\(spot\.x-jumpLeft\)\*/);
 });
 
+test("it never covers the header or the menu button", () => {
+  assert.match(html, /const topBar=document\.querySelector\('header\.top'\)/);
+  assert.match(html, /const floor=Math\.max\(vp\.top\+8,\(topBar\?topBar\.getBoundingClientRect\(\)\.bottom:vp\.top\)\+10\)/);
+  assert.match(html, /const ceiling=Math\.max\(floor,roof-JUMP_SIZE-12\)/);
+  assert.match(html, /y=clamp\(y,floor,ceiling\)/);
+  // and it stays hidden when the strip between header and composer is too short
+  assert.match(html, /return composer\.getBoundingClientRect\(\)\.top-hb>JUMP_SIZE\+40/);
+});
+
 test("it runs on its own frame loop, not the glass renderer", () => {
   assert.match(html, /function jumpFrame\(now\)\{/);
   assert.match(html, /requestAnimationFrame\(jumpFrame\);/);
