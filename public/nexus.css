@@ -649,10 +649,22 @@ body > #nexus-files-toggle {
 .app.light .prose pre {
   background: #0b1220;
 }
+.app .answer .actions {
+  opacity: 1;
+}
 .app .answer .actions button {
   border: 1px solid var(--line);
   border-radius: 10px;
   padding: 6px 9px;
+  opacity: 1;
+  color: var(--fg);
+  cursor: pointer;
+}
+.app .answer .actions button:hover {
+  background: var(--hover);
+}
+.app .answer .actions button.chosen {
+  background: var(--strong, var(--hover));
 }
 /* Composer dock: divided controls row, square blue send. */
 .app .composer {

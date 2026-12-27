@@ -56,6 +56,26 @@ export function createRun(id) {
 export const getRun = (id) =>
   typeof id === "string" ? store.get(id) : undefined;
 
+// The shell subscribes to the events stream as soon as a run is marked
+// remote — which can be seconds before the chat POST creates the run
+// (big attachments are prepared first). Wait briefly for the run to
+// appear instead of answering "not found" to a run that does not
+// exist *yet*. Resolves undefined on timeout or when shouldContinue
+// goes false (client gone).
+export async function waitForRun(
+  id,
+  { timeoutMs = 15000, pollMs = 200, shouldContinue } = {},
+) {
+  const deadline = Date.now() + Math.max(0, timeoutMs);
+  for (;;) {
+    const run = getRun(id);
+    if (run) return run;
+    if (Date.now() >= deadline) return undefined;
+    if (shouldContinue && !shouldContinue()) return undefined;
+    await new Promise((resolve) => setTimeout(resolve, pollMs));
+  }
+}
+
 function wake(run) {
   for (const fn of [...run.waiters]) fn();
   run.waiters.clear();
