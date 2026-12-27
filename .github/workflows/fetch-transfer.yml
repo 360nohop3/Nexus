@@ -1,0 +1,60 @@
+name: fetch-transfer (temporary)
+# One-off retrieval helper: replay a TransferNow landing -> /d/start
+# download with cookies + Referer (like a browser), unpack the ZIP,
+# and commit the contents to transfer-retrieved/ for inspection.
+# Remove this workflow after use.
+on:
+  workflow_dispatch:
+    inputs:
+      url:
+        required: true
+        type: string
+        description: TransferNow /dl/ link
+permissions:
+  contents: write
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download via landing session replay
+        env:
+          INPUT_URL: ${{ inputs.url }}
+        run: |
+          set -euo pipefail
+          UA="Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Safari/537.36"
+          LANDING_URL=$(curl -sS -L -A "$UA" -c cookies.txt -o landing.html -w "%{url_effective}" "$INPUT_URL")
+          echo "landing=$LANDING_URL"
+          grep -o "<title>[^<]*</title>" landing.html | head -1 || true
+          START=$(grep -oE "https://www\.transfernow\.net/[a-z]{2}/d/start\?[^\"' <]+" landing.html | head -1 | sed 's/&amp;/\&/g' || true)
+          echo "start_found=${START:+yes}"
+          test -n "$START"
+          curl -sS -L -A "$UA" -b cookies.txt -c cookies.txt -e "$LANDING_URL" -o payload.bin -w "download http=%{http_code} type=%{content_type} size=%{size_download}\n" "$START"
+          file payload.bin || true
+          python3 - <<'PY'
+          import zipfile, pathlib
+          p = pathlib.Path("payload.bin")
+          if not zipfile.is_zipfile(p):
+              print("NOT_A_ZIP")
+              print(p.read_bytes()[:500])
+              raise SystemExit(1)
+          out = pathlib.Path("transfer-retrieved")
+          out.mkdir(exist_ok=True)
+          with zipfile.ZipFile(p) as z:
+              for info in z.infolist():
+                  print(info.filename, info.file_size)
+              z.extractall(out)
+          PY
+      - name: Commit retrieved contents
+        run: |
+          set -euo pipefail
+          rm -f cookies.txt landing.html payload.bin
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add transfer-retrieved
+          if git diff --cached --quiet; then
+            echo "nothing to commit"
+          else
+            git commit -m "temp: retrieved TransferNow project contents for inspection"
+            git push
+          fi
