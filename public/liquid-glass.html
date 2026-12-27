@@ -102,6 +102,32 @@ th{font-size:12px;color:var(--fg2);font-weight:600}
 td{border-top:1px solid var(--line)}
 .up{color:#3fd99a}.dn{color:var(--coral)}
 .chips{display:flex;flex-wrap:wrap;gap:8px;margin:4px 0 8px}
+.user{position:relative}
+.msg-edit{position:absolute;left:-38px;bottom:1px;width:30px;height:30px;padding:0;border:0;border-radius:10px;display:grid;place-items:center;
+  background:transparent;color:var(--fg2);opacity:0;cursor:pointer;transition:opacity .22s var(--sp),color .22s var(--sp),background .22s var(--sp)}
+.user:hover .msg-edit,.user:focus-within .msg-edit,.msg-edit:focus-visible{opacity:.9}
+.msg-edit:hover{color:var(--fg);background:var(--soft);box-shadow:inset 0 0 0 1px var(--line)}
+.msg-edit .i{width:14px;height:14px}
+@media(hover:none){.msg-edit{opacity:.5;left:-33px;width:28px;height:28px}}
+@media(max-width:560px){.msg-edit{left:-30px;width:26px;height:26px}}
+.editbar{display:flex;align-items:center;gap:8px;margin:2px 0 8px;padding:7px 9px 7px 11px;border-radius:12px;
+  background:var(--soft);box-shadow:inset 0 0 0 1px var(--line);font-size:12px;line-height:1.3;color:var(--fg2)}
+.editbar b{color:var(--fg);font-weight:600}
+.editbar span{opacity:.85}
+.editbar button{margin-left:auto;flex:none;border:0;background:transparent;color:var(--fg2);font:inherit;font-size:13px;
+  line-height:1;cursor:pointer;padding:5px 7px;border-radius:8px;transition:background .2s var(--sp),color .2s var(--sp)}
+.editbar button:hover{background:rgba(255,255,255,.08);color:var(--fg)}
+.editbar[hidden]{display:none}
+.hrow{display:flex;align-items:center;gap:4px}
+.hrow .item{flex:1;min-width:0}
+.hdel{flex:none;width:34px;height:34px;padding:0;border:0;border-radius:10px;display:grid;place-items:center;background:transparent;
+  color:var(--fg2);opacity:.45;cursor:pointer;transition:opacity .2s var(--sp),color .2s var(--sp),background .2s var(--sp)}
+.hdel .i{width:15px;height:15px}
+.hdel:hover,.hdel:focus-visible{opacity:1;color:var(--coral);background:var(--soft)}
+.hdel[data-arm="1"]{opacity:1;color:#fff;background:var(--coral)}
+.hmore{display:block;width:100%;margin:8px 0 2px;padding:9px 12px;border:0;border-radius:12px;background:transparent;
+  box-shadow:inset 0 0 0 1px var(--line);color:var(--fg2);font:inherit;font-size:12.5px;cursor:pointer;transition:color .2s var(--sp),background .2s var(--sp)}
+.hmore:hover{color:var(--fg);background:var(--soft)}
 .chip{display:inline-flex;align-items:center;gap:7px;border-radius:16px;padding:6px 11px 6px 7px;background:var(--soft);border:1px solid var(--line);font-size:13px;font-weight:550;max-width:100%;text-align:left}
 .chip span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
 .ext{font:500 9px var(--mono);padding:5px 4px;border-radius:8px;color:#0a0d20;background:var(--cyan);text-shadow:none;flex:none}
@@ -442,6 +468,8 @@ button:focus-visible{outline:2px solid var(--fg2);outline-offset:2px}
     <symbol id="i-retry" viewBox="0 0 24 24"><path d="M20 12a8 8 0 11-2.5-5.8M20 4v5h-5"/></symbol>
     <symbol id="i-heart" viewBox="0 0 24 24"><path d="M12 20s-8-4.7-8-10.5A4.5 4.5 0 0112 7a4.5 4.5 0 018 2.500C20 15.300 12 20 12 20z"/></symbol>
     <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></symbol>
+    <symbol id="i-edit" viewBox="0 0 24 24"><path d="M4 20h4L20 8l-4-4L4 16v4zM14 6l4 4"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6"/></symbol>
     <symbol id="i-gear" viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2.5"/><circle cx="8" cy="17" r="2.5"/></symbol>
   </defs>
 </svg>
@@ -476,6 +504,7 @@ button:focus-visible{outline:2px solid var(--fg2);outline-offset:2px}
 
   <form class="composer boot" id="composer" data-g="chrome" data-r="26" data-t=".38" data-k="10">
     <div class="tray" id="tray"></div>
+    <div class="editbar" id="editbar" hidden><b>Editing message</b><span>Everything after it will be replaced.</span><button type="button" id="bEditCancel" aria-label="Cancel edit">✕</button></div>
     <textarea id="input" rows="1" placeholder="Ask anything" aria-label="Message"></textarea>
     <div class="bar">
       <button type="button" class="ib" id="bAttach" aria-label="Attach"><svg class="i"><use href="#i-plus"/></svg></button>
@@ -1142,7 +1171,8 @@ async function attach(name){
 /* message pinches off the send button */
 async function sendBubble(text,files){
   const ep=epoch; toChat();
-  const node=el(`<div class="user" data-g="content" data-r="22" data-t=".32" data-k="8">${files.length?`<div class="chips">${files.map(f=>chip(f)).join('')}</div>`:''}<div>${esc(text)}</div></div>`);
+  const node=el(`<div class="user" data-g="content" data-r="22" data-t=".32" data-k="8">${files.length?`<div class="chips">${files.map(f=>chip(f)).join('')}</div>`:''}<div>${esc(text)}</div><button type="button" class="msg-edit" data-edit aria-label="Edit message" title="Edit message"><svg class="i"><use href="#i-edit"/></svg></button></div>`);
+  node.dataset.text=text;
   node._off=true;node.style.opacity=0;thread.append(node);
   await pause(40,ep);
   const from=centre($('#bSend')),to=centre(node);
@@ -1430,6 +1460,7 @@ async function autoplay(){
 
 composer.addEventListener('submit',e=>{
   e.preventDefault();
+  if(window.pgCommitEdit) window.pgCommitEdit();
   if(window.pgSendIntercept&&window.pgSendIntercept()) return;
   const text=input.value.trim()||($('#tray').children.length?'Take a look at this.':'');
   if(!text){ spring(0,0,x=>composer.style.translate=x+'px 0',{k:700,d:14,v:260});input.focus();toast('Type a message first','var(--amber)');return }
@@ -1437,10 +1468,12 @@ composer.addEventListener('submit',e=>{
   run(()=>converse(text));
 });
 $$('.qa').forEach(b=>b.onclick=()=>run(()=>converse(PROMPTS[b.dataset.q],b.dataset.q)));
+if($('#bEditCancel')) $('#bEditCancel').onclick=()=>window.pgCancelEdit&&window.pgCancelEdit();
 
 thread.addEventListener('click',e=>{
   const t=e.target.closest('button');if(!t)return;
-  if(t.dataset.copy){navigator.clipboard?.writeText($('pre',t.closest('.code')).textContent).catch(()=>{});success('Code copied',t)}
+  if(t.hasAttribute('data-edit')){e.preventDefault();if(window.pgStartEdit)window.pgStartEdit(t.closest('.user'))}
+  else if(t.dataset.copy){navigator.clipboard?.writeText($('pre',t.closest('.code')).textContent).catch(()=>{});success('Code copied',t)}
   else if(t.dataset.act==='copy'){navigator.clipboard?.writeText(t.closest('.ai').innerText).catch(()=>{});success('Reply copied',t)}
   else if(t.dataset.act==='retry'){const box=aiCard(),ep=epoch;run(async()=>{await thinking(box,1800,ep);await stream(box,'Another pass: the short version is that the signup form gave up too early. A quiet retry fixes it.',ep);actions(box)})}
   else if(t.dataset.act==='like'){const on=t.getAttribute('aria-pressed')!=='true';t.setAttribute('aria-pressed',on);$('svg',t).style.fill=on?'var(--coral)':'none';$('svg',t).style.stroke=on?'var(--coral)':'';t.style.background='transparent';if(on){const c=centre(t);ripple(c.x,c.y,.6)}}
@@ -2019,7 +2052,19 @@ function pgRestoreConvo(c){
   const tray=$('#tray'); if(tray) tray.innerHTML='';
   toChat();
   try{ if(window.pgReviveWidgets) window.pgReviveWidgets(thread); }catch{}
+  pgHydrateEdit();
   return true;
+}
+/* Bubbles saved before the pencil existed get one, and every bubble remembers
+   its plain text so editing never reads it back out of markup. */
+function pgHydrateEdit(){
+  $$('.user',thread).forEach(b=>{
+    const body=b.querySelector(':scope > div:last-of-type');
+    if(!b.dataset.text&&body) b.dataset.text=body.textContent;
+    if(!b.querySelector('[data-edit]')){
+      b.append(el('<button type="button" class="msg-edit" data-edit aria-label="Edit message" title="Edit message"><svg class="i"><use href="#i-edit"/></svg></button>'));
+    }
+  });
 }
 window.pgRestoreConvo=pgRestoreConvo;
 window.pgPackHtml=pgPackHtml;
@@ -2036,6 +2081,11 @@ function pgRenderFiles(){
   }).join('');
   $$('[data-f]',p).forEach(b=>b.onclick=async()=>{ await closeSheet(); attach(b.dataset.f); });
 }
+const PG_HISTORY_SHOWN=5;
+let pgHistoryAll=false;
+function pgSaveHistory(){
+  try{ localStorage.setItem('nexus-premium-history-v1',JSON.stringify(pgConvos)); }catch{}
+}
 function pgRenderHistory(){
   const p=$('#pane',inner); if(!p) return;
   if(!pgConvos.length){
@@ -2044,17 +2094,42 @@ function pgRenderHistory(){
   }
   const day=new Date().toDateString();
   const group=c=>new Date(c.t).toDateString()===day?'Today':'Earlier';
+  const total=pgConvos.length;
+  const shown=pgHistoryAll?total:Math.min(PG_HISTORY_SHOWN,total);
   let html='', lastGroup='';
-  pgConvos.forEach((c,i)=>{
+  pgConvos.slice(0,shown).forEach((c,i)=>{
     const g=group(c);
     if(g!==lastGroup){ html+=`<h5>${g}</h5>`; lastGroup=g; }
-    html+=`<button type="button" class="item rise" data-h="${i}"><div><b>${esc(c.title)}</b><small>${new Date(c.t).toLocaleString()}</small></div></button>`;
+    html+=`<div class="hrow"><button type="button" class="item rise" data-h="${i}"><div><b>${esc(c.title)}</b><small>${new Date(c.t).toLocaleString()}</small></div></button>`
+      +`<button type="button" class="hdel" data-del="${i}" aria-label="Delete chat" title="Delete chat"><svg class="i"><use href="#i-trash"/></svg></button></div>`;
   });
+  if(total>PG_HISTORY_SHOWN){
+    const hidden=total-PG_HISTORY_SHOWN;
+    html+=`<button type="button" class="hmore" data-more aria-expanded="${pgHistoryAll?'true':'false'}">${pgHistoryAll?'Show less':`More — ${hidden} older chat${hidden===1?'':'s'}`}</button>`;
+  }
   p.innerHTML=html;
   $$('[data-h]',p).forEach(b=>b.onclick=()=>{
     const c=pgConvos[+b.dataset.h]; if(!c) return;
     closeSheet(); pgRestoreConvo(c);
     $('#tray').innerHTML=''; toChat();
+  });
+  $$('[data-more]',p).forEach(b=>b.onclick=()=>{ pgHistoryAll=!pgHistoryAll; pgRenderHistory(); });
+  $$('[data-del]',p).forEach(b=>b.onclick=e=>{
+    e.stopPropagation();
+    if(b.dataset.arm!=='1'){
+      b.dataset.arm='1';
+      b.setAttribute('aria-label','Tap again to delete');
+      setTimeout(()=>{ if(b.isConnected){ delete b.dataset.arm; b.setAttribute('aria-label','Delete chat'); } },2800);
+      return;
+    }
+    const i=+b.dataset.del;
+    const gone=pgConvos[i];
+    if(!gone) return;
+    pgConvos=pgConvos.filter((_,n)=>n!==i);
+    if(pgConvos.length<=PG_HISTORY_SHOWN) pgHistoryAll=false;
+    pgSaveHistory();
+    toast(`Deleted “${String(gone.title||'chat').slice(0,28)}”`,'var(--coral)');
+    pgRenderHistory();
   });
 }
 pane=function(){
@@ -2454,6 +2529,51 @@ window.pgSendBusy=on=>{ pgSendLoop=!!on; pgSyncSend(); };
 function pgSendRunState(on){ pgSendRun=!!on; pgSyncSend(); }
 window.pgSendRunState=pgSendRunState;
 /* one place decides what a tap on the arrow means right now */
+/* ───────── edit a message already in the thread ───────── */
+let pgEdit=null;
+function pgMessageNodes(){
+  return [...thread.children].filter(n=>n.classList&&(n.classList.contains('user')||n.classList.contains('ai')));
+}
+function pgStartEdit(bubble){
+  if(!bubble||!bubble.isConnected) return;
+  if(pgSendOn()){ toast('Wait for this reply to finish','var(--amber)'); return }
+  if(!pgMessageNodes().includes(bubble)) return;
+  const raw=(bubble.dataset.text||'').trim()||(bubble.querySelector(':scope > div:last-of-type')||bubble).textContent.trim();
+  if(!raw) return;
+  pgEdit={node:bubble};
+  const bar=$('#editbar'); if(bar) bar.hidden=false;
+  input.value=raw; input.dispatchEvent(new Event('input',{bubbles:true})); grow();
+  input.focus();
+  if(input.setSelectionRange) try{ input.setSelectionRange(raw.length,raw.length) }catch{}
+  toast('Edit and send — everything after this message is replaced','var(--cyan)');
+}
+function pgCancelEdit(){
+  if(!pgEdit) return;
+  pgEdit=null;
+  const bar=$('#editbar'); if(bar) bar.hidden=true;
+  if(!pgSendOn()){ input.value=''; input.dispatchEvent(new Event('input',{bubbles:true})); grow(); }
+}
+/* Send an edit: the clicked bubble and everything after it leaves the thread,
+   and the context list loses the same number of entries off its tail — counted
+   from the end, because that list is the tail of the thread even after a
+   restore trimmed it to the last 14 turns. */
+function pgCommitEdit(){
+  if(!pgEdit) return false;
+  const cut=pgEdit.node; pgEdit=null;
+  const bar=$('#editbar'); if(bar) bar.hidden=true;
+  const nodes=pgMessageNodes();
+  const at=nodes.indexOf(cut);
+  if(at<0){ pgLastUser=null; return true }   // the thread moved on; nothing to cut
+  const after=nodes.length-at-1;
+  let dropping=false;
+  for(const n of [...thread.children]){ if(n===cut) dropping=true; if(dropping) n.remove(); }
+  pgMsgs=pgMsgs.slice(0,Math.max(0,pgMsgs.length-after));
+  pgLastUser=null;
+  return true;
+}
+window.pgStartEdit=pgStartEdit;
+window.pgCancelEdit=pgCancelEdit;
+window.pgCommitEdit=pgCommitEdit;
 window.pgSendIntercept=function(){
   if(pgBusy){ pgStop(); return true; }
   if(pgSendOn()){ toast('Let this finish or stop it first.','var(--amber)'); return true; }
