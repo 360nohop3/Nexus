@@ -74,7 +74,7 @@ restore (`pgHydrateEdit`).
 Every UI promise in this repo is currently proven by string-matching the shell
 file. That is how a regression ships silently.
 
-**A1. Boot the shell in a DOM harness.** (M)
+**A1. Boot the shell in a DOM harness.** (M) — *open; attempted and not shipped.*
 - New `tests/shell-dom.test.mjs` using `linkedom` (already a devDependency, used by
   `tests/widgets-dom.test.mjs`). Load `public/liquid-glass.html`, strip the
   `<script type="module">` imports that need network, evaluate the two inline
@@ -86,6 +86,12 @@ file. That is how a regression ships silently.
   chats; a `data-del` first tap arms and second tap deletes and re-saves.
 - Acceptance: those four behaviours fail if the corresponding code is reverted,
   proven by temporarily reverting in a scratch commit.
+- Status: **not done.** The shell's two inline scripts expect real layout
+  (`getBoundingClientRect` with non-zero boxes), canvas contexts and a boot
+  sequence of observer/CSS registrations. linkedom has none of those, so a
+  harness that "boots" would stub away exactly the parts the four acceptance
+  behaviours depend on — a test that proves nothing. Same blocker as A2: it
+  needs a real browser.
 
 **A2. Real browser pass in CI.** (M)
 - Add `.github/workflows/ci.yml` (there is no CI today): `npm ci`, the four gates
@@ -98,10 +104,17 @@ file. That is how a regression ships silently.
 - Acceptance: workflow green on a PR that touches the shell; failure screenshot
   artifact uploaded on red.
 
-**A3. Eval harness is unrunnable in CI.** (S)
+**A3. Eval harness is unrunnable in CI.** (S) — shipped as `npm run eval:dry`.
 - `npm run eval` needs `.env.local` and live models. Add `--dry` mode that runs
   the prompt fixtures against a stub model, so prompt regressions (doctrine,
   widget contract, disabled-tool notes) can be caught without spend.
+- Done: `evals/prompt-fixtures.mjs` checks nine things with no network, model or
+  key — doctrine length and honesty, catalogue-to-protocol parity (37 types,
+  generated), the native limits the doctrine promises, the named canvas gaps, a
+  normaliser for every catalogue entry, disabled tools naming their env var, the
+  guardrail sentences, and that the prompt never names a tool the registry
+  lacks. `tests/prompt-fixtures.test.mjs` runs the same list, so CI and the CLI
+  cannot disagree.
 
 ---
 
@@ -265,11 +278,16 @@ dormant first, exactly as GitHub did.
   four assertions together (`npm run sw:bump -- slug`), so a shell change cannot
   half-ship. Add a test that the token in `public/sw.js` matches every assertion
   (that test is what makes the automation safe).
-- **G2. Docs truth pass.** (S) `docs/PENDING.md` section letters are out of order
+- [x] **G2. Docs truth pass.** (S) — done. `docs/PENDING.md` section letters are out of order
   (K before J); the "Explicitly NOT pending" list has drifted; `docs/MAP.md` §4.5
   numbers collide with §5. Fold this file's ticks into both.
-- **G3. `docs/DELIVERY_MANIFEST.txt` regeneration.** (S) `npm run deliver` exists;
+  Applied: J precedes K, §4.5 is retitled so it no longer collides with §5, the
+  widget count reads 37 in both files, the chart list reads 21 with `hbar` and
+  no longer claims gradient sheen or a coloured glow (drift from the plain-charts
+  decision), and "Explicitly NOT pending" lists what actually shipped.
+- [x] **G3. `docs/DELIVERY_MANIFEST.txt` regeneration.** (S) — done: `npm run deliver` exists;
   run it after any file add/remove and confirm the manifest is current.
+  Regenerated after this batch's file adds (222 app files, 72 binaries verified).
 - **G4. Widget persistence decision.** (S, needs a decision) Today widgets are
   session-only and the transcript keeps prose. With C3 in place, decide whether
   widget state rides along or stays ephemeral; write the answer down.

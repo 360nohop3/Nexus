@@ -125,6 +125,10 @@ until the vault is proven, then gate replacement is Phase 2b).
 - [x] **[ME]** First-run onboarding — done: 3-step guide at the top of the Connect panel (signed in → Connect GitHub → prefills a guided first-commit prompt into the message box). Dismissable, stored locally.
 - [x] **[ME]** In-panel "paste your token" — done: per-connector paste forms in the Connect panel. Credentials live only in tab sessionStorage, ride along as a request header, are used server-side for those requests only (never persisted/logged), and beat env fallbacks per-request. GitHub excluded (OAuth button). Strict server-side parsing (id allowlist, size caps).
 - [x] **[ME]** "What's new" panel — done: header button + entries list + "New" badge on the Connect button until viewed.
+- [x] **[ME]** Message rail — done: every sent bubble has edit, copy and regenerate-from-here as real buttons; regenerate and edit share one truncation routine, so they cut the thread identically.
+- [x] **[ME]** Slow-network honesty — done: the waiting capsule counts real seconds, says so plainly past 20 s and offers the stop; stopping flips the button and the line before the fetch is aborted.
+- [x] **[ME]** History export — done: `Export JSON` in the history pane writes a real file from a pure payload builder, with an honest count of what is on this device.
+- [x] **[ME]** Keyboard/screen-reader pass — done: Tab is trapped inside an open sheet, focus returns to its trigger, history rows and the More control carry labels, quiz scores are `role="status" aria-live="polite"`. No assistive-technology test has been run on real hardware; that remains open.
 - [ ] **[DECIDE]** Support email + custom domain for trust/payments.
 - [ ] **[ME]** Dogfood Sentry (once its token is set): production error visibility for Nexus itself. — Blocked on the Sentry token (§A); connector tools are ready.
 
@@ -144,35 +148,6 @@ Started at 25 tools (18 connector + 7 core). **Target reached: 50 tools** (43 co
   `supabase_list_tables`, `supabase_list_storage_buckets`.
 - [x] **Batch 4 — Core & misc (+4 → 50)**: `neon_list_tables`,
   `sentry_get_issue`, `cloudflare_list_zones`, `regex_test`.
-
-## K. Interactive widgets — [ME] (built, shipped)
-
-34 widget types, one shared renderer for both UIs (`public/widgets.mjs`),
-one schema/prompt contract (`public/widgets-schema.mjs`, `src/lib/widget-prompt.mjs`).
-
-- [x] **Protocol**: the model ends a reply with a ```` ```nexus-widget ```` block;
-      fences are filtered out of the prose (streaming-safe, so JSON never flashes)
-      and the real widget mounts under the answer. A click becomes the user's next
-      message. Max 6 per reply, every field validated and capped before render.
-- [x] **Ask**: poll, mcq, chips, pick, form, rating, onboarding, checkin.
-- [x] **Study**: flashcards, quiz, quiz-from-file, tutor, timeline, concept map.
-- [x] **Data**: chart (a real engine, below), compare, sheet
-      (editable, totals, CSV out), map (schematic ground, pan/zoom, OSM links), schedule, diff.
-- [x] **Charts**: `public/charts.mjs`, twenty kinds — line, area, bar, stacked bar,
-      pie, donut, histogram, scatter, bubble, box, violin, heatmap, radar,
-      waterfall, funnel, Gantt, treemap, sunburst, Pareto, candlestick. Smooth
-      glass gradient fills, hairline glass outlines, a coloured glow on the card,
-      and five curated palettes (premium/aurora/ember/tide/mono — no arbitrary
-      hexes). Two compared series read as a versus chart with paired colours.
-      Tapping the plot fills the screen (Escape, backdrop or ✕ to leave); the
-      exact numbers stay available in the table view.
-- [x] **Creative**: slides, storybook, audio, stylepicker, image variants,
-      mini-app and code playground (both sandboxed, no same-origin).
-- [x] **Work**: booking, products, recipe, itinerary, board, recap, goal tracker.
-- [x] **Gallery**: `/widgets.html` renders every type with the real renderer, so
-      the set can be inspected without spending model turns.
-- [ ] Persisting widgets across reload is deliberately out of scope: the widget
-      lives for the session, the transcript keeps the prose and your answers.
 
 ## J. Claude-style capabilities — [ME]
 
@@ -195,6 +170,36 @@ one schema/prompt contract (`public/widgets-schema.mjs`, `src/lib/widget-prompt.
       mouse, keyboard). Out of scope on Vercel serverless; would need a VM
       worker. Listed here so it is a decision, not a surprise.
 
+## K. Interactive widgets — [ME] (built, shipped)
+
+37 widget types, one shared renderer for both UIs (`public/widgets.mjs`),
+one schema/prompt contract (`public/widgets-schema.mjs`, `src/lib/widget-prompt.mjs`).
+
+- [x] **Protocol**: the model ends a reply with a ```` ```nexus-widget ```` block;
+      fences are filtered out of the prose (streaming-safe, so JSON never flashes)
+      and the real widget mounts under the answer. A click becomes the user's next
+      message. Max 6 per reply, every field validated and capped before render.
+- [x] **Ask**: poll, mcq, chips, pick, form, rating, onboarding, checkin.
+- [x] **Study**: flashcards, quiz, quiz-from-file, tutor, timeline, concept map.
+- [x] **Data**: chart (a real engine, below), compare, sheet
+      (editable, totals, CSV out), map (schematic ground, pan/zoom, OSM links), schedule, diff.
+- [x] **Charts**: `public/charts.mjs`, twenty-one kinds — line, area, bar,
+      horizontal bar, stacked bar, pie, donut, histogram, scatter, bubble, box,
+      violin, heatmap, radar, waterfall, funnel, Gantt, treemap, sunburst,
+      Pareto, candlestick. Plain palette fills, hairline outlines — no gradient
+      sheen, no glow, no filter effects — and six curated palettes
+      (premium/aurora/ember/tide/mono/institutional — no arbitrary hexes). Two
+      compared series read as a versus chart with paired colours.
+      Tapping the plot fills the screen (Escape, backdrop or ✕ to leave); the
+      exact numbers stay available in the table view.
+- [x] **Creative**: slides, storybook, audio, stylepicker, image variants,
+      mini-app and code playground (both sandboxed, no same-origin).
+- [x] **Work**: booking, products, recipe, itinerary, board, recap, goal tracker.
+- [x] **Gallery**: `/widgets.html` renders every type with the real renderer, so
+      the set can be inspected without spending model turns.
+- [ ] Persisting widgets across reload is deliberately out of scope: the widget
+      lives for the session, the transcript keeps the prose and your answers.
+
 ## Explicitly NOT pending (done & live)
 
 - Chat + model picker (26+ Arena models, multi-select, arena-auto).
@@ -202,3 +207,7 @@ one schema/prompt contract (`public/widgets-schema.mjs`, `src/lib/widget-prompt.
 - Server-enforced single-use approvals + per-connector auto-approve toggles (Neon SQL excluded).
 - All 10 connectors' code: 51 tools total (§I complete, incl. ZIP-to-GitHub), probes, status panel with Get-token links.
 - Files → GitHub/GitLab commits and Vercel/Netlify/Render deploys (conversation-file carry).
+- Widgets: 37 types incl. reactive `calculator` (no eval), `dashboard` with honest baselines, `flowchart` with routed edges, sortable `sheet`/`compare`, pan/zoom `map`.
+- Charts: 21 kinds, plain marks (no glow/gradient sheen), value tables, full-screen view, six palettes.
+- Message controls: edit with correct truncation, copy, regenerate-from-here, per-chat delete, history search/rename/pin, JSON export.
+- One-command service-worker bumps (`npm run sw:bump`, `sw:check` in CI) and prompt fixtures that run without keys (`npm run eval:dry`).

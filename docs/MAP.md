@@ -183,7 +183,7 @@ went missing.
 
 ---
 
-## 4.5 Widgets — what a perfect quiz does
+## 4.5 Quiz scoring — the perfect case
 
 `quizBody(spec, onPerfect)` scores locally and, when the last answer lands on a
 clean sweep (`score === questions.length`), calls `onPerfect` →
@@ -293,12 +293,12 @@ number of seconds. It never invents a percentage, and it removes itself the mome
 the first token lands. Online tool steps carry a three-bar signal capsule, not a
 tank of water filling up.
 
-## 6. Widgets — 34 types
+## 6. Widgets — 37 types
 
 Ask/decision: `poll` `mcq` `quiz` (+`quizfile`) `pick` `chips` `form` `rating`
 `onboarding` `checkin` `goal` `booking` `products`
 Study: `flashcards` `tutor` `timeline` `conceptmap` `recap`
-Data: `chart` `compare` `sheet` `map` `schedule` `diff`
+Data: `chart` `compare` `sheet` `calculator` `dashboard` `flowchart` `map` `schedule` `diff`
 Creative: `slides` `storybook` `audio` `imagevariants` `stylepicker`
 Work: `miniapp` `playground` `board` `recipe` `itinerary`
 
