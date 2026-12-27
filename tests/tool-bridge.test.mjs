@@ -350,3 +350,88 @@ test("unknown bridge tool is rejected", async () => {
   assert.equal(res.statusCode, 400);
   assert.match(res.data.error, /Unknown bridge tool/);
 });
+
+test("mcp-call: initialize, notification, tools/call with session header", async () => {
+  const transport = recorder(async (url, opts) => {
+    const payload = JSON.parse(opts.body || "{}");
+    if (opts.method === "DELETE")
+      return { status: 204, headers: {}, text: "" };
+    if (payload.method === "initialize")
+      return {
+        status: 200,
+        headers: {
+          "content-type": "text/event-stream",
+          "mcp-session-id": "sess-7",
+        },
+        text:
+          'event: message\ndata: {"jsonrpc":"2.0","id":1,"result":' +
+          '{"protocolVersion":"2025-03-26","serverInfo":{"name":"demo2","version":"1.0"},' +
+          '"capabilities":{"tools":{}}}}\n\n',
+      };
+    if (payload.method === "notifications/initialized")
+      return { status: 202, headers: {}, text: "" };
+    if (payload.method === "tools/call") {
+      assert.equal(payload.params.name, "echo");
+      assert.deepEqual(payload.params.arguments, { text: "hi" });
+      return {
+        status: 200,
+        headers: { "content-type": "application/json" },
+        text: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 2,
+          result: {
+            content: [{ type: "text", text: "hello back" }],
+            structuredContent: { echo: "hi" },
+          },
+        }),
+      };
+    }
+    throw Error("unexpected payload " + payload.method);
+  });
+  const handler = bridgeHandler(transport);
+  const res = await call(handler, {
+    tool: "mcp-call",
+    endpoint: "https://mcp.example.com/mcp",
+    bearerToken: "call-secret",
+    name: "echo",
+    arguments: { text: "hi" },
+  });
+  assert.equal(res.statusCode, 200, JSON.stringify(res.data));
+  assert.equal(res.data.ok, true);
+  assert.equal(res.data.name, "echo");
+  assert.equal(res.data.text, "hello back");
+  assert.deepEqual(res.data.structured, { echo: "hi" });
+  assert.equal(res.data.server.name, "demo2");
+  assert.ok(!JSON.stringify(res.data).includes("call-secret"));
+  const callReq = transport.calls.find(
+    (c) => JSON.parse(c.opts.body || "{}").method === "tools/call",
+  );
+  assert.equal(callReq.opts.headers["Mcp-Session-Id"], "sess-7");
+  assert.ok(
+    transport.calls.some((c) => c.opts.method === "DELETE"),
+    "session terminated",
+  );
+});
+
+test("mcp-call: invalid tool name and non-object arguments are rejected pre-flight", async () => {
+  const handler = bridgeHandler(async () => {
+    throw Error("transport must not be called");
+  });
+  const badName = await call(handler, {
+    tool: "mcp-call",
+    endpoint: "https://mcp.example.com/mcp",
+    name: "bad name!",
+    arguments: {},
+  });
+  assert.equal(badName.statusCode, 400);
+  assert.match(badName.data.error, /Invalid MCP tool name/);
+
+  const badArgs = await call(handler, {
+    tool: "mcp-call",
+    endpoint: "https://mcp.example.com/mcp",
+    name: "echo",
+    arguments: [1, 2],
+  });
+  assert.equal(badArgs.statusCode, 400);
+  assert.match(badArgs.data.error, /JSON object/);
+});

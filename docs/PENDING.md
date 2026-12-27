@@ -133,6 +133,27 @@ Started at 25 tools (18 connector + 7 core). **Target reached: 50 tools** (43 co
 - [x] **Batch 4 — Core & misc (+4 → 50)**: `neon_list_tables`,
   `sentry_get_issue`, `cloudflare_list_zones`, `regex_test`.
 
+## J. Claude-style capabilities — [ME]
+
+- [x] **Artifact canvas** (side panel): live sandboxed preview, Preview/Code
+      tabs, per-artifact version history, share links that carry the artifact
+      inside the URL fragment (`/artifact.html#a=z…`, no storage, no expiry),
+      highlight-to-edit (select text in the preview → "Edit selection" →
+      quoted into the composer), and a mounted iframe that keeps app state
+      while you keep chatting.
+- [x] **MCP Apps** (Connectors → MCP Apps): connect any MCP server, list its
+      tools/prompts/resources, run tools, read resources, and mount a tool's
+      `ui://` resource as a sandboxed live panel fed with the result.
+- [x] **Bridge grew real calls**: `mcp-call` (`tools/call`) and `mcp-read`
+      (`resources/read`) behind the same SSRF/size/secret-scrub guards as
+      discovery, with the `Mcp-Session-Id` handshake and best-effort DELETE.
+- [x] **Connector skills**: per-connector playbooks (`src/lib/skills.mjs`)
+      appended to the system prompt only when that connector's tools are
+      enabled for the turn.
+- [ ] **Not built — computer use**: needs a real sandboxed desktop (screen,
+      mouse, keyboard). Out of scope on Vercel serverless; would need a VM
+      worker. Listed here so it is a decision, not a surprise.
+
 ## Explicitly NOT pending (done & live)
 
 - Chat + model picker (26+ Arena models, multi-select, arena-auto).
