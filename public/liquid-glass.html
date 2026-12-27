@@ -832,18 +832,25 @@ function jumpAnchor(){
   if(!best){ const list=myBubbles(); if(!list.length) return null; best=list[list.length-1] }
   return best.getBoundingClientRect();
 }
+const topBar=document.querySelector('header.top');
 function jumpSpot(rect){
   const vp=scroller.getBoundingClientRect();
   const roof=composer.getBoundingClientRect().top;
+  /* never ride up into the header: the menu button lives there */
+  const floor=Math.max(vp.top+8,(topBar?topBar.getBoundingClientRect().bottom:vp.top)+10);
+  const ceiling=Math.max(floor,roof-JUMP_SIZE-12);
   let y=rect?rect.top+rect.height/2-JUMP_SIZE/2:vp.top+vp.height*.55;
-  y=clamp(y,vp.top+8,Math.max(vp.top+8,roof-JUMP_SIZE-12));
+  y=clamp(y,floor,ceiling);
   let x=rect?rect.left-JUMP_SIZE-12:14;           // just left of the message
   x=clamp(x,10,Math.max(10,innerWidth-JUMP_SIZE-10));
   return {x,y};
 }
 function jumpWanted(){
   if(!body.classList.contains('chat')) return false;
-  return scroller.scrollHeight-scroller.clientHeight-scroller.scrollTop>40;
+  if(!scroller.scrollHeight-scroller.clientHeight-scroller.scrollTop>40) return false;
+  // no room between the header and the composer means no bubble
+  const hb=topBar?topBar.getBoundingClientRect().bottom:0;
+  return composer.getBoundingClientRect().top-hb>JUMP_SIZE+40;
 }
 /* a droplet that falls from a point and splashes where it lands */
 function bubbleFall(x,y,toY,{size=30,done}={}){
