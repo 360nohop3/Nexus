@@ -231,18 +231,31 @@ test("nothing in the engine writes HTML strings", () => {
   assert.match(source, /export function chartFigure/);
 });
 
-test("the styles are premium glass: palette, coloured outline, glow, full screen", () => {
+test("the styles are plain glass: palette, neutral outline, no neon bloom", () => {
   ensureChartStyles();
   const css = document.querySelector("#nxc-styles").textContent;
   for (let i = 1; i <= 8; i += 1) assert.match(css, new RegExp(`--nxc-${i}:#`), `palette hue ${i}`);
   assert.match(css, /--nxc-accent/);
-  assert.match(css, /color-mix\(in srgb,var\(--nxc-accent\)/, "the outline is tinted by the chart colour");
-  assert.match(css, /box-shadow:[^;]*color-mix/, "the card glows");
-  assert.match(css, /\.nxc-plot::before/, "a liquid sheen moves across the surface");
+  // plain marks: the surface is neutral glass, not a tinted halo
+  assert.match(css, /\.nxc-plot\{[^}]*border:1px solid var\(--nxw-line/);
+  assert.match(css, /\.nxc-plot\{[^}]*background:linear-gradient\(180deg,rgba\(255,255,255/);
+  assert.ok(!css.includes("nxcSheen"), "no moving neon sheen");
+  assert.ok(!/box-shadow:[^;]*(color-mix|var\(--nxc-accent\))/.test(css), "nothing glows");
   assert.match(css, /\.nxc-full\{position:fixed;inset:0/, "full screen panel");
   assert.match(css, /prefers-reduced-motion/, "motion is respected");
   assert.match(css, /data-palette="aurora"/);
   assert.match(css, /data-theme="day"/, "day theme has its own palette");
+});
+
+test("no mark carries a glow filter any more", () => {
+  for (const kind of CHART_KINDS) {
+    const svg = drawChart(specFor(kind), { doc: document, width: 420, height: 260, animate: false });
+    assert.ok(svg, `${kind} drew nothing`);
+    assert.equal(svg.querySelectorAll("filter").length, 0, `${kind} still emits a filter`);
+    const markup = svg.outerHTML;
+    assert.ok(!/filter:url\(#/.test(markup), `${kind} applies a filter`);
+    assert.ok(!/url\(#[^)]*-f\d/.test(markup), `${kind} references a glow filter`);
+  }
 });
 
 test("tables carry the exact numbers for every shape", () => {
