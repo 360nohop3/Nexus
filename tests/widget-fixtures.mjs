@@ -35,6 +35,31 @@ export const FIXTURES = {
   onboarding: { type: "onboarding", questions: [{ q: "What do you build?", options: ["Sites", "Data"] }] },
   checkin: { type: "checkin", questions: [{ q: "Energy today?", options: ["1", "2", "3", "4", "5"] }] },
   goal: { type: "goal", title: "This week", goals: [{ name: "Ship v1", target: 5, current: 2, unit: "steps" }] },
+  calculator: {
+    type: "calculator",
+    title: "Runway",
+    inputs: [
+      { key: "cash", label: "Cash in bank", value: 40000, unit: "USD" },
+      { key: "burn", label: "Monthly burn", type: "slider", value: 5000, min: 1000, max: 20000, step: 500 },
+      { key: "plan", label: "Plan", type: "select", options: ["Basic", "Plus"] },
+      { key: "annual", label: "Annual billing", type: "toggle" },
+    ],
+    outputs: [
+      { label: "Runway", formula: "cash/burn", unit: "months", decimals: 1 },
+      { label: "Annual burn", formula: "burn*12" },
+    ],
+    breakdown: [{ label: "Payroll", formula: "burn*0.6" }, { label: "Infra", formula: "burn*0.15" }],
+  },
+  dashboard: {
+    type: "dashboard",
+    title: "This week",
+    kpis: [
+      { label: "MRR", value: 12400, unit: "USD", delta: 12, baseline: "vs last month" },
+      { label: "Signups", value: 310, delta: 4 },
+    ],
+    trend: { label: "MRR", values: [9200, 9800, 10400, 11900, 12400] },
+    table: { columns: ["Source", "Signups"], rows: [["Organic", "120"], ["Referral", "44"]] },
+  },
 };
 
 export const FIXTURE_NAMES = Object.keys(FIXTURES);

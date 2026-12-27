@@ -118,7 +118,7 @@ in `tests/widget-fixtures.mjs`, assertions in `tests/widgets-dom.test.mjs`, a
 prompt line in `src/lib/widget-prompt.mjs`, a gallery entry (`/widgets.html`), a
 doctrine sentence, and `docs/MAP.md` §4.5 updated. Plain marks only.
 
-- **B1. `dashboard` widget.** (L) KPI cards (label, value, delta with direction
+- [x] **B1. `dashboard` widget.** (L) — shipped: 6 KPI cards, trend sparkline, table; deltas only against a stated baseline. KPI cards (label, value, delta with direction
   and a stated baseline), one trend sparkline reusing `charts.mjs` internals, one
   compact table. No iframe. Caps: 6 KPIs, 4 series, 60 points, 8 table rows.
   Acceptance: renders with 0 and with max data; deltas never invent a baseline
@@ -135,7 +135,7 @@ doctrine sentence, and `docs/MAP.md` §4.5 updated. Plain marks only.
   view order. Keep the existing editable cells and totals. Acceptance: sorting a
   mixed numeric/text column, filtering to zero rows (empty state, not a blank
   box), and export order matches the screen.
-- **B4. Reactive calculator.** (L) Inputs (number, slider, select, toggle) →
+- [x] **B4. Reactive calculator.** (L) — shipped: 12 inputs / 8 outputs / 8 bars, recursive-descent evaluator (no eval), "—" on anything unparseable. Inputs (number, slider, select, toggle) →
   outputs and one chart recompute on input, all client-side, no model turn.
   Caps: 12 inputs, 8 outputs, 1 chart. Acceptance: changing an input moves a
   displayed output and the chart with no `send()`; formula evaluation is a closed

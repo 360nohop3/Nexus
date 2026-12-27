@@ -37,11 +37,11 @@ Full per-connector token steps: [CONNECTORS-SETUP.md](CONNECTORS-SETUP.md).
 Doctrine shipped (`src/lib/visual-doctrine.mjs`, palette `institutional`, paper
 surface). Missing natives, currently routed to a `miniapp` canvas:
 
-- [ ] **dashboard** widget — KPI cards + trend + table in one card, no iframe
+- [x] **dashboard** widget — KPI cards + trend + table in one card, no iframe
 - [ ] **flowchart / architecture** widget — nodes, directional connectors, decision labels
-- [ ] **sortable, filterable table** — `sheet` is editable but not sortable
-- [ ] **reactive calculator** — inputs recompute outputs and the chart in place
-- [ ] **horizontal bar** chart kind (only vertical exists)
+- [x] **sortable, filterable table** — `sheet` sorts, filters and totals what is visible; `compare` sorts and marks differences
+- [x] **reactive calculator** — inputs recompute outputs and bars in place, no model turn
+- [x] **horizontal bar** chart kind (21 kinds now)
 - [ ] map interactivity (pan/zoom) — today a fixed projected SVG
 
 ## C. Security hardening — [ME] / [DECIDE]

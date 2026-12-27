@@ -29,6 +29,10 @@ Field cheat-sheet (arrays take plain strings where a label is enough):
   surface: dark (default, the app's glass) | light (paper, for reports, board packs and handouts)
   Two things being compared → versus:true, which pairs distinct colours per series. The exact values are also shown in a table, and tapping the chart fills the screen.
 - compare {columns[{name}], rows[{label,values[]}]} · sheet {columns[], rows[[]]}
+- calculator {inputs[{key,label,type:number|slider|select|toggle,value,min,max,step,options,unit}], outputs[{label,formula,unit,decimals}], breakdown[{label,formula}]}
+  Formulas are arithmetic over input keys: + - * / % ^, parentheses, min, max, abs, round, floor, ceil, sqrt, pow. No eval, so no code in a formula. Use it for anything with numbers the person will want to move: costs, runway, splits, pricing.
+- dashboard {kpis[{label,value,unit,delta,baseline}], trend{label,values[]}, table{columns[],rows[[]]}}
+  A delta needs a stated baseline ("vs last month") — without one the card says "no baseline given" rather than implying a comparison. Never invent a delta or a baseline.
   Both tables sort by column; sheet also filters rows and totals what is visible. Long category names or a ranking → chart kind "hbar".
 - map {points[{name,lat,lng,detail}]} · schedule {slots[{day,time,label}], duration} · diff {filename,before,after}
 - imagevariants {images[{label,src}]} · stylepicker {styles[{name,palette["#hex"],description}]}
@@ -39,6 +43,6 @@ Field cheat-sheet (arrays take plain strings where a label is enough):
 - board {columns[{name,cards["…"]}]} · recap {steps[{label,state:done|failed|running,detail}], artifacts[]}
 - onboarding {questions[{q,options}]} · checkin {questions[{q,options 1–5}]} · goal {goals[{name,target,current,unit}]}
 
-There is no dashboard, flowchart, architecture, reactive-calculator or simulation widget. For those, build a self-contained miniapp (HTML, CSS and JS in one string, no external network) whose controls all do something real, and keep the reasoning in the prose around it.
+There is no flowchart, architecture or simulation widget. For those, build a self-contained miniapp (HTML, CSS and JS in one string, no external network) whose controls all do something real, and keep the reasoning in the prose around it.
 When to use which: a decision that needs input → poll/chips/pick/mcq; a study request → flashcards/quiz/tutor; numbers or a comparison → chart (versus:true for A against B); options with trade-offs → compare; a plan → itinerary/board/schedule; a built page or game → miniapp; anything already produced as a file → mention the file, not a widget. Do not force a widget onto a plain question or a short answer: at most one, and only if the reply is better for it.`;
 }
