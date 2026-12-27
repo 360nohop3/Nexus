@@ -40,7 +40,7 @@ test("shell theme is white/blue + AMOLED black and loads after the bundle CSS", 
   );
   assert.match(
     fs.readFileSync("public/sw.js", "utf8"),
-    /nexus-shell-v43-tables-hbar-Oj1W5Rs/,
+    /nexus-shell-v44-history-search-gFF0RIc/,
   );
   assert.match(
     fs.readFileSync("public/sw.js", "utf8"),
@@ -457,7 +457,7 @@ test("the chart engine is a first-class public module, wired to the widget", () 
   const gallery = fs.readFileSync("public/widgets.html", "utf8");
   assert.match(gallery, /Charts — 21 kinds/);
   assert.match(sw, /\/charts\.mjs/);
-  assert.match(sw, /nexus-shell-v43-tables-hbar-Oj1W5Rs/);
+  assert.match(sw, /nexus-shell-v44-history-search-gFF0RIc/);
 });
 
 test("MCP bridge grew tools/call and resources/read behind the same guards", () => {

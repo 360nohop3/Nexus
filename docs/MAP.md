@@ -171,6 +171,16 @@ list shrinks. Each row has a trash button that arms on the first tap (red,
 so a mis-tap cannot lose a chat. Deleting is separate from opening: the row and
 the trash are siblings inside `.hrow`, never nested buttons.
 
+Three more controls sit beside the trash, quietly (they fade in on hover, stay
+visible on touch): **rename** turns the title into an input in place — Enter or
+blur saves, Escape abandons, capped at 60 characters; **pin** floats a chat above
+the five-row fold under a "Pinned" heading with a cyan edge marker and persists in
+the stored object; **search** matches titles and the last fourteen saved turns,
+shows every match rather than the five, reports "N matches" and says so when
+nothing matches. A search or an expanded list belongs to one visit —
+`closeSheet()` clears both, so reopening the drawer never looks like the chats
+went missing.
+
 ---
 
 ## 4.5 Widgets — what a perfect quiz does

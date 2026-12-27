@@ -249,7 +249,7 @@ dormant first, exactly as GitHub did.
 
 ## 8. Workstream G — repo hygiene
 
-- **G1. Automate the sw bump.** (S) One script that rewrites the token and the
+- [x] **G1. Automate the sw bump.** (S) — shipped: `npm run sw:bump`, `npm run sw:check`, and `tests/sw-version.test.mjs` keeps the token and its pins in step. One script that rewrites the token and the
   four assertions together (`npm run sw:bump -- slug`), so a shell change cannot
   half-ship. Add a test that the token in `public/sw.js` matches every assertion
   (that test is what makes the automation safe).
@@ -266,7 +266,7 @@ dormant first, exactly as GitHub did.
 
 ## 9. Workstream H — product polish worth doing
 
-- **H1. Chat list controls.** (S) History gained delete; it still has no search,
+- [x] **H1. Chat list controls.** (S) — shipped: search over titles and recent turns, inline rename, pin above the fold. History gained delete; it still has no search,
   rename or pin. Search over titles and first user line, rename inline, pin to
   the top of the five.
 - **H2. Message-level completeness.** (M) Editing truncates after the edited

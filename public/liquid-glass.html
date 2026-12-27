@@ -125,6 +125,20 @@ td{border-top:1px solid var(--line)}
 .hdel .i{width:15px;height:15px}
 .hdel:hover,.hdel:focus-visible{opacity:1;color:var(--coral);background:var(--soft)}
 .hdel[data-arm="1"]{opacity:1;color:#fff;background:var(--coral)}
+.hsearch{width:calc(100% - 16px);margin:2px 8px 8px;font:inherit;font-size:13px;color:var(--fg);background:var(--soft);
+  border:0;border-radius:11px;padding:8px 11px;box-shadow:inset 0 0 0 1px var(--line)}
+.hsearch::placeholder{color:var(--fg2)}
+.hsearch:focus{outline:none;box-shadow:inset 0 0 0 1px rgba(255,255,255,.3)}
+.hact{flex:none;width:32px;height:32px;padding:0;border:0;border-radius:10px;display:grid;place-items:center;background:transparent;
+  color:var(--fg2);opacity:.4;cursor:pointer;transition:opacity .2s var(--sp),color .2s var(--sp),background .2s var(--sp)}
+.hact .i{width:14px;height:14px}
+.hact:hover,.hact:focus-visible{opacity:1;color:var(--fg);background:var(--soft)}
+.hact[aria-pressed="true"]{opacity:1;color:var(--cyan)}
+.hrow.is-pinned .item{box-shadow:inset 2px 0 0 0 var(--cyan)}
+@media(hover:hover){.hrow .hact{opacity:0}.hrow:hover .hact,.hrow:focus-within .hact{opacity:.55}}
+.hrename{font:inherit;font-size:13px;font-weight:600;color:var(--fg);background:var(--soft);border:0;border-radius:8px;
+  padding:3px 7px;width:100%;box-shadow:inset 0 0 0 1px var(--line)}
+.hrename:focus{outline:none;box-shadow:inset 0 0 0 1px rgba(255,255,255,.32)}
 .hmore{display:block;width:100%;margin:8px 0 2px;padding:9px 12px;border:0;border-radius:12px;background:transparent;
   box-shadow:inset 0 0 0 1px var(--line);color:var(--fg2);font:inherit;font-size:12.5px;cursor:pointer;transition:color .2s var(--sp),background .2s var(--sp)}
 .hmore:hover{color:var(--fg);background:var(--soft)}
@@ -469,6 +483,7 @@ button:focus-visible{outline:2px solid var(--fg2);outline-offset:2px}
     <symbol id="i-heart" viewBox="0 0 24 24"><path d="M12 20s-8-4.7-8-10.5A4.5 4.5 0 0112 7a4.5 4.5 0 018 2.500C20 15.300 12 20 12 20z"/></symbol>
     <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></symbol>
     <symbol id="i-edit" viewBox="0 0 24 24"><path d="M4 20h4L20 8l-4-4L4 16v4zM14 6l4 4"/></symbol>
+    <symbol id="i-pin" viewBox="0 0 24 24"><path d="M9 4h6l-1 5 3 3H7l3-3-1-5zM12 12v8"/></symbol>
     <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6"/></symbol>
     <symbol id="i-gear" viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2.5"/><circle cx="8" cy="17" r="2.5"/></symbol>
   </defs>
@@ -1519,6 +1534,9 @@ function openSheet(src,type,html,bind){
 }
 async function closeSheet(){
   if(!sheetOpen)return;
+  // a search or an expanded list belongs to one visit: reopening the drawer
+  // should never look like the chats have gone missing
+  try{ pgHistoryQuery=''; pgHistoryAll=false; }catch{}  // declared later in this file
   const st=sheetState;sheetOpen=false;app.classList.remove('dim');scrim.style.display='none';
   st.from=st.src.isConnected?centre(st.src):st.from;
   await spring(st.p,0,p=>{if(sheetState===st){st.p=p;renderSheet(st.src,st.target,p)}},{k:300,d:30});
@@ -2082,9 +2100,15 @@ function pgRenderFiles(){
   $$('[data-f]',p).forEach(b=>b.onclick=async()=>{ await closeSheet(); attach(b.dataset.f); });
 }
 const PG_HISTORY_SHOWN=5;
-let pgHistoryAll=false;
+let pgHistoryAll=false, pgHistoryQuery='';
 function pgSaveHistory(){
   try{ localStorage.setItem('nexus-premium-history-v1',JSON.stringify(pgConvos)); }catch{}
+}
+function pgHistoryMatches(c,q){
+  if(!q) return true;
+  if(String(c.title||'').toLowerCase().includes(q)) return true;
+  // the saved context is the last fourteen turns: enough to match on what was said
+  return (Array.isArray(c.msgs)?c.msgs:[]).some(m=>m&&typeof m.content==='string'&&m.content.toLowerCase().includes(q));
 }
 function pgRenderHistory(){
   const p=$('#pane',inner); if(!p) return;
@@ -2094,26 +2118,75 @@ function pgRenderHistory(){
   }
   const day=new Date().toDateString();
   const group=c=>new Date(c.t).toDateString()===day?'Today':'Earlier';
-  const total=pgConvos.length;
-  const shown=pgHistoryAll?total:Math.min(PG_HISTORY_SHOWN,total);
-  let html='', lastGroup='';
-  pgConvos.slice(0,shown).forEach((c,i)=>{
-    const g=group(c);
+  const q=pgHistoryQuery.trim().toLowerCase();
+  // pinned chats stay at the top and never fall off the five
+  const order=pgConvos.map((c,i)=>({c,i})).sort((a,b)=>(b.c.pinned?1:0)-(a.c.pinned?1:0));
+  const matched=order.filter(({c})=>pgHistoryMatches(c,q));
+  const cap=q||pgHistoryAll?matched.length:Math.min(PG_HISTORY_SHOWN,matched.length);
+  let html=`<input class="hsearch" type="search" placeholder="Search chats" aria-label="Search chats" value="${esc(pgHistoryQuery)}">`;
+  let lastGroup='';
+  matched.slice(0,cap).forEach(({c,i})=>{
+    const g=c.pinned?'Pinned':group(c);
     if(g!==lastGroup){ html+=`<h5>${g}</h5>`; lastGroup=g; }
-    html+=`<div class="hrow"><button type="button" class="item rise" data-h="${i}"><div><b>${esc(c.title)}</b><small>${new Date(c.t).toLocaleString()}</small></div></button>`
+    html+=`<div class="hrow${c.pinned?' is-pinned':''}">`
+      +`<button type="button" class="item rise" data-h="${i}"><div><b>${esc(c.title)}</b><small>${new Date(c.t).toLocaleString()}</small></div></button>`
+      +`<button type="button" class="hact" data-rename="${i}" aria-label="Rename chat" title="Rename chat"><svg class="i"><use href="#i-edit"/></svg></button>`
+      +`<button type="button" class="hact" data-pin="${i}" aria-pressed="${c.pinned?'true':'false'}" aria-label="${c.pinned?'Unpin chat':'Pin chat'}" title="${c.pinned?'Unpin chat':'Pin chat'}"><svg class="i"><use href="#i-pin"/></svg></button>`
       +`<button type="button" class="hdel" data-del="${i}" aria-label="Delete chat" title="Delete chat"><svg class="i"><use href="#i-trash"/></svg></button></div>`;
   });
-  if(total>PG_HISTORY_SHOWN){
-    const hidden=total-PG_HISTORY_SHOWN;
-    html+=`<button type="button" class="hmore" data-more aria-expanded="${pgHistoryAll?'true':'false'}">${pgHistoryAll?'Show less':`More — ${hidden} older chat${hidden===1?'':'s'}`}</button>`;
+  if(q&&!matched.length) html+=`<p class="note" style="padding:0 8px">No chat matches “${esc(pgHistoryQuery.trim())}”.</p>`;
+  if(!q&&matched.length>PG_HISTORY_SHOWN){
+    html+=`<button type="button" class="hmore" data-more aria-expanded="${pgHistoryAll?'true':'false'}">${pgHistoryAll?'Show less':`More — ${matched.length-PG_HISTORY_SHOWN} older chat${matched.length-PG_HISTORY_SHOWN===1?'':'s'}`}</button>`;
   }
+  if(q) html+=`<p class="note" style="padding:0 8px">${matched.length} match${matched.length===1?'':'es'}</p>`;
   p.innerHTML=html;
+
+  const search=$('.hsearch',p);
+  if(search){
+    search.oninput=()=>{
+      pgHistoryQuery=search.value;
+      const caret=search.selectionStart;
+      pgRenderHistory();
+      const again=$('.hsearch',p);
+      if(again){ again.focus(); try{ again.setSelectionRange(caret,caret) }catch{} }
+    };
+  }
   $$('[data-h]',p).forEach(b=>b.onclick=()=>{
     const c=pgConvos[+b.dataset.h]; if(!c) return;
     closeSheet(); pgRestoreConvo(c);
     $('#tray').innerHTML=''; toChat();
   });
   $$('[data-more]',p).forEach(b=>b.onclick=()=>{ pgHistoryAll=!pgHistoryAll; pgRenderHistory(); });
+  $$('[data-pin]',p).forEach(b=>b.onclick=e=>{
+    e.stopPropagation();
+    const c=pgConvos[+b.dataset.pin]; if(!c) return;
+    c.pinned=!c.pinned;
+    pgSaveHistory();
+    toast(c.pinned?'Pinned to the top':'Unpinned','var(--cyan)');
+    pgRenderHistory();
+  });
+  $$('[data-rename]',p).forEach(b=>b.onclick=e=>{
+    e.stopPropagation();
+    const row=b.closest('.hrow'); if(!row) return;
+    const title=$('.item b',row); if(!title) return;
+    const field=el(`<input class="hrename" aria-label="Chat name">`);
+    field.value=title.textContent;
+    title.replaceWith(field);
+    field.focus(); if(field.select) field.select();
+    let settled=false;
+    const finish=(save)=>{
+      if(settled) return; settled=true;
+      const value=field.value.trim();
+      const c=pgConvos[+b.dataset.rename];
+      if(save&&value&&c){ c.title=value.slice(0,60); pgSaveHistory(); toast('Renamed','var(--ok)'); }
+      pgRenderHistory();
+    };
+    field.onkeydown=ev=>{
+      if(ev.key==='Enter'){ ev.preventDefault(); finish(true); }
+      else if(ev.key==='Escape'){ ev.preventDefault(); finish(false); }
+    };
+    field.onblur=()=>finish(true);
+  });
   $$('[data-del]',p).forEach(b=>b.onclick=e=>{
     e.stopPropagation();
     if(b.dataset.arm!=='1'){

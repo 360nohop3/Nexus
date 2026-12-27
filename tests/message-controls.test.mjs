@@ -62,10 +62,12 @@ test("editing is refused while a reply is running", () => {
 
 test("the history pane shows five chats and hides the rest behind More", () => {
   assert.match(html, /const PG_HISTORY_SHOWN=5;/);
-  assert.match(html, /const shown=pgHistoryAll\?total:Math\.min\(PG_HISTORY_SHOWN,total\);/);
-  assert.match(html, /pgConvos\.slice\(0,shown\)\.forEach\(\(c,i\)=>\{/);
+  // the fold counts matches (so a search can show everything), and the More
+  // button speaks in terms of what is actually hidden
+  assert.match(html, /const cap=q\|\|pgHistoryAll\?matched\.length:Math\.min\(PG_HISTORY_SHOWN,matched\.length\);/);
+  assert.match(html, /matched\.slice\(0,cap\)\.forEach\(\(\{c,i\}\)=>\{/);
   assert.match(html, /data-more aria-expanded=/);
-  assert.match(html, /More — \$\{hidden\} older chat\$\{hidden===1\?'':\'s'\}/);
+  assert.match(html, /More — \$\{matched\.length-PG_HISTORY_SHOWN\} older chat\$\{matched\.length-PG_HISTORY_SHOWN===1\?'':\'s'\}/);
   assert.match(html, /\$\$\('\[data-more\]',p\)\.forEach\(b=>b\.onclick=\(\)=>\{ pgHistoryAll=!pgHistoryAll; pgRenderHistory\(\); \}\);/);
 });
 
@@ -87,8 +89,9 @@ test("each row has a delete control that asks for a second tap", () => {
 });
 
 test("opening a row is not the same tap as deleting it", () => {
-  assert.match(html, /<div class="hrow"><button type="button" class="item rise" data-h="\$\{i\}">/);
-  assert.match(html, /const b=e\.target\.closest\('\[data-del\]'\)|e\.stopPropagation\(\);\n    if\(b\.dataset\.arm!=='1'\)/);
+  assert.match(html, /<div class="hrow\$\{c\.pinned/);
+  assert.match(html, /class="item rise" data-h="\$\{i\}">/);
+  assert.match(html, /e\.stopPropagation\(\);\n    if\(b\.dataset\.arm!=='1'\)\{/);
 });
 
 /* ── quiz confetti, only on a perfect run ──────────────────────────────── */
