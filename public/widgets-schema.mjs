@@ -11,6 +11,8 @@
 // widget in its place. Specs are untrusted model output: every field is
 // validated and capped here before any renderer touches it.
 
+import { CHART_KINDS, KIND_LABEL, normalizeKind, normalizePalette } from "./charts.mjs";
+
 export const MAX_WIDGETS = 6;
 export const MAX_SPEC_CHARS = 60000;
 export const MAX_HTML_CHARS = 120000;
@@ -80,8 +82,8 @@ export const WIDGET_TYPES = {
   },
   chart: {
     send: false,
-    purpose: "Interactive chart (line/bar/area/scatter/pie) with hover values and a table toggle.",
-    fields: ["title", "kind", "series", "categories", "xLabel", "yLabel", "note"],
+    purpose: `Interactive chart. Twenty kinds: ${CHART_KINDS.map((kind) => KIND_LABEL[kind].toLowerCase()).join(", ")}. Tap expands to full screen.`,
+    fields: ["title", "kind", "series", "categories", "points", "candles", "tasks", "tree", "xLabel", "yLabel", "palette", "versus", "note"],
   },
   compare: {
     send: false,
@@ -375,31 +377,104 @@ export function normalizeWidget(raw) {
       return { ...base, nodes, edges };
     }
     case "chart": {
-      const kind = oneOf(String(raw.kind || "line").toLowerCase(), ["line", "bar", "area", "scatter", "pie"], "line");
-      const categories = arr(raw.categories, 40).map((c) => str(c, 60)).filter(Boolean);
+      const kind = normalizeKind(raw.kind);
+      const palette = normalizePalette(raw.palette);
+      const categories = arr(raw.categories ?? raw.labels ?? raw.x, 60).map((c) => str(c, 60)).filter(Boolean);
       const series = arr(raw.series, 6)
         .map((s) => {
           if (!s || typeof s !== "object") return null;
           const name = str(s.name ?? s.label, 60) || "Series";
-          let values = arr(s.values ?? s.data, 60).map((v) => num(v)).filter((v) => v != null);
+          let values = arr(s.values ?? s.data, 80).map((v) => num(v)).filter((v) => v != null);
           if (!values.length) {
-            const points = arr(s.points, 60)
+            values = arr(s.points, 80)
               .map((p) => (Array.isArray(p) ? num(p[1]) : num(p?.y)))
               .filter((v) => v != null);
-            values = points;
           }
           return values.length ? { name, values } : null;
         })
         .filter(Boolean);
-      if (!series.length) return null;
-      return {
+
+      // x/y pairs for scatter and bubble (optionally a third size value)
+      const points = arr(raw.points, 240)
+        .map((p) => {
+          if (Array.isArray(p)) {
+            const x = num(p[0]);
+            const y = num(p[1]);
+            if (x == null || y == null) return null;
+            const size = num(p[2]);
+            return size == null ? [x, y] : [x, y, size];
+          }
+          if (p && typeof p === "object") {
+            const x = num(p.x ?? p.a);
+            const y = num(p.y ?? p.b);
+            if (x == null || y == null) return null;
+            const size = num(p.r ?? p.size ?? p.z);
+            return size == null ? [x, y] : [x, y, size];
+          }
+          return null;
+        })
+        .filter(Boolean);
+
+      // OHLC for candlesticks
+      const candles = arr(raw.candles, 80)
+        .map((c) => {
+          if (!c || typeof c !== "object") return null;
+          const open = num(c.open ?? c.o);
+          const high = num(c.high ?? c.h);
+          const low = num(c.low ?? c.l);
+          const close = num(c.close ?? c.c);
+          if ([open, high, low, close].some((v) => v == null)) return null;
+          return { label: str(c.label ?? c.date ?? c.name, 40), open, high, low, close };
+        })
+        .filter(Boolean);
+
+      // start/end spans for Gantt
+      const tasks = arr(raw.tasks, 40)
+        .map((t) => {
+          if (!t || typeof t !== "object") return null;
+          const name = str(t.name ?? t.label, 80);
+          const start = num(t.start ?? t.from);
+          const end = num(t.end ?? t.to);
+          const duration = num(t.duration);
+          if (!name || start == null) return null;
+          const finish = end != null ? end : duration != null ? start + duration : null;
+          if (finish == null) return null;
+          return { name, start, end: finish };
+        })
+        .filter(Boolean);
+
+      // flat hierarchy for treemap and sunburst
+      const tree = arr(raw.tree ?? raw.nodes, 80)
+        .map((n) => {
+          if (!n || typeof n !== "object") return null;
+          const name = str(n.name ?? n.label ?? n.id, 60);
+          const value = num(n.value ?? n.size);
+          if (!name || value == null) return null;
+          return { name, value: Math.abs(value), parent: str(n.parent, 60) };
+        })
+        .filter(Boolean);
+
+      if (!series.length && !points.length && !candles.length && !tree.length && !tasks.length) return null;
+
+      const out = {
         ...base,
         kind,
-        categories: categories.length ? categories : series[0].values.map((_, i) => String(i + 1)),
+        categories: categories.length
+          ? categories
+          : (series[0]?.values || candles.map((c) => c.label) || tree.map((n) => n.name)).map((c, i) => String(c || i + 1)),
         series,
-        xLabel: str(raw.xLabel, 60),
-        yLabel: str(raw.yLabel, 60),
+        palette,
       };
+      if (points.length) out.points = points;
+      if (candles.length) out.candles = candles;
+      if (tasks.length) out.tasks = tasks;
+      if (tree.length) out.tree = tree;
+      const xLabel = str(raw.xLabel, 60);
+      const yLabel = str(raw.yLabel, 60);
+      if (xLabel) out.xLabel = xLabel;
+      if (yLabel) out.yLabel = yLabel;
+      if (raw.versus === true || raw.versus === "true") out.versus = true;
+      return out;
     }
     case "compare": {
       const columns = arr(raw.columns, 5)

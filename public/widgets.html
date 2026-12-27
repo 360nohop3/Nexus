@@ -62,7 +62,7 @@ const GROUPS = [
     { type: "conceptmap", nodes: [{ id: "mcp", label: "MCP" }, { id: "tools", label: "Tools" }, { id: "res", label: "Resources" }, { id: "ui", label: "UI apps" }], edges: [["mcp", "tools", "exposes"], ["mcp", "res", "reads"], ["tools", "ui", "renders"]] },
   ]],
   ["Data", [
-    { type: "chart", title: "Signups this week", kind: "bar", categories: ["Mon", "Tue", "Wed", "Thu", "Fri"], series: [{ name: "Visits", values: [4812, 4690, 4903, 5010, 4755] }, { name: "Signups", values: [612, 598, 371, 356, 388] }] },
+    { type: "chart", title: "Signups this week", kind: "bar", versus: true, categories: ["Mon", "Tue", "Wed", "Thu", "Fri"], series: [{ name: "Visits", values: [4812, 4690, 4903, 5010, 4755] }, { name: "Signups", values: [612, 598, 371, 356, 388] }] },
     { type: "compare", title: "Hosting", columns: [{ name: "Vercel" }, { name: "Netlify" }], rows: [{ label: "Edge functions", values: ["yes", "yes"] }, { label: "Free tier", values: ["hobby, no commercial", "100 GB"] }, { label: "Price", values: ["$20/mo", "$19/mo"] }] },
     { type: "sheet", title: "Monthly costs", columns: ["Item", "Cost"], rows: [["Domain", "12"], ["Hosting", "20"], ["Database", "19"]] },
     { type: "map", title: "Where the team is", points: [{ name: "Mumbai", lat: 19.076, lng: 72.877, detail: "HQ" }, { name: "Pune", lat: 18.52, lng: 73.856, detail: "2h away" }] },
@@ -88,6 +88,44 @@ const GROUPS = [
     { type: "goal", title: "This month", goals: [{ name: "Ship the update", target: 5, current: 3, unit: "steps" }, { name: "Write 4 notes", target: 4, current: 1 }] },
   ]],
 ];
+
+
+// Every chart kind, real data, one engine (public/charts.mjs).
+const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+const pair = (a, b) => [{ name: "This week", values: a }, { name: "Last week", values: b }];
+const TREE = [
+  { name: "Web", value: 46 }, { name: "Mobile", value: 31 }, { name: "Docs", value: 18 }, { name: "API", value: 11 },
+  { name: "Web/Landing", value: 21, parent: "Web" }, { name: "Web/App", value: 25, parent: "Web" },
+  { name: "Mobile/iOS", value: 19, parent: "Mobile" }, { name: "Mobile/Android", value: 12, parent: "Mobile" },
+];
+const CHARTS = [
+  { kind: "line", versus: true, title: "Traffic, one week apart", categories: DAYS, series: pair([4812, 4690, 4903, 5010, 4755, 3120, 2870], [4210, 4402, 4610, 4380, 4905, 3410, 3010]) },
+  { kind: "area", title: "Storage used", categories: DAYS, series: [{ name: "GB", values: [42, 48, 51, 58, 61, 66, 72] }] },
+  { kind: "bar", title: "Queue depth by hour", categories: ["09", "10", "11", "12", "13", "14"], series: [{ name: "Jobs", values: [12, 28, 41, 33, 19, 9] }] },
+  { kind: "stackedBar", title: "Where the time goes", categories: DAYS, series: [{ name: "Build", values: [3, 4, 2, 5, 3, 1, 0] }, { name: "Review", values: [2, 1, 2, 2, 1, 0, 0] }, { name: "Writing", values: [4, 3, 5, 2, 4, 2, 1] }] },
+  { kind: "pie", title: "Run outcomes", categories: ["Done", "Failed", "Cancelled", "Queued"], series: [{ name: "Runs", values: [412, 38, 21, 9] }], palette: "aurora" },
+  { kind: "donut", title: "Plan mix", categories: ["Free", "Pro", "Heavy"], series: [{ name: "Users", values: [820, 240, 46] }], palette: "ember" },
+  { kind: "histogram", title: "Answer latency (ms)", categories: ["<200", "200–400", "400–800", "0.8–1.6s", "1.6–3s", ">3s"], series: [{ name: "Replies", values: [38, 74, 96, 51, 18, 7] }] },
+  { kind: "scatter", title: "Tokens against latency", points: [[1200, 180], [2400, 320], [800, 120], [5600, 690], [3200, 410], [9000, 1140], [1500, 210], [7200, 880]], xLabel: "tokens" },
+  { kind: "bubble", title: "Files by size and age", points: [[2, 14, 60], [6, 9, 22], [9, 4, 90], [4, 12, 38], [7, 2, 12], [3, 7, 48]], xLabel: "age (days)" },
+  { kind: "box", title: "Reply length by model", categories: ["fast", "balanced", "deep"], series: [{ name: "fast", values: [120, 160, 140, 190, 145, 210, 132, 168, 155, 149] }, { name: "balanced", values: [210, 260, 240, 330, 280, 250, 300, 225, 245, 275] }, { name: "deep", values: [380, 520, 460, 610, 490, 560, 430, 700, 480, 540] }] },
+  { kind: "violin", title: "Step duration, three runs", series: [{ name: "run A", values: [12, 14, 13, 19, 15, 22, 13, 16, 14, 15, 17, 13] }, { name: "run B", values: [22, 26, 24, 31, 27, 25, 29, 23, 24, 28, 26, 25] }, { name: "run C", values: [8, 12, 9, 15, 11, 13, 10, 14, 9, 12, 11, 13] }] },
+  { kind: "heatmap", title: "Errors by hour", categories: ["00", "04", "08", "12", "16", "20"], series: [{ name: "auth", values: [0, 1, 4, 9, 5, 2] }, { name: "chat", values: [1, 0, 6, 12, 7, 3] }, { name: "files", values: [0, 0, 2, 3, 1, 0] }] },
+  { kind: "radar", title: "Model profile", categories: ["speed", "reasoning", "code", "cost", "context"], series: [{ name: "fast", values: [9, 5, 6, 9, 4] }, { name: "deep", values: [4, 9, 9, 3, 8] }] },
+  { kind: "waterfall", title: "Monthly cost bridge", categories: ["Start", "Hosting", "Database", "Refunds", "Growth"], series: [{ name: "USD", values: [120, 40, -15, 22, 35] }], palette: "tide" },
+  { kind: "funnel", title: "Signup funnel", categories: ["Visited", "Started", "Verified", "Activated", "Paid"], series: [{ name: "People", values: [4820, 1910, 1240, 860, 240] }] },
+  { kind: "gantt", title: "Ship plan", tasks: [{ name: "Design", start: 0, end: 4 }, { name: "Build", start: 3, end: 11 }, { name: "Tests", start: 9, end: 13 }, { name: "Docs", start: 11, end: 15 }, { name: "Launch", start: 15, end: 16 }] },
+  { kind: "treemap", title: "Requests by surface", tree: TREE, palette: "aurora" },
+  { kind: "sunburst", title: "Same data, radial", tree: TREE, palette: "aurora" },
+  { kind: "pareto", title: "What breaks, by cause", categories: ["timeouts", "auth", "network", "quota", "other"], series: [{ name: "Incidents", values: [42, 24, 13, 6, 3] }] },
+  { kind: "candlestick", title: "Latency p95", candles: [
+    { label: "Mon", open: 210, high: 268, low: 198, close: 254 }, { label: "Tue", open: 254, high: 271, low: 232, close: 238 },
+    { label: "Wed", open: 238, high: 249, low: 201, close: 208 }, { label: "Thu", open: 208, high: 236, low: 205, close: 231 },
+    { label: "Fri", open: 231, high: 296, low: 228, close: 288 }, { label: "Sat", open: 288, high: 302, low: 244, close: 250 },
+  ] },
+].map((spec) => ({ type: "chart", ...spec, title: `${spec.title}` }));
+
+GROUPS.splice(2, 0, ["Charts — 20 kinds", CHARTS]);
 
 const sections = document.getElementById("sections");
 for (const [name, specs] of GROUPS) {
