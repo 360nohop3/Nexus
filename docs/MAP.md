@@ -23,6 +23,7 @@ graph TB
     CS["chat-stream.mjs<br/>NDJSON reader"]
     WS["widgets-schema.mjs<br/>fence parse + validate"]
     WR["widgets.mjs<br/>34 DOM renderers"]
+    CHART["charts.mjs<br/>20 chart kinds · palettes<br/>tap-to-fullscreen"]
     AR["artifact-render.mjs<br/>kind · markdown · share codec"]
     MA["mcp-apps.mjs<br/>MCP app host + artwork port"]
     ZB["zip-browser.mjs · archive-*.mjs<br/>ZIP in, repo out"]
@@ -65,6 +66,7 @@ graph TB
   LQ --> CS & WS & AR & MA
   CL --> WS & AR
   WG --> WR
+  WR --> CHART
   CS --> CH
   LQ --> UP & RN & AU & CN
   CH --> RUN --> TOOLS
@@ -138,7 +140,20 @@ what it will commit.
 
 ---
 
-## 5. Widgets — 34 types
+## 5. Charts — 20 kinds (`public/charts.mjs`)
+
+line · area · bar · stacked bar · pie · donut · histogram · scatter · bubble ·
+box · violin · heatmap · radar · waterfall · funnel · Gantt · treemap · sunburst ·
+Pareto · candlestick.
+
+Pure SVG, no dependency, offline. Glass gradient fills and hairline outlines, a
+glow tinted by the chart's own colour, smooth draw-in. Five curated palettes
+(premium, aurora, ember, tide, mono) — a picker on the card, never arbitrary
+hexes. Two compared series become a versus chart with paired colours. Tap the
+plot to fill the screen; Escape, the backdrop or ✕ closes it; the numbers stay
+in the table view.
+
+## 6. Widgets — 34 types
 
 Ask/decision: `poll` `mcq` `quiz` (+`quizfile`) `pick` `chips` `form` `rating`
 `onboarding` `checkin` `goal` `booking` `products`
@@ -155,7 +170,7 @@ stripped; labels escaped.
 
 ---
 
-## 6. Runtimes and recovery
+## 7. Runtimes and recovery
 
 - Streaming NDJSON over `/api/guest/chat`, with durable runs (`/api/runs/:id`)
   so a reply keeps generating when you leave the page, and `/events` re-attaches.
@@ -165,11 +180,11 @@ stripped; labels escaped.
 
 ---
 
-## 7. Nothing here is simulated
+## 8. Nothing here is simulated
 
 Every surface above talks to a real route, and every route to a real provider.
 The two things deliberately *not* built are listed in `docs/PENDING.md`:
 computer use (section J) and anything that needs a key we do not have (section G).
 
-Tests: **461 pass / 1 skip / 0 fail** (`npm test`), plus lint, `tsc --noEmit`
+Tests: **476 pass / 1 skip / 0 fail** (`npm test`), plus lint, `tsc --noEmit`
 and `next build` clean.

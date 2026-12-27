@@ -144,8 +144,16 @@ one schema/prompt contract (`public/widgets-schema.mjs`, `src/lib/widget-prompt.
       message. Max 6 per reply, every field validated and capped before render.
 - [x] **Ask**: poll, mcq, chips, pick, form, rating, onboarding, checkin.
 - [x] **Study**: flashcards, quiz, quiz-from-file, tutor, timeline, concept map.
-- [x] **Data**: chart (line/bar/area/scatter/pie + table toggle), compare, sheet
+- [x] **Data**: chart (a real engine, below), compare, sheet
       (editable, totals, CSV out), map (schematic + OSM links), schedule, diff.
+- [x] **Charts**: `public/charts.mjs`, twenty kinds — line, area, bar, stacked bar,
+      pie, donut, histogram, scatter, bubble, box, violin, heatmap, radar,
+      waterfall, funnel, Gantt, treemap, sunburst, Pareto, candlestick. Smooth
+      glass gradient fills, hairline glass outlines, a coloured glow on the card,
+      and five curated palettes (premium/aurora/ember/tide/mono — no arbitrary
+      hexes). Two compared series read as a versus chart with paired colours.
+      Tapping the plot fills the screen (Escape, backdrop or ✕ to leave); the
+      exact numbers stay available in the table view.
 - [x] **Creative**: slides, storybook, audio, stylepicker, image variants,
       mini-app and code playground (both sandboxed, no same-origin).
 - [x] **Work**: booking, products, recipe, itinerary, board, recap, goal tracker.

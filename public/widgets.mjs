@@ -6,6 +6,7 @@
 // here trusts the spec: schema validation already ran in widgets-schema.mjs,
 // and every user-visible string goes through textContent or esc().
 import { normalizeWidget } from "./widgets-schema.mjs";
+import { chartFigure, chartTable, kindLabel, ensureChartStyles } from "./charts.mjs";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 
@@ -695,112 +696,39 @@ R.conceptmap = (spec) => {
   return shell(spec, h("div", {}, h("div", { style: { display: "grid", placeItems: "center" } }, svg), detail));
 };
 
-/* chart: drawn by hand so it stays offline, themed and dependency-free */
+/* chart: twenty kinds drawn by the offline engine in charts.mjs */
 R.chart = (spec) => {
-  const allValues = spec.series.flatMap((series) => series.values);
-  const max = Math.max(...allValues, 1);
-  const min = Math.min(...allValues, 0);
-  const W = 420;
-  const H = 190;
-  const pad = { l: 34, r: 10, t: 12, b: 26 };
-  const plotW = W - pad.l - pad.r;
-  const plotH = H - pad.t - pad.b;
-  const count = Math.max(...spec.series.map((series) => series.values.length), 2);
-  const x = (i) => pad.l + (count === 1 ? plotW / 2 : (i / (count - 1)) * plotW);
-  const y = (value) => pad.t + plotH - ((value - min) / (max - min || 1)) * plotH;
-  const svg = s("svg", { viewBox: `0 0 ${W} ${H}`, width: "100%", height: "auto", role: "img", "aria-label": spec.title || "chart" });
-  for (let i = 0; i <= 3; i += 1) {
-    const value = min + ((max - min) / 3) * i;
-    const yy = y(value);
-    svg.append(s("line", { x1: pad.l, y1: yy, x2: W - pad.r, y2: yy, stroke: "var(--nxw-line)", "stroke-width": 0.7 }));
-    svg.append(s("text", { x: pad.l - 6, y: yy + 3, fill: "var(--nxw-fg2)", "font-size": 8, "text-anchor": "end" },
-      Math.abs(value) >= 1000 ? `${Math.round(value / 100) / 10}k` : String(Math.round(value * 10) / 10)));
-  }
-  spec.categories.slice(0, count).forEach((label, i) => {
-    if (count > 12 && i % 2) return;
-    svg.append(s("text", { x: x(i), y: H - 8, fill: "var(--nxw-fg2)", "font-size": 8, "text-anchor": "middle" },
-      String(label).slice(0, 10)));
-  });
-  const strokes = ["var(--nxw-fg)", "var(--nxw-fg2)", "var(--nxw-warn)", "var(--nxw-ok)"];
-  spec.series.forEach((series, seriesIndex) => {
-    const color = strokes[seriesIndex % strokes.length];
-    if (spec.kind === "bar") {
-      const groupWidth = plotW / count;
-      const barWidth = Math.max(2, (groupWidth * 0.62) / spec.series.length);
-      series.values.forEach((value, i) => {
-        const xx = pad.l + groupWidth * i + groupWidth / 2 + (seriesIndex - (spec.series.length - 1) / 2) * barWidth;
-        const top = y(value);
-        svg.append(s("rect", {
-          x: xx - barWidth / 2, y: top, width: barWidth, height: Math.max(1, pad.t + plotH - top),
-          fill: color, opacity: seriesIndex ? 0.55 : 0.9, rx: 2,
-        }));
-      });
-      return;
-    }
-    if (spec.kind === "pie") {
-      const total = series.values.reduce((a, b) => a + b, 0) || 1;
-      let angle = -Math.PI / 2;
-      const cx = pad.l + plotW / 2;
-      const cy = pad.t + plotH / 2;
-      const r = Math.min(plotW, plotH) / 2 - 4;
-      series.values.forEach((value, i) => {
-        const slice = (value / total) * Math.PI * 2;
-        const x1 = cx + Math.cos(angle) * r;
-        const y1 = cy + Math.sin(angle) * r;
-        const x2 = cx + Math.cos(angle + slice) * r;
-        const y2 = cy + Math.sin(angle + slice) * r;
-        svg.append(s("path", {
-          d: `M ${cx} ${cy} L ${x1} ${y1} A ${r} ${r} 0 ${slice > Math.PI ? 1 : 0} 1 ${x2} ${y2} Z`,
-          fill: color, opacity: 0.25 + (i % 4) * 0.18, stroke: "var(--nxw-line)",
-        }));
-        angle += slice;
-      });
-      return;
-    }
-    const points = series.values.map((value, i) => `${x(i)},${y(value)}`).join(" ");
-    if (spec.kind === "area") {
-      svg.append(s("polygon", {
-        points: `${pad.l},${pad.t + plotH} ${points} ${x(series.values.length - 1)},${pad.t + plotH}`,
-        fill: color, opacity: 0.16,
-      }));
-    }
-    if (spec.kind !== "scatter") {
-      svg.append(s("polyline", { points, fill: "none", stroke: color, "stroke-width": 1.8, "stroke-linejoin": "round" }));
-    }
-    series.values.forEach((value, i) => {
-      svg.append(s("circle", { cx: x(i), cy: y(value), r: spec.kind === "scatter" ? 3 : 2.2, fill: color }));
-    });
-  });
-  const legend = h("div", { class: "nxw-row", style: { gap: "12px", marginTop: "8px" } },
-    spec.series.map((series, index) =>
-      h("span", { class: "nxw-sub", style: { color: "var(--nxw-fg2)" } },
-        h("i", { style: { display: "inline-block", width: "8px", height: "8px", borderRadius: "2px", background: strokes[index % strokes.length], marginRight: "5px" } }),
-        series.name,
+  ensureChartStyles();
+  const figure = chartFigure(spec);
+  const { head, rows } = chartTable(spec);
+  const table = h("div", { class: "nxw-scroll nxw-hidden" },
+    h("table", { class: "nxw-table" },
+      h("thead", {}, h("tr", {}, head.map((cell) => h("th", { text: cell })))),
+      h("tbody", {}, rows.map((row) =>
+        h("tr", {}, row.map((cell, index) => h("td", { class: index ? "nxw-num" : "", text: cell })))),
       ),
     ),
   );
-  const table = h("div", { class: "nxw-scroll nxw-hidden" },
-    h("table", { class: "nxw-table" },
-      h("thead", {}, h("tr", {},
-        h("th", { text: spec.xLabel || "Point" }),
-        spec.series.map((series) => h("th", { text: series.name })),
-      )),
-      h("tbody", {}, spec.categories.slice(0, count).map((label, i) =>
-        h("tr", {},
-          h("td", { text: String(label) }),
-          spec.series.map((series) => h("td", { class: "nxw-num", text: series.values[i] == null ? "—" : String(series.values[i]) })),
-        ),
-      )),
+  const toggle = h("button", { type: "button", class: "nxw-btn", text: "Table" });
+  let showingTable = false;
+  toggle.onclick = () => {
+    showingTable = !showingTable;
+    table.classList.toggle("nxw-hidden", !showingTable);
+    if (figure) figure.classList.toggle("nxw-hidden", showingTable);
+    toggle.textContent = showingTable ? "Chart" : "Table";
+  };
+  const body = h("div", {},
+    figure,
+    table,
+    h("div", { class: "nxw-row", style: { justifyContent: "space-between", alignItems: "center", marginTop: "9px" } },
+      h("span", { class: "nxw-sub", style: { margin: "0" }, text: `${rows.length} ${rows.length === 1 ? "row" : "rows"} of data` }),
+      toggle,
     ),
   );
-  const toggle = h("button", { type: "button", class: "nxw-btn", text: "Table" });
-  toggle.onclick = () => {
-    const hidden = table.classList.toggle("nxw-hidden");
-    toggle.textContent = hidden ? "Table" : "Chart";
-    svgWrap.classList.toggle("nxw-hidden", !hidden);
-  };
-  const svgWrap = h("div", {}, svg);
-  return shell(spec, h("div", {}, svgWrap, table, h("div", { class: "nxw-row", style: { justifyContent: "space-between", marginTop: "4px" } }, legend, toggle)));
+  const card = shell(spec, body, { tag: kindLabel(spec.kind) });
+  card.classList.add("nxw-chart");
+  if (spec.palette) card.dataset.palette = spec.palette;
+  return card;
 };
 
 R.compare = (spec) => {

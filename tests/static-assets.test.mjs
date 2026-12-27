@@ -40,7 +40,7 @@ test("shell theme is white/blue + AMOLED black and loads after the bundle CSS", 
   );
   assert.match(
     fs.readFileSync("public/sw.js", "utf8"),
-    /nexus-shell-v33-bigruns/,
+    /nexus-shell-v34-charts/,
   );
   assert.match(
     fs.readFileSync("public/sw.js", "utf8"),
@@ -402,6 +402,36 @@ test("interactive widgets are wired into both UIs and the system prompt", () => 
   assert.match(gallery, /from "\/widgets\.mjs"/, "gallery uses the real renderer");
   assert.match(gallery, /renderWidget\(spec, \{ send \}\)/);
   assert.match(fs.readFileSync("public/nexus.css", "utf8"), /\.app \.nexus-widgets \{/);
+});
+
+test("the chart engine is a first-class public module, wired to the widget", () => {
+  assert.ok(fs.existsSync("public/charts.mjs"));
+  const charts = fs.readFileSync("public/charts.mjs", "utf8");
+  const widgets = fs.readFileSync("public/widgets.mjs", "utf8");
+  const schema = fs.readFileSync("public/widgets-schema.mjs", "utf8");
+  const prompt = fs.readFileSync("src/lib/widget-prompt.mjs", "utf8");
+  const sw = fs.readFileSync("public/sw.js", "utf8");
+
+  assert.match(charts, /export const CHART_KINDS/);
+  assert.match(charts, /export function chartFigure/);
+  assert.match(charts, /export function drawChart/);
+  assert.match(charts, /\.nxc-full\{position:fixed/, "tap fills the screen");
+  assert.match(charts, /--nxc-1:#/, "premium palette");
+
+  assert.match(widgets, /from "\.\/charts\.mjs"/);
+  assert.match(widgets, /chartFigure\(spec\)/);
+  assert.match(schema, /from "\.\/charts\.mjs"/);
+  assert.match(schema, /normalizeKind\(raw\.kind\)/);
+  for (const kind of ["stackedBar", "histogram", "violin", "candlestick", "treemap", "sunburst", "pareto", "gantt", "heatmap", "radar", "waterfall", "funnel", "bubble", "box", "donut", "scatter", "area"]) {
+    assert.match(prompt, new RegExp(kind), `prompt knows ${kind}`);
+  }
+  assert.match(prompt, /versus:true/);
+
+  // the gallery shows every kind, and offline the engine is precached
+  const gallery = fs.readFileSync("public/widgets.html", "utf8");
+  assert.match(gallery, /Charts — 20 kinds/);
+  assert.match(sw, /\/charts\.mjs/);
+  assert.match(sw, /nexus-shell-v34/);
 });
 
 test("MCP bridge grew tools/call and resources/read behind the same guards", () => {
