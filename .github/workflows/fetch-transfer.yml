@@ -2,6 +2,7 @@ name: fetch-transfer (temporary)
 # One-off retrieval helper: replay a TransferNow landing -> /d/start
 # download with cookies + Referer (like a browser), unpack the ZIP,
 # and commit the contents to transfer-retrieved/ for inspection.
+# A debug.txt with the diagnostics is committed on every run.
 # Remove this workflow after use.
 on:
   workflow_dispatch:
@@ -21,40 +22,54 @@ jobs:
         env:
           INPUT_URL: ${{ inputs.url }}
         run: |
-          set -euo pipefail
+          set -uo pipefail
+          : > debug.txt
           UA="Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Safari/537.36"
-          LANDING_URL=$(curl -sS -L -A "$UA" -c cookies.txt -o landing.html -w "%{url_effective}" "$INPUT_URL")
-          echo "landing=$LANDING_URL"
-          grep -o "<title>[^<]*</title>" landing.html | head -1 || true
-          START=$(grep -oE "https://www\.transfernow\.net/[a-z]{2}/d/start\?[^\"' <]+" landing.html | head -1 | sed 's/&amp;/\&/g' || true)
-          echo "start_found=${START:+yes}"
-          test -n "$START"
-          curl -sS -L -A "$UA" -b cookies.txt -c cookies.txt -e "$LANDING_URL" -o payload.bin -w "download http=%{http_code} type=%{content_type} size=%{size_download}\n" "$START"
-          file payload.bin || true
-          python3 - <<'PY'
+          LANDING_URL=$(curl -sS -L -A "$UA" -c cookies.txt -o landing.html -w "%{url_effective} %{http_code}" "$INPUT_URL")
+          echo "landing=$LANDING_URL" | tee -a debug.txt
+          grep -o "<title>[^<]*</title>" landing.html | head -1 | tee -a debug.txt || echo "no title found" | tee -a debug.txt
+          grep -oiE ".{0,40}d/start.{0,80}" landing.html | head -5 | tee -a debug.txt || echo "no d/start mention" | tee -a debug.txt
+          START=$(python3 - <<'PY'
+          import re, pathlib
+          h = pathlib.Path("landing.html").read_text("utf-8", "ignore")
+          h = h.replace("\\/", "/").replace("&amp;", "&")
+          m = re.search(r"((?:https://www\.transfernow\.net)?/[a-z]{2}/d/start\?[^\s\"'<>]+)", h)
+          u = m.group(1) if m else ""
+          if u.startswith("/"):
+              u = "https://www.transfernow.net" + u
+          print(u)
+          PY
+          )
+          echo "start=$START" | tee -a debug.txt
+          if [ -z "$START" ]; then echo "FAIL no start link" | tee -a debug.txt; exit 1; fi
+          DL=$(curl -sS -L -A "$UA" -b cookies.txt -c cookies.txt -e "${LANDING_URL% *}" -o payload.bin -w "%{http_code} %{content_type} %{size_download} %{url_effective}" "$START")
+          echo "download=$DL" | tee -a debug.txt
+          file payload.bin | tee -a debug.txt || true
+          python3 - <<'PY' | tee -a debug.txt
           import zipfile, pathlib
           p = pathlib.Path("payload.bin")
           if not zipfile.is_zipfile(p):
-              print("NOT_A_ZIP")
+              print("NOT_A_ZIP first500:")
               print(p.read_bytes()[:500])
               raise SystemExit(1)
           out = pathlib.Path("transfer-retrieved")
           out.mkdir(exist_ok=True)
           with zipfile.ZipFile(p) as z:
               for info in z.infolist():
-                  print(info.filename, info.file_size)
+                  print("ENTRY", info.filename, info.file_size)
               z.extractall(out)
           PY
-      - name: Commit retrieved contents
+      - name: Commit debug log
+        if: ${{ !cancelled() }}
         run: |
-          set -euo pipefail
-          rm -f cookies.txt landing.html payload.bin
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add transfer-retrieved
-          if git diff --cached --quiet; then
-            echo "nothing to commit"
-          else
-            git commit -m "temp: retrieved TransferNow project contents for inspection"
-            git push
+          if [ -f debug.txt ]; then
+            git add debug.txt
+            git diff --cached --quiet || git commit -m "temp: retrieval debug log"
           fi
+          if [ -d transfer-retrieved ]; then
+            git add transfer-retrieved
+            git diff --cached --quiet || git commit -m "temp: retrieved TransferNow project contents"
+          fi
+          git push || true
