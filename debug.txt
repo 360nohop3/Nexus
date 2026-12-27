@@ -3,3 +3,10 @@ start=https://www.transfernow.net/en/d/start?utm_source=20261227laE1t4xN&utm_ter
 download=200 text/html; charset=utf-8 629693 https://www.transfernow.net/en/d/start?utm_source=20261227laE1t4xN&utm_term=VNUH7q
 payload.bin: HTML document, ASCII text, with very long lines (65536), with no line terminators
 IDS 20261227laE1t4xN VNUH7q
+META 200 application/json; charset=utf-8 b'{"transferId":"20261227laE1t4xN","needPassword":false,"validity":{"from":"2026-12-27T12:13:07.359Z","to":"2027-01-03T12:13:07.366Z"},"files":[{"id":"VNUH7q","name":"nexus-liquid-glass-ui.zip","size":88758}],"owner":{"email":"areyousendingmesomething@gmail.com","planType":"NONE"},"subdomain":"www","domain":"www.transfernow.net","status":"ENABLED","limitedDownloads":false,"type":"S2","allowPreview":true,"isSender":false,"langCode":"en","inbox":false,"sender":{"email":"areyousendingmesomething@gmail.com"},"size":88758}'
+METAKEYS share_order_browser: False False False
+LINK 200 application/json; charset=utf-8 b'{"url":"https://tnow-bucket-cf-apac.transfernow.net/2026-12-27/db06ce571036c5ac6a8a46a17a15a73a/20261227laE1t4xN/VNUH7q/nexus-liquid-glass-ui.zip?download-verify=1798374008-5w8eWVh57f7ek7TrdzTa41lvOEjEA0937tG8XEuvhFQ%3D&response-content-disposition=attachment%3B+filename%3D%22nexus-liquid-glass-ui.zip%22"}'
+DLURL https://tnow-bucket-cf-apac.transfernow.net/2026-12-27/db06ce571036c5ac6a8a46a17a15a73a/20261227laE1t4xN/VNUH7q/nexus-liquid-glass-ui.zip?download-verify=1798374008-5w8eWVh57f7ek7TrdzTa41lvOEjEA0937tG8XEuvhFQ%3D&response-content-disposition=attachment%3B+filename%3D%22nexus-liquid-glass-ui.zip%22
+STORAGE 200 application/zip 88758
+ENTRY index.html 88640
+ENTRY index.html 88640
