@@ -1,0 +1,175 @@
+# Nexus — the whole map
+
+Everything that exists in this repo today, in one place. Counts are from the
+code, not from memory: `toolDiagnostics()` for tools, `WIDGET_NAMES` for
+widgets, the route tree for the API.
+
+---
+
+## 1. Graph
+
+```mermaid
+graph TB
+  subgraph Surfaces["What people load"]
+    LQ["/ — liquid-glass UI<br/>drops · lens · WebGL refraction"]
+    CL["/workspace — classic React shell"]
+    WG["/widgets.html — 34-widget gallery"]
+    AV["/artifact.html — shared artifact viewer"]
+    SB["/sandbox.html — isolated run target"]
+    PWA["sw.js + manifest — offline shell"]
+  end
+
+  subgraph Client["Client modules (public/)"]
+    CS["chat-stream.mjs<br/>NDJSON reader"]
+    WS["widgets-schema.mjs<br/>fence parse + validate"]
+    WR["widgets.mjs<br/>34 DOM renderers"]
+    AR["artifact-render.mjs<br/>kind · markdown · share codec"]
+    MA["mcp-apps.mjs<br/>MCP app host + artwork port"]
+    ZB["zip-browser.mjs · archive-*.mjs<br/>ZIP in, repo out"]
+  end
+
+  subgraph API["API routes (src/pages/api)"]
+    CH["/api/guest/chat<br/>streaming turns, run resume"]
+    UP["/api/guest/upload · media · models"]
+    RN["/api/runs/:id · /cancel · /events"]
+    AU["/api/auth/me · tokens · autoapprove<br/>github/connect · logout · delete-account"]
+    CN["/api/connectors/status · approve<br/>github/connect · callback · disconnect"]
+    TB["/api/tools/bridge · proxy/:id · web · metrics"]
+    CV["/api/convert/:format"]
+    SS["/api/session"]
+  end
+
+  subgraph Core["Engines (src/lib)"]
+    PROMPT["prompt.mjs + widget-prompt.mjs<br/>system contract, fence catalogue"]
+    TOOLS["tools.mjs — registry of 55"]
+    RUN["runs.mjs — durable runs, resume"]
+    ART["artifacts.mjs — files, zips, regex"]
+    FIL["files.mjs · convert.mjs · python.mjs"]
+    WEB["web.mjs — search + fetch"]
+    MED["media.mjs — image / video / speech"]
+    CON["connectors.mjs — 10 providers"]
+    MCP["tool-bridge.mjs — MCP servers"]
+    ACC["accounts.mjs · access.mjs<br/>sessions, vault, approvals"]
+  end
+
+  subgraph Tools["55 tools"]
+    T1["Web — 2"]
+    T2["Files & artifacts — 4"]
+    T3["GitHub — 13"]
+    T4["Deploy & data — 20<br/>Vercel · Netlify · GitLab · Supabase · Neon<br/>Cloudflare · Sentry · Render · HF"]
+    T5["Media & docs — 5<br/>image · video · speech · document"]
+    T6["Code — run_code (+ archive variant)"]
+    T7["Pattern — regex_test"]
+  end
+
+  LQ --> CS & WS & AR & MA
+  CL --> WS & AR
+  WG --> WR
+  CS --> CH
+  LQ --> UP & RN & AU & CN
+  CH --> RUN --> TOOLS
+  TOOLS --> T1 & T2 & T3 & T4 & T5 & T6 & T7
+  T2 --> ART
+  T4 --> CON
+  MCP --> TB
+  TB --> CON
+  CV --> FIL
+  PROMPT -.->|"nexus-widget fences"| CH
+  WS --> WR
+  ART --> AR --> AV
+```
+
+---
+
+## 2. Tools — 55 in the registry
+
+**Live with today's production env (21):**
+
+| Group | Tools |
+|---|---|
+| Web | `web_search`, `fetch_url`, `fetch_file` |
+| Files & artifacts | `create_file`, `edit_file`, `create_zip`, `regex_test` |
+| GitHub | `list_github_releases`, `get_github_repo`, `get_github_file`, `list_github_branches`, `list_github_commits`, `list_github_issues`, `list_github_pull_requests`, `search_github_repositories`, `create_github_repo`, `create_github_issue`, `fork_github_repo`, `commit_to_github`, `commit_zip_to_github` |
+| Code | `run_code` (Python, stdlib; full wheels when `npm run setup:python` has run) |
+
+**Built, waiting on a key or token (34):**
+
+| Provider | Tools | Needs |
+|---|---|---|
+| Vercel | `deploy_to_vercel`, `list_vercel_projects`, `list_vercel_deployments`, `get_vercel_deployment` | `VERCEL_TOKEN` |
+| Netlify | `deploy_to_netlify`, `list_netlify_sites`, `list_netlify_deploys` | `NETLIFY_AUTH_TOKEN` |
+| GitLab | `list_gitlab_projects`, `create_gitlab_project`, `commit_to_gitlab`, `get_gitlab_project`, `list_gitlab_issues` | `GITLAB_TOKEN` |
+| Supabase | `supabase_query`, `supabase_insert`, `supabase_list_tables`, `supabase_list_storage_buckets` | URL + service key |
+| Neon | `neon_sql`, `neon_list_tables` | `NEON_CONNECTION_STRING` |
+| Cloudflare | `cloudflare_list_zones`, `cloudflare_list_dns`, `cloudflare_upsert_dns` | `CLOUDFLARE_API_TOKEN` |
+| Sentry | `sentry_list_issues`, `sentry_get_issue`, `sentry_resolve_issue` | token + org |
+| Render | `deploy_to_render`, `list_render_services`, `list_render_deploys` | `RENDER_API_TOKEN` |
+| Hugging Face | `hf_search`, `hf_get_repo_info`, `hf_create_repo` | `HUGGINGFACE_TOKEN` |
+| Media | `generate_image`, `generate_video`, `text_to_speech` | `FAL_KEY` / `OPENAI_API_KEY` |
+| Documents | `create_document` | `NEXUS_DOCUMENTS=1` |
+
+Any of these can also be switched on per session by pasting the token in the
+Connectors panel (tab-only, never stored server-side unless you sign in).
+
+---
+
+## 3. Connectors — 10 providers + MCP
+
+`github` · `vercel` · `netlify` · `gitlab` · `supabase` · `neon` · `cloudflare` ·
+`sentry` · `render` · `huggingface`, plus **any MCP server** over
+`/api/tools/bridge` (discovery of tools/prompts/resources, `ui://` apps mounted
+in a sandboxed frame).
+
+Safety: writes raise an approval card, per-connector auto-approve is locked
+until connected, `neon_sql` always asks, ZIP→repo skips `.env`/keys and lists
+what it will commit.
+
+---
+
+## 4. Artifacts
+
+- **Canvas** (`#pgc`): live preview in a sandboxed iframe (no `allow-same-origin`),
+  code view, up to 6 versions per file, highlight-text → "edit selection",
+  download with the real mime, base64 wire payloads decoded before display.
+- **Share links**: `#a=` fragment, deflate + base64url, ≤120 KB, open in
+  `/artifact.html` with no storage and no expiry.
+- **Files**: generated files persist in the browser, come back for follow-ups,
+  and reach the model as text (not base64).
+
+---
+
+## 5. Widgets — 34 types
+
+Ask/decision: `poll` `mcq` `quiz` (+`quizfile`) `pick` `chips` `form` `rating`
+`onboarding` `checkin` `goal` `booking` `products`
+Study: `flashcards` `tutor` `timeline` `conceptmap` `recap`
+Data: `chart` `compare` `sheet` `map` `schedule` `diff`
+Creative: `slides` `storybook` `audio` `imagevariants` `stylepicker`
+Work: `miniapp` `playground` `board` `recipe` `itinerary`
+
+Protocol: the model ends a reply with a ```` ```nexus-widget ```` fence holding
+one JSON object; the fence is stripped from the prose even mid-stream and
+replaced by a real interactive widget. A click becomes the user's next message.
+Max 6 per reply; every field validated; `javascript:`/`data:text/html` sources
+stripped; labels escaped.
+
+---
+
+## 6. Runtimes and recovery
+
+- Streaming NDJSON over `/api/guest/chat`, with durable runs (`/api/runs/:id`)
+  so a reply keeps generating when you leave the page, and `/events` re-attaches.
+- Stop cancels on the server, not just in the tab.
+- Sessions are per-browser; accounts (Phase 2) switch on with `DATABASE_URL` +
+  `NEXUS_SESSION_SECRET`.
+
+---
+
+## 7. Nothing here is simulated
+
+Every surface above talks to a real route, and every route to a real provider.
+The two things deliberately *not* built are listed in `docs/PENDING.md`:
+computer use (section J) and anything that needs a key we do not have (section G).
+
+Tests: **461 pass / 1 skip / 0 fail** (`npm test`), plus lint, `tsc --noEmit`
+and `next build` clean.
