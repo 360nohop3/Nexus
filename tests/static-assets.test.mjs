@@ -288,19 +288,23 @@ test("auto-approve switch stays locked until its connector is connected", () => 
   );
 });
 
-test("liquid-glass page ships the real refraction implementation", () => {
+test("liquid-glass page is the premium implementation, really wired", () => {
   const html = fs.readFileSync("public/liquid-glass.html", "utf8");
-  // the real engine: WebGL liquid field + glass refraction pass + spring physics
-  assert.match(html, /uniform vec4 uRip\[4\]/);
-  assert.match(html, /function dispMap\(/);
-  assert.match(html, /cubic-bezier\(\.3,1\.45,\.45,1\)/);
-  assert.match(html, /Bricolage Grotesque/);
-  assert.match(html, /Instrument Serif/);
-
-  // professional copy layer over the faithful implementation
-  assert.match(html, /What shall we work on\?/);
-  assert.match(html, /Nexus Pro/);
-  assert.match(html, /Refraction test/);
-  assert.doesNotMatch(html, /pour into|never lets go|Tap to finish|Condensing colour/);
+  // the premium design: AMOLED graph field, busy tracking, theme popover
+  assert.match(html, /uAmoled/);
+  assert.match(html, /const track=fn/);
+  assert.match(html, /pop\.id='tp'/);
+  assert.match(html, /cubic-bezier\(\.22,1,\.36,1\)/);
+  assert.match(html, /What are you working on\?/);
   assert.doesNotMatch(html, /, Sam\./);
+
+  // real backend wiring: connectors, OAuth, approvals, chat, models, upload
+  assert.match(html, /\/api\/connectors\/status/);
+  assert.match(html, /nexus-connector-tokens-v1/);
+  assert.match(html, /\/api\/connectors\/github\/connect/);
+  assert.match(html, /\/api\/connectors\/approve/);
+  assert.match(html, /\/api\/guest\/chat/);
+  assert.match(html, /\/api\/guest\/models/);
+  assert.match(html, /\/api\/guest\/upload/);
+  assert.match(html, /chat-stream\.mjs/);
 });

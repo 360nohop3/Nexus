@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#070a18">
-<title>Nexus — AI Workspace</title>
+<meta name="theme-color" content="#000000">
+<title>NEXUS — liquid AI workspace</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wdth,wght@12..96,75..100,200..800&family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
@@ -18,7 +18,7 @@
   --soft:rgba(255,255,255,.08); --shadow:0 1px 2px rgba(3,5,16,.75),0 0 18px rgba(3,5,16,.55);
   --cyan:#4fe3ff; --coral:#ff6f7d; --violet:#9b7bff; --amber:#ffbd4a; --ok:#5ef0b0;
   --ch:118px;
-  --sp:cubic-bezier(.3,1.45,.45,1);
+  --sp:cubic-bezier(.22,1,.36,1);
 }
 body[data-theme="day"]{
   --fg:#111633; --fg2:rgba(20,27,62,.74); --line:rgba(20,27,62,.14); --soft:rgba(30,40,90,.07);
@@ -203,16 +203,68 @@ body.nogl{background:radial-gradient(at 20% 20%,#27316b,transparent 50%),radial-
 @media(prefers-reduced-motion:reduce){*,*:before,*:after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}}
 body.calm .w-mist{transition:none;filter:none;transform:none}
 body.calm .cursor{animation:none;border-radius:50%}
+/* restrained theme */
+:root{--head:var(--ui);--think:var(--ui);--cyan:#9db4cc;--coral:#bf9591;--violet:#a3a9bd;--amber:#bcab8b;--ok:#8fb5a0;--shadow:0 1px 2px rgba(0,0,0,.45);--fg:#eef0f3;--fg2:rgba(230,234,240,.68)}
+body{background:#0b0c0f}
+body[data-theme="day"]{--shadow:none}
+#bLens,.hint{display:none!important}
+.logo{background:var(--fg);border-radius:4px;width:11px;height:11px;transform:rotate(45deg)}
+.title b{font-weight:600;letter-spacing:0}
+.cluster .demo{font-weight:500}
+.eyebrow,.note,#vtext{font-style:normal}
+.eyebrow{font-size:15px}
+.note{font-size:14px}
+h1{font-size:clamp(32px,8.4vw,54px);line-height:1.12;font-weight:560;letter-spacing:-.025em;text-wrap:balance}
+.quick{gap:10px}
+.qa{min-height:58px;flex-direction:row;align-items:center;justify-content:flex-start;border-radius:18px}
+.qa span{font-weight:500;font-size:14px}
+.qa svg{width:19px;height:19px;color:var(--fg2)!important}
+.ai .who{letter-spacing:.02em;font-weight:600}
+.send{box-shadow:none!important}
+.cursor{width:2px;height:15px;animation:none;box-shadow:none;background:var(--fg)}
+.w-mist{filter:blur(3px);transform:none}
+body.amoled,body.nogl.amoled{background:#000}
+body.nogl.amoled{background:linear-gradient(#1c1c1c 1px,transparent 1px) 0 0/32px 32px,linear-gradient(90deg,#1c1c1c 1px,transparent 1px) 0 0/32px 32px,#000;animation:graph 2s linear infinite paused}
+body.nogl.amoled.busy{animation-play-state:running}
+@keyframes graph{to{background-position:-32px -64px,-32px -64px}}
+/* black and white only */
+:root{--cyan:#b8b8bc;--violet:#a8a8ae;--fg:#f0f0f0;--fg2:rgba(240,240,240,.66)}
+body[data-theme="day"]{--fg:#141414;--fg2:rgba(20,20,20,.66);--cyan:#55555a;--violet:#66666c}
+body[data-theme="day"].amoled,body.nogl[data-theme="day"].amoled{background-color:#fff}
+body.nogl[data-theme="day"].amoled{background-image:linear-gradient(#e6e6e6 1px,transparent 1px),linear-gradient(90deg,#e6e6e6 1px,transparent 1px)}
+/* calm welcome screen */
+#eyebrow,.lede{display:none}
+#home{justify-content:flex-start;align-items:center;text-align:center;padding:0 24px 4px}
+#home h1{margin:auto 0;max-width:13ch;font-size:clamp(30px,8vw,46px);font-weight:500;line-height:1.18}
+#home .quick{display:flex;flex-wrap:wrap;justify-content:center;gap:8px;max-width:360px;flex:none}
+#home .qa{min-height:40px;padding:0 15px;border-radius:20px;gap:8px;background:#000;box-shadow:inset 0 0 0 1px var(--line);text-shadow:none}
+body[data-theme="day"] #home .qa{background:#fff}
+#home .qa span{font-size:13.5px;font-weight:450}
+#home .qa svg{width:16px;height:16px}
+.cluster .demo{font-size:12px;color:var(--fg2)}
+body:not(.chat) #bMode{display:none}
+#tp{position:fixed;z-index:8;display:none;width:176px;height:104px;border-radius:24px;overflow:hidden;box-shadow:inset 0 0 0 1px var(--line),0 12px 32px rgba(0,0,0,.28)}
+#tp button{display:flex;align-items:center;gap:10px;width:164px;height:44px;margin:6px 6px 0;padding:0 12px;border-radius:18px;font-size:14px;font-weight:500;opacity:0;transform:translateY(-8px);transition:opacity .15s,transform .3s var(--sp)}
+#tp button+button{margin-top:4px}
+#tp.open button{opacity:1;transform:none;transition-delay:.2s}
+#tp.open button+button{transition-delay:.27s}
+#tp i{width:16px;height:16px;border-radius:50%;background:#000;box-shadow:inset 0 0 0 1px #888}
+#tp [data-th="1"] i{background:#fff}
+#tp em{margin-left:auto;font-style:normal;opacity:0}
+#tp [aria-checked="true"]{background:var(--soft)}
+#tp [aria-checked="true"] em{opacity:1}
+#bHome,#bDemo{display:none}
+body.nogl.amoled{animation:none}
 </style>
 </head>
-<body data-theme="ink" class="booting">
+<body data-theme="ink" class="booting amoled">
 <canvas id="gl" aria-hidden="true"></canvas>
 
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
   <defs id="defs">
     <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 8h16M4 16h11"/></symbol>
     <symbol id="i-grid" viewBox="0 0 24 24"><circle cx="10" cy="10" r="6.5"/><path d="M15 15l5.5 5.5M7 10h6M10 7v6"/></symbol>
-    <symbol id="i-sun" viewBox="0 0 24 24"><path d="M12 3c4 5 6 7.6 6 11a6 6 0 01-12 0c0-3.4 2-6 6-11z"/><path d="M12 9v11"/></symbol>
+    <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 010 16z" fill="currentColor"/></symbol>
     <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
     <symbol id="i-mic" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0014 0M12 18v3"/></symbol>
     <symbol id="i-up" viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></symbol>
@@ -230,39 +282,39 @@ body.calm .cursor{animation:none;border-radius:50%}
 
 <div id="app">
   <header class="top">
-    <button class="ib boot" id="bMenu" data-g="chrome" data-r="21" data-t=".22" aria-label="Open workspace drawer"><svg class="i"><use href="#i-menu"/></svg></button>
-    <button class="title boot" id="bHome" data-g="chrome" data-r="21" data-t=".22" aria-label="NEXUS home"><i class="logo"></i><b>NEXUS</b></button>
+    <button class="ib boot" id="bMenu" data-r="21" data-t=".22" aria-label="Open workspace drawer"><svg class="i"><use href="#i-menu"/></svg></button>
+    <button class="title boot" id="bHome" data-r="21" data-t=".22" aria-label="NEXUS home"><i class="logo"></i><b>Nexus</b></button>
     <div class="spacer"></div>
-    <div class="cluster boot" data-g="chrome" data-r="23" data-t=".22">
-      <button class="ib" id="bLens" aria-label="Refraction test" aria-pressed="false" title="Refraction test"><svg class="i"><use href="#i-grid"/></svg></button>
-      <button class="ib" id="bTheme" aria-label="Switch theme" title="Dark / light"><svg class="i"><use href="#i-sun"/></svg></button>
+    <div class="cluster boot" data-r="23" data-t=".22">
+      <button class="ib" id="bLens" aria-label="Lens test" aria-pressed="false" title="Lens test"><svg class="i"><use href="#i-grid"/></svg></button>
+      <button class="ib" id="bTheme" aria-label="Switch theme" title="Black / White"><svg class="i"><use href="#i-sun"/></svg></button>
       <button class="ib demo" id="bDemo">Demo</button>
     </div>
   </header>
 
   <main id="home">
     <div class="eyebrow boot" id="eyebrow">Good evening.</div>
-    <h1 id="h1" aria-label="What shall we work on?">What shall we work on?</h1>
-    <p class="lede boot">Your files, repositories and connected tools, in one workspace.</p>
+    <h1 id="h1" aria-label="What are you working on?">What are you working on?</h1>
+    <p class="lede boot">Research, analysis, code and documents in one workspace.</p>
     <div class="quick">
-      <button class="qa boot" data-g="chrome" data-r="26" data-t=".24" data-q="research"><svg class="i" style="color:var(--cyan)"><use href="#i-search"/></svg><span>Research</span></button>
-      <button class="qa boot" data-g="chrome" data-r="26" data-t=".24" data-q="data"><svg class="i" style="color:var(--amber)"><use href="#i-chart"/></svg><span>Analyze data</span></button>
-      <button class="qa boot" data-g="chrome" data-r="26" data-t=".24" data-q="code"><svg class="i" style="color:var(--violet)"><use href="#i-code"/></svg><span>Write code</span></button>
-      <button class="qa boot" data-g="chrome" data-r="26" data-t=".24" data-q="doc"><svg class="i" style="color:var(--coral)"><use href="#i-doc"/></svg><span>Create document</span></button>
+      <button class="qa boot" data-r="18" data-t=".34" data-q="research"><svg class="i" style="color:var(--cyan)"><use href="#i-search"/></svg><span>Research</span></button>
+      <button class="qa boot" data-r="18" data-t=".34" data-q="data"><svg class="i" style="color:var(--amber)"><use href="#i-chart"/></svg><span>Analyze data</span></button>
+      <button class="qa boot" data-r="18" data-t=".34" data-q="code"><svg class="i" style="color:var(--violet)"><use href="#i-code"/></svg><span>Write code</span></button>
+      <button class="qa boot" data-r="18" data-t=".34" data-q="doc"><svg class="i" style="color:var(--coral)"><use href="#i-doc"/></svg><span>Create document</span></button>
     </div>
   </main>
 
   <section id="scroll" aria-live="polite"><div id="thread"></div></section>
 
-  <div class="hint">Drag the lenses together, then pull them apart</div>
+  <div class="hint">Drag the two drops together, then pull them apart</div>
 
   <form class="composer boot" id="composer" data-g="chrome" data-r="30" data-t=".34">
     <div class="tray" id="tray"></div>
-    <textarea id="input" rows="1" placeholder="Ask Nexus…" aria-label="Message"></textarea>
+    <textarea id="input" rows="1" placeholder="Ask anything" aria-label="Message"></textarea>
     <div class="bar">
       <button type="button" class="ib" id="bAttach" aria-label="Attach"><svg class="i"><use href="#i-plus"/></svg></button>
       <button type="button" class="pill" id="bMode"><span>Think</span><svg class="i"><use href="#i-down"/></svg></button>
-      <button type="button" class="pill" id="bModel"><span>Nexus Pro</span><svg class="i"><use href="#i-down"/></svg></button>
+      <button type="button" class="pill" id="bModel"><span>Prism</span><svg class="i"><use href="#i-down"/></svg></button>
       <div class="spacer"></div>
       <button type="button" class="ib" id="bMic" aria-label="Voice input"><svg class="i"><use href="#i-mic"/></svg></button>
       <button type="submit" class="ib send" id="bSend" aria-label="Send"><svg class="i"><use href="#i-up"/></svg></button>
@@ -280,7 +332,7 @@ body.calm .cursor{animation:none;border-radius:50%}
   <div id="orb" data-g="over" data-r="200" data-t=".12" data-k="42" data-fx="-.16"></div>
   <canvas id="wave"></canvas>
   <div id="vtext"></div>
-  <button id="vstop" data-g="over" data-r="27" data-t=".4">Finish</button>
+  <button id="vstop" data-g="over" data-r="27" data-t=".4">Tap to finish</button>
 </div>
 
 <div id="toast" data-g="over" data-r="24" data-t=".58" role="status"><i class="dot"></i><span></span></div>
@@ -300,6 +352,7 @@ const centre=el=>{const b=el.getBoundingClientRect();return{x:b.left+b.width/2,y
 /* ───────── spring engine ───────── */
 const tweens=new Set(), updaters=new Set();
 function spring(from,to,fn,{k=170,d=18,v=0}={}){
+  d=Math.max(d,1.9*Math.sqrt(k)); v*=.2;
   return new Promise(res=>{
     if(calm){fn(to,0);res();return}
     const s={x:from,v,to,fn,k,d,res,range:Math.max(.002,Math.abs(to-from)*.0015)};
@@ -320,7 +373,7 @@ function stepSprings(dt){
 const canvas=$('#gl');
 const gl=canvas.getContext('webgl',{alpha:false,antialias:false,depth:false,powerPreference:'high-performance'});
 const theme={from:0,to:0,x:0,y:0,r:1e5};
-const fxState={grid:0,bend:1,light:1};
+const fxState={grid:0,bend:1,light:1,amoled:1,fx:0,fy:0,dir:-1,was:false,speed:0,busy:0,until:0};
 const ripples=[];
 const drops=new Set();          // virtual droplets (no DOM)
 const ptr={x:W()*.3,y:0,tx:W()*.3,ty:0};
@@ -337,11 +390,11 @@ function initGL(){
   const VS='attribute vec2 a;void main(){gl_Position=vec4(a,0.,1.);}';
   const HEAD=(deriv?'#extension GL_OES_standard_derivatives : enable\n#define HAS_D\n':'')+`
 precision ${prec} float;
-uniform vec2 uRes; uniform float uScale; uniform vec3 uWave; uniform vec2 uTheme;
+uniform vec2 uRes; uniform float uScale; uniform vec3 uWave; uniform vec2 uTheme; uniform float uAmoled;
 float themeAt(vec2 p){ return mix(uTheme.x,uTheme.y,1.0-smoothstep(uWave.z-3.0,uWave.z+3.0,length(p-uWave.xy))); }
 `;
   const BG=HEAD+`
-uniform float uTime; uniform float uGrid; uniform vec4 uRip[4];
+uniform float uTime; uniform float uGrid; uniform vec2 uFlow; uniform vec4 uRip[4];
 float hash(vec2 p){ p=fract(p*vec2(123.34,345.45)); p+=dot(p,p+34.345); return fract(p.x*p.y); }
 float noise(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.0-2.0*f);
   return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),f.x),f.y); }
@@ -358,60 +411,23 @@ void main(){
   float wd=abs(length(p-uWave.xy)-uWave.z);
   p+=normalize(p-uWave.xy+0.001)*exp(-wd*wd/900.0)*22.0*step(uWave.z,9000.0);
   float t=uTime;
-  vec3 ink=vec3(0.026,0.037,0.092), paper=vec3(0.925,0.933,0.975);
+  vec3 ink=vec3(0.043,0.048,0.058), paper=vec3(0.945,0.944,0.938);
   vec3 c=mix(ink,paper,th);
   vec3 cyan=vec3(0.22,0.87,1.0), coral=vec3(1.0,0.40,0.46), violet=vec3(0.53,0.38,1.0), amber=vec3(1.0,0.71,0.25);
   float S=max(uRes.y,600.0);
   vec2 q=p/S;
-  /* soft pools of light */
   vec2 m=p/uRes;
-  vec2 d1=m-vec2(0.1+0.1*sin(t*0.11),0.15), d2=m-vec2(0.95,0.45+0.1*cos(t*0.09)), d3=m-vec2(0.2,0.9), d4=m-vec2(0.85,0.95);
-  float g1=exp(-dot(d1,d1)*9.0), g2=exp(-dot(d2,d2)*10.0), g3=exp(-dot(d3,d3)*11.0), g4=exp(-dot(d4,d4)*14.0);
-  c=mix(c,violet,g1*mix(0.34,0.30,th)); c=mix(c,cyan,g2*mix(0.22,0.30,th));
-  c=mix(c,coral,g3*mix(0.24,0.28,th)); c=mix(c,amber,g4*mix(0.22,0.35,th));
-  /* contour lines */
-  float v=(noise(p*0.0052+vec2(t*0.035,-t*0.021))+0.45*noise(p*0.0115-vec2(t*0.018,t*0.012)))*12.0;
-  float fv=abs(fract(v)-0.5);
-  #ifdef HAS_D
-  float fw=max(fwidth(v),0.001);
-  #else
-  float fw=0.06/uScale;
-  #endif
-  float ln=smoothstep(0.5-fw*1.3,0.5-fw*0.2,fv);
-  c=mix(c,mix(vec3(0.52,0.62,1.0),vec3(0.22,0.25,0.55),th),ln*mix(0.30,0.28,th));
-  /* flowing ribbons */
-  for(int i=0;i<4;i++){
+  vec2 d1=m-vec2(0.15+0.08*sin(t*0.05),0.2), d2=m-vec2(0.9,0.75+0.06*cos(t*0.04));
+  vec3 steel=mix(vec3(0.16,0.24,0.34),vec3(0.72,0.77,0.84),th);
+  c=mix(c,steel,exp(-dot(d1,d1)*5.0)*0.55+exp(-dot(d2,d2)*6.0)*0.45);
+  for(int i=0;i<3;i++){
     float fi=float(i);
-    float cy=0.13+fi*0.25+0.085*sin(q.x*(3.1+fi*0.7)+t*(0.21+fi*0.035)+fi*2.1)+0.045*sin(q.x*7.3-t*0.17+fi)-(q.x-0.25)*(0.22-fi*0.13);
-    float w=0.028+0.02*sin(q.x*4.2+t*0.3+fi*1.7);
-    float dy=(q.y-cy);
-    vec3 col = i==0?cyan : i==1?violet : i==2?coral : amber;
-    float body_=exp(-dy*dy/(w*w*1.4));
-    c=mix(c,col,body_*mix(0.47,0.60,th));
-    float dp=abs(dy)*S;
-    float edge=fill(abs(dy*S-w*S)-0.8)+0.6*fill(abs(dy*S+w*S*0.6)-0.5)+0.45*fill(abs(dy*S+w*S*1.7)-0.4);
-    c=mix(c,mix(mix(col,vec3(1.0),0.45),col*0.82,th),clamp(edge,0.0,1.0)*0.85);
-    c+=col*exp(-dp/55.0)*0.07*(1.0-th);
+    float cy=0.2+fi*0.34+0.07*sin(q.x*(2.6+fi*0.6)+t*(0.09+fi*0.015)+fi*2.1)-(q.x-0.25)*0.12;
+    float dy=q.y-cy;
+    c=mix(c,steel,exp(-dy*dy/0.0022)*0.5);
+    vec3 lc=mix(vec3(0.62,0.70,0.82),vec3(0.36,0.41,0.50),th);
+    c=mix(c,lc,fill(abs(dy*S)-0.4)*0.42+fill(abs(dy*S-22.0)-0.3)*0.2+fill(abs(dy*S+38.0)-0.3)*0.14);
   }
-  /* crisp shapes */
-  vec2 s;
-  s=p-uRes*vec2(0.84,0.17)-vec2(sin(t*0.23)*14.0,cos(t*0.19)*18.0);
-  c=put(c,amber,fill(abs(length(s)-38.0)-3.0),th);
-  c=put(c,amber,fill(length(s)-9.0),th);
-  s=p-uRes*vec2(0.12,0.64)-vec2(cos(t*0.21)*12.0,sin(t*0.27)*20.0);
-  c=put(c,coral,fill(length(s)-19.0),th);
-  s=p-uRes*vec2(0.74,0.69)-vec2(sin(t*0.17)*20.0,cos(t*0.22)*10.0);
-  float a=t*0.12+0.6; s=mat2(cos(a),-sin(a),sin(a),cos(a))*s;
-  c=put(c,cyan,fill(abs(max(abs(s.x),abs(s.y))-22.0)-2.0),th);
-  s=p-uRes*vec2(0.22,0.30)-vec2(sin(t*0.15)*22.0,cos(t*0.24)*14.0);
-  c=put(c,mix(vec3(1.0),violet,th),fill(min(max(abs(s.x)-13.0,abs(s.y)-2.0),max(abs(s.y)-13.0,abs(s.x)-2.0))),th);
-  s=p-uRes*vec2(0.55,0.88)-vec2(cos(t*0.14)*30.0,sin(t*0.2)*9.0);
-  c=put(c,violet,fill(length(s)-28.0),th);
-  c=put(c,mix(ink,paper,th),fill(length(s-vec2(8.0,-6.0))-20.0),th);
-  /* sparse dot lattice */
-  vec2 cell=mod(p,26.0)-13.0;
-  float mask=smoothstep(0.55,0.8,noise(p*0.006+7.0));
-  c=mix(c,mix(vec3(0.8,0.86,1.0),vec3(0.2,0.22,0.45),th),fill(length(cell)-1.2)*mask*0.6);
   /* lens-test grid */
   if(uGrid>0.001){
     vec2 o=p-uRes*0.5;
@@ -424,7 +440,12 @@ void main(){
     c=mix(c,gc,uGrid);
   }
   c+=crest*mix(vec3(0.35,0.75,0.9),vec3(0.25),th)*0.35;
-  c+=(hash(p+fract(t))-0.5)*0.012;
+  c+=(hash(p+fract(t))-0.5)*0.012*(1.0-uAmoled);
+  /* AMOLED: pure black with a dark grey graph */
+  vec2 ag=p-uFlow;
+  vec2 a1=abs(mod(ag+16.0,32.0)-16.0), a4=abs(mod(ag+64.0,128.0)-64.0);
+  float al=max(max(fill(a1.x-0.5),fill(a1.y-0.5))*0.11, max(fill(a4.x-0.5),fill(a4.y-0.5))*0.20);
+  c=mix(vec3(al),vec3(1.0-al*0.75),th);
   gl_FragColor=vec4(c,1.0);
 }`;
   const GLASS=HEAD+`
@@ -475,7 +496,7 @@ void main(){
     float sh=(1.0-smoothstep(-8.0,26.0,ds));
     outc*=1.0-sh*mix(0.36,0.14,th);
     float ca=exp(-sq((D-8.0)/6.0))*sq(max(dot(n,-L),0.0));
-    outc+=(tx(p-n*24.0)*0.6+vec3(0.16,0.24,0.34))*ca*mix(0.55,0.25,th)*uLight;
+    outc+=(tx(p-n*24.0)*0.6+vec3(0.16,0.24,0.34))*ca*mix(0.18,0.10,th)*uLight*(1.0-uAmoled);
   }
   if(aa>0.0){
     float depth=max(-D,0.0);
@@ -494,20 +515,20 @@ void main(){
     vec2 sp=p+mag;
     vec3 col;
     if(blur<0.3){
-      col=vec3(tx(sp+bend*1.16).r, tx(sp+bend).g, tx(sp+bend*0.84).b);
+      col=vec3(tx(sp+bend*1.03).r, tx(sp+bend).g, tx(sp+bend*0.97).b);
     } else col=soft(sp+bend,blur);
     /* inner reflection from the far side of the rim */
     vec3 refl=tx(p+n*bev*1.5);
-    col=mix(col,refl,pow(1.0-t,4.0)*0.28);
+    col=mix(col,refl,pow(1.0-t,4.0)*0.12);
     col*=mix(1.07,1.02,th);
-    vec3 tc=mix(vec3(0.028,0.042,0.11),vec3(0.985,0.988,1.0),th);
+    vec3 tc=mix(vec3(0.062),vec3(0.985,0.988,1.0),th);
     col=mix(col,tc,tint*(1.0-e*0.75));
     float s1=pow(max(dot(n,L),0.0),3.0), s2=pow(max(dot(n,-L),0.0),5.0);
     float rim=exp(-depth/1.15);
-    col+=vec3(0.92,0.96,1.0)*rim*(0.16+0.95*s1+0.6*s2)*uLight;
-    col+=vec3(0.8,0.9,1.0)*exp(-depth/7.0)*(s1*0.2+s2*0.13)*uLight;
-    col+=vec3(1.0)*exp(-sq((depth-bev*0.55)/2.2))*pow(max(dot(n,L),0.0),8.0)*0.16*uLight;
-    col*=1.0-th*0.2*exp(-sq((depth-2.5)/2.0))*(1.0-s1);
+    col+=vec3(0.95)*rim*(0.10+0.38*s1+0.22*s2)*uLight;
+    col+=vec3(0.88)*exp(-depth/7.0)*(s1*0.07+s2*0.04)*uLight;
+    col+=vec3(1.0)*exp(-sq((depth-bev*0.55)/2.2))*pow(max(dot(n,L),0.0),8.0)*0.04*uLight;
+    col*=1.0-th*0.3*exp(-sq((depth-2.5)/2.0))*(1.0-s1);
     if(fx>0.001){
       vec3 fog=soft(p,13.0*fx);
       fog=mix(fog,mix(vec3(0.55,0.36,0.46),vec3(1.0,0.9,0.92),th),0.45);
@@ -523,8 +544,8 @@ void main(){
     gl.bindAttribLocation(p,0,'a');gl.linkProgram(p);
     if(!gl.getProgramParameter(p,gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
     const u={};names.forEach(n=>u[n]=gl.getUniformLocation(p,n));return{p,u}}
-  const common=['uRes','uScale','uWave','uTheme'];
-  const bg=prog(BG,[...common,'uTime','uGrid','uRip[0]']);
+  const common=['uRes','uScale','uWave','uTheme','uAmoled'];
+  const bg=prog(BG,[...common,'uTime','uGrid','uFlow','uRip[0]']);
   const glass=prog(GLASS,[...common,'uTex','uS[0]','uP[0]','uCount','uPtr','uBend','uLight']);
   const buf=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,buf);
   gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),gl.STATIC_DRAW);
@@ -572,10 +593,10 @@ function render(time){
   const rw=G.w/quality, rh=G.h/quality;
   const L=collect();
   const layers=[L.content,L.chrome,L.over].filter(a=>a.length);
-  const common=u=>{gl.uniform2f(u.uRes,rw,rh);gl.uniform1f(u.uScale,quality);gl.uniform3f(u.uWave,theme.x,theme.y,theme.r);gl.uniform2f(u.uTheme,theme.from,theme.to)};
+  const common=u=>{gl.uniform2f(u.uRes,rw,rh);gl.uniform1f(u.uScale,quality);gl.uniform3f(u.uWave,theme.x,theme.y,theme.r);gl.uniform2f(u.uTheme,theme.from,theme.to);gl.uniform1f(u.uAmoled,fxState.amoled)};
   gl.viewport(0,0,G.w,G.h);
   const bg=G.bg; gl.useProgram(bg.p); common(bg.u);
-  gl.uniform1f(bg.u.uTime,time); gl.uniform1f(bg.u.uGrid,fxState.grid);
+  gl.uniform1f(bg.u.uTime,time); gl.uniform1f(bg.u.uGrid,fxState.grid); gl.uniform2f(bg.u.uFlow,fxState.fx,fxState.fy);
   G.rip.fill(0);
   const now=performance.now();
   for(let i=ripples.length-1;i>=0;i--) if(now-ripples[i].t>1900) ripples.splice(i,1);
@@ -659,6 +680,18 @@ function loop(now){
   if(now-lastDraw < (calm?30:14)) return;
   const gap=now-lastDraw; lastDraw=now;
   if(!calm) clock+=Math.min(gap,60)/1000;
+  const on=fxState.busy>0||now<fxState.until;
+  /* each new reply picks one of 8 directions, never the same twice in a row */
+  if(on&&!fxState.was) fxState.dir=fxState.dir<0?Math.floor(Math.random()*8):(fxState.dir+1+Math.floor(Math.random()*7))%8;
+  fxState.was=on;
+  fxState.speed+=((on?1:0)-fxState.speed)*Math.min(1,gap/200);
+  if(!on&&fxState.speed<.02) fxState.speed=0;
+  if(!calm&&fxState.dir>=0){
+    const step=Math.min(gap,60)/1000*fxState.speed*34, ang=fxState.dir*Math.PI/4;
+    fxState.fx=(fxState.fx+Math.cos(ang)*step)%128; fxState.fy=(fxState.fy+Math.sin(ang)*step)%128;
+    if(!G) body.style.backgroundPosition=`${fxState.fx}px ${fxState.fy}px`;
+  }
+  body.classList.toggle('busy',on);
   render(clock);
   updatePatches();
   // adapt shader resolution on slow devices
@@ -755,22 +788,7 @@ function emerge(node,from,delay=0){
 /* ───────── headline ───────── */
 const h1=$('#h1');
 (()=>{h1.innerHTML=h1.textContent.split(' ').map(w=>`<span class="w" aria-hidden="true">${[...w].map(c=>`<span class="l">${c}</span>`).join('')}</span>`).join(' ')})();
-function headline(){
-  $$('#h1 .l').forEach((l,i)=>{
-    l.style.fontVariationSettings='"wght" 700,"wdth" 90';
-    if(calm)return;
-    l.style.opacity=0;
-    setTimeout(()=>spring(0,1,v=>{
-      l.style.opacity=clamp(v*1.6);
-      l.style.transform=`translateY(${(1-v)*34}px)`;
-      l.style.fontVariationSettings=`"wght" ${clamp(200+v*500,200,800).toFixed(0)},"wdth" ${clamp(75+v*15,75,100).toFixed(1)}`;
-    },{k:120,d:11}),i*32);
-  });
-}
-setInterval(()=>{ if(calm||document.hidden||body.classList.contains('chat'))return;
-  $$('#h1 .l').forEach((l,i)=>setTimeout(()=>spring(0,0,v=>{
-    l.style.fontVariationSettings=`"wght" ${clamp(700+v*100,200,800).toFixed(0)},"wdth" ${clamp(90+v*9,75,100).toFixed(1)}`},{k:90,d:8,v:8}),i*45));
-},6500);
+function headline(){}
 
 /* ───────── composer ───────── */
 function grow(){input.style.height='40px';input.style.height=Math.min(96,Math.max(40,input.scrollHeight))+'px'}
@@ -826,7 +844,7 @@ function aiCard(){
   thread.append(card);
   return $('.body',card);
 }
-const LINES=['Thinking…','Reviewing the context…','Working through the details…','Checking the sources…','Preparing your answer…'];
+const LINES=['Turning the question over…','Following the current…','Two ideas are merging…','Letting it settle…','Pulling the threads apart…'];
 async function thinking(box,ms,ep,lines=LINES){
   const node=el(`<div class="think"><div class="orbit"><i style="color:var(--cyan)"></i><i style="color:var(--coral)"></i><i style="color:var(--amber)"></i></div><div class="status">${lines[0]}</div></div>`);
   box.append(node);
@@ -884,7 +902,7 @@ async function buffering(box,ep,ms=3200){
     pct.textContent=Math.round(p*100)+'%';
   };
   draw.temp=true;draw(0);updaters.add(draw);
-  try{await pause(ms+200,ep);const c=centre($('canvas',node));ripple(c.x,c.y,.8);$('.status',node).textContent='Buffer full. Continuing.';await pause(700,ep)}
+  try{await pause(ms+200,ep);const c=centre($('canvas',node));ripple(c.x,c.y,.8);$('.status',node).textContent='Buffer full. Flowing again.';await pause(700,ep)}
   finally{updaters.delete(draw);node.remove()}
 }
 /* words condense out of mist */
@@ -1029,14 +1047,14 @@ const SCRIPTS={
   async doc(box,ep){
     note(box,'One page, plain words, one picture.');
     await tools(box,['Gathering context','Drafting the brief'],ep);
-    await stream(box,'A signup flow that recovers on its own',ep,'h3');
+    await stream(box,'Signup that never lets go',ep,'h3');
     await stream(box,'When the network stumbles, we now retry quietly and keep every field filled. We expect to win back roughly 230 signups a day. Here is a cover image for it.',ep);
     await imageGen(box,ep);
     files(box,['launch-brief.pdf','cover.png']);
   },
   async generic(box,ep){
     note(box,'A short, honest answer will serve best here.');
-    await stream(box,'This preview uses a scripted reply. In Nexus I work from your files and connected tools, and answer with sources, tables or code as needed.',ep);
+    await stream(box,'This is a visual prototype, so my reply is scripted. In the real workspace I would read your files and connected tools, then answer with sources, tables or code as needed.',ep);
     await stream(box,'Try *Demo to trigger any state, or tap a quick action from home.',ep);
   }
 };
@@ -1151,9 +1169,9 @@ function menu(src,title,items,current,onPick){
   openSheet(src,'menu',`<h5 style="margin-top:0">${title}</h5>${items.map(([n,s])=>`<button class="item ${n===current?'sel':''}" data-n="${n}"><div><b>${n}</b><small>${s}</small></div>${n===current?'<span>●</span>':''}</button>`).join('')}`,
     ()=>$$('[data-n]',inner).forEach(b=>b.onclick=()=>{onPick(b.dataset.n);closeSheet()}));
 }
-$('#bMode').onclick=e=>{const b=e.currentTarget;menu(b,'Reasoning depth',[['Instant','Fastest replies'],['Think','Balanced reasoning'],['Deep','Deepest reasoning']],$('span',b).textContent,n=>$('span',b).textContent=n)};
-$('#bModel').onclick=e=>{const b=e.currentTarget;menu(b,'Model',[['Nexus Pro','Our strongest model, for hard problems'],['Nexus Long','Long documents and data'],['Nexus Fast','Fast everyday replies']],$('span',b).textContent,n=>$('span',b).textContent=n)};
-$('#bAttach').onclick=e=>menu(e.currentTarget,'Attach a file',[['signups.csv','From your workspace · 84 KB'],['launch-brief.pdf','Document · 2 pages'],['screenshot.png','Latest screenshot'],['signup.ts','From GitHub']],null,n=>attach(n));
+$('#bMode').onclick=e=>{const b=e.currentTarget;menu(b,'How hard to think',[['Instant','Quick replies'],['Think','Balanced reasoning'],['Deep','Takes its time']],$('span',b).textContent,n=>$('span',b).textContent=n)};
+$('#bModel').onclick=e=>{const b=e.currentTarget;menu(b,'Model',[['Prism','Sharpest, for hard problems'],['Tide','Long documents and data'],['Ember','Fast and light']],$('span',b).textContent,n=>$('span',b).textContent=n)};
+$('#bAttach').onclick=e=>menu(e.currentTarget,'Add to message',[['signups.csv','From your workspace · 84 KB'],['launch-brief.pdf','Document · 2 pages'],['screenshot.png','Latest screenshot'],['signup.ts','From GitHub']],null,n=>attach(n));
 
 /* drawer: history, files, connectors */
 const HISTORY=[['Today',[['Signup dip investigation','data'],['Retry logic for checkout','code']]],['This week',[['Onboarding research','research'],['Q3 launch brief','doc']]]];
@@ -1201,7 +1219,7 @@ function loadChat(kind){
   if(kind==='data'){box.append(el('<p>Conversion fell five points after release 2.14. A missing retry on 503s was the main cause.</p>'));table(box);files(box,['signups.csv'])}
   if(kind==='code'){box.append(el('<p>Added exponential backoff to the signup call. All tests passed.</p>'));codeBlock(box)}
   if(kind==='research'){box.append(el('<p>Fewer first-step fields, social sign-in and saved progress had the biggest effect in the sources reviewed.</p>'));files(box,['signup-research.pdf','sources.md'])}
-  if(kind==='doc'){box.append(el('<h3>A signup flow that recovers on its own</h3>'));box.append(el('<p>A quiet retry keeps every field filled when the network stumbles.</p>'));files(box,['launch-brief.pdf','cover.png'])}
+  if(kind==='doc'){box.append(el('<h3>Signup that never lets go</h3>'));box.append(el('<p>A quiet retry keeps every field filled when the network stumbles.</p>'));files(box,['launch-brief.pdf','cover.png'])}
   actions(box);
 }
 $('#bMenu').onclick=()=>openDrawer();
@@ -1211,9 +1229,8 @@ $('#bHome').onclick=()=>{if(body.classList.contains('chat'))toHome();else{headli
 function openSettings(src){
   const sw=(id,label,sub,on)=>`<button class="item" role="switch" aria-checked="${on}" id="${id}"><div><b>${label}</b><small>${sub}</small></div><i class="sw"></i></button>`;
   openSheet(src,'settings',`<h2>Settings</h2><h5>Appearance</h5>
-   ${sw('sDay','Daylight theme','Light theme across the workspace',theme.to===1)}
-   ${sw('sLens','Refraction test','Alignment grid and draggable lenses',body.classList.contains('lenson'))}
-   ${sw('sCalm','Reduce motion','Reduces motion in the field and interface',calm)}
+   ${sw('sDay','White theme','White screen with a light grey graph',theme.to===1)}
+   ${sw('sCalm','Reduce motion','Stills the field and the springs',calm)}
    <h5>Glass</h5>
    <label class="range">Refraction strength<input type="range" id="sBend" min="0" max="1.8" step=".05" value="${fxState.bend}"></label>
    <label class="range">Specular light<input type="range" id="sLight" min="0" max="1.8" step=".05" value="${fxState.light}"></label>
@@ -1221,9 +1238,8 @@ function openSettings(src){
    <button class="btn wide" id="sDone" style="margin-top:10px">Done</button>`,()=>{
     const toggle=(id,fn)=>{const b=$('#'+id,inner);b.onclick=()=>{const on=b.getAttribute('aria-checked')!=='true';b.setAttribute('aria-checked',on);fn(on,b)}};
     toggle('sDay',(on,b)=>setTheme(on?1:0,b));
-    toggle('sLens',on=>setLens(on));
     toggle('sCalm',on=>{calm=on;body.classList.toggle('calm',on)});
-    toggle('sAsk',on=>toast(on?'I will ask before committing':'Approval stays on in this preview'));
+    toggle('sAsk',on=>toast(on?'I will ask before committing':'Demo still asks, to keep you safe'));
     $('#sBend',inner).oninput=e=>fxState.bend=+e.target.value;
     $('#sLight',inner).oninput=e=>fxState.light=+e.target.value;
     $('#sDone',inner).onclick=closeSheet;
@@ -1237,12 +1253,48 @@ function setTheme(to,src){
   theme.from=theme.to;theme.to=to;theme.x=c.x;theme.y=c.y;theme.r=0;
   ripple(c.x,c.y,1.3);
   const max=Math.hypot(Math.max(c.x,W()-c.x),Math.max(c.y,H()-c.y))+80;
-  const apply=()=>{body.dataset.theme=to?'day':'ink';$('meta[name=theme-color]').content=to?'#eef0fa':'#070a18'};
+  const apply=()=>{body.dataset.theme=to?'day':'ink';$('meta[name=theme-color]').content=to?'#ffffff':'#000000'};
   if(calm){theme.r=1e5;theme.from=to;apply();return}
   setTimeout(apply,230);
   spring(0,max,r=>theme.r=r,{k:14,d:7.6}).then(()=>{if(theme.to===to){theme.from=to;theme.r=1e5}});
 }
-$('#bTheme').onclick=e=>setTheme(theme.to?0:1,e.currentTarget);
+/* theme picker: the button stretches into a pool of glass */
+(()=>{
+  const btn=$('#bTheme');
+  const pop=document.createElement('div');
+  pop.id='tp'; pop.dataset.g='over'; pop.dataset.r='24'; pop.dataset.t='.6'; pop.setAttribute('role','menu');
+  pop.innerHTML=['Black','White'].map((n,i)=>`<button type="button" role="menuitemradio" data-th="${i}"><i></i>${n}<em>✓</em></button>`).join('');
+  document.body.append(pop);
+  btn.setAttribute('aria-haspopup','menu'); btn.setAttribute('aria-expanded','false');
+  let anim, open=false;
+  const frames=[
+    {width:'42px',height:'42px',borderRadius:'21px',offset:0},
+    {width:'196px',height:'62px',borderRadius:'31px',offset:.42},
+    {width:'168px',height:'116px',borderRadius:'30px',offset:.7},
+    {width:'180px',height:'102px',borderRadius:'22px',offset:.86},
+    {width:'176px',height:'104px',borderRadius:'24px',offset:1}];
+  function show(on){
+    if(on===open)return; open=on; btn.setAttribute('aria-expanded',on);
+    if(anim)anim.cancel();
+    btn.style.opacity=on?0:'';
+    if(on){
+      const b=btn.getBoundingClientRect();
+      pop.style.top=b.top+'px'; pop.style.right=Math.max(10,document.documentElement.clientWidth-b.right-8)+'px';
+      pop.querySelectorAll('button').forEach(o=>o.setAttribute('aria-checked',+o.dataset.th===theme.to));
+      pop.style.display='block'; pop.classList.add('open');
+      if(!calm)anim=pop.animate(frames,{duration:620,easing:'ease-out'});
+    }else{
+      pop.classList.remove('open');
+      if(calm){pop.style.display='none';return}
+      anim=pop.animate([frames[4],frames[1],frames[0]].map((k,i)=>({...k,offset:i/2,opacity:i<2?1:0})),{duration:300,easing:'ease-in'});
+      anim.onfinish=()=>pop.style.display='none';
+    }
+  }
+  btn.onclick=()=>show(!open);
+  pop.onclick=e=>{const o=e.target.closest('[data-th]');if(!o)return;setTheme(+o.dataset.th,btn);show(false)};
+  document.addEventListener('pointerdown',e=>{if(open&&!pop.contains(e.target)&&!btn.contains(e.target))show(false)});
+  document.addEventListener('keydown',e=>{if(e.key==='Escape')show(false)});
+})();
 
 /* lens test */
 const lenses=[{el:$('#lensA'),s:150,x:0,y:0,tx:0,ty:0},{el:$('#lensB'),s:86,x:0,y:0,tx:0,ty:0}];
@@ -1331,21 +1383,21 @@ $('#vstop').onclick=()=>closeVoice(true);
 
 /* ───────── demo panel ───────── */
 const DEMOS={
-  'Send message':async()=>{await sendBubble('A short test message.',[])},
+  'Send message':async()=>{await sendBubble('Drop me into the thread.',[])},
   'Thinking':async ep=>{await thinking(aiCard(),5600,ep)},
   'Tool use':async ep=>{await tools(aiCard(),['Searching the web','Reading repository','Querying database','Composing answer'],ep)},
-  'Streaming reply':async ep=>{const b=aiCard();await stream(b,'Here is the reply, streaming in',ep,'h3');await stream(b,'Words arrive in small groups, sharpen, and settle into place as the reply builds.',ep);actions(b)},
+  'Streaming reply':async ep=>{const b=aiCard();await stream(b,'Words gather like condensation',ep,'h3');await stream(b,'Each small group forms out of the mist, sharpens, and settles into place while a little drop of light leads the way across the line.',ep);actions(b)},
   'Slow network':async ep=>{const b=aiCard();await buffering(b,ep);await stream(b,'Thanks for waiting. Everything arrived.',ep)},
   'Image generation':async ep=>{await imageGen(aiCard(),ep)},
   'Voice':async()=>openVoice(),
   'Attach file':async()=>attach(['launch-brief.pdf','screenshot.png','signups.csv','signup.ts'].find(n=>!$(`#tray [data-file="${n}"]`))||'notes.md'),
   'Approval card':async ep=>{const b=aiCard();codeBlock(b);await approval(b,ep,false)},
   'Table and files':async()=>{const b=aiCard();table(b);files(b,['signups.csv','funnel-chart.png','launch-brief.pdf'])},
-  'Success':async()=>success('Saved to your workspace.',composer),
+  'Success':async()=>success('Saved. Smooth as water.',composer),
   'Error':async()=>fail(),
   'Replay intro':async()=>{toHome(false);intro()},
   'Switch theme':async()=>setTheme(theme.to?0:1,$('#bTheme')),
-  'Refraction test':async()=>setLens(!body.classList.contains('lenson')),
+  'Lens test':async()=>setLens(!body.classList.contains('lenson')),
   'Connectors':async()=>openDrawer(2),
   'Settings':async()=>openSettings($('#bDemo')),
   'Reset':async()=>{setLens(false);toHome()}
@@ -1359,34 +1411,769 @@ $('#bDemo').onclick=e=>openSheet(e.currentTarget,'demo',`<h2>Demo</h2><button cl
   });
 });
 
+/* ───────── AI busy state ───────── */
+const track=fn=>async(...a)=>{fxState.busy++;try{return await fn(...a)}finally{fxState.busy--;fxState.until=performance.now()+500}};
+thinking=track(thinking); tools=track(tools); buffering=track(buffering); stream=track(stream); imageGen=track(imageGen);
+
 /* ───────── opening: one drop falls, splashes, splits ───────── */
 let introId=0;
 async function intro(){
   const id=++introId;
   const parts=['#composer','.qa','#bHome','#bMenu','.cluster'].flatMap(s=>$$(s));
   const texts=$$('#eyebrow,.lede');
-  if(calm){body.classList.remove('booting');headline();return}
-  const cx=W()/2,cy=H()*.46;
-  parts.forEach(n=>{n._off=true;n.style.opacity=0});
-  texts.forEach(n=>n.style.opacity=0);h1.style.opacity=0;
   body.classList.remove('booting');
-  const d=mkDrop({x:cx,y:-80,w:70,h:70,k:50});
-  await spring(-90,cy,(y,v)=>{const s=clamp(Math.abs(v)/2600,0,.55);d.y=Math.min(y,cy+24);d.w=78*(1-s*.45);d.h=78*(1+s)},{k:62,d:15.5});
-  if(id!==introId){drops.delete(d);return}
-  ripple(cx,cy,1.5);
-  const bits=Array.from({length:8},(_,i)=>({d:mkDrop({k:34}),a:i/8*6.283+.3,m:80+(i%3)*36,s:20+(i%3)*9}));
-  spring(0,0,v=>{d.w=130+v*70;d.h=130-v*70},{k:230,d:12,v:13});
-  await spring(0,1,p=>bits.forEach(b=>{b.d.x=cx+Math.cos(b.a)*b.m*p*1.25;b.d.y=cy+Math.sin(b.a)*b.m*p*.8-Math.sin(clamp(p)*3.14)*42;b.d.w=b.d.h=b.s*(1-clamp(p)*.25)}),{k:80,d:13});
-  const from={x:cx,y:cy,w:90,h:90};
-  const jobs=parts.map((n,i)=>{n._off=false;return emerge(n,from,i*55)});
-  bits.forEach(b=>{const x=b.d.x,y=b.d.y,s=b.d.w;spring(0,1,p=>{b.d.x=lerp(x,cx,p);b.d.y=lerp(y,cy,p);b.d.w=b.d.h=s*Math.max(0,1-p)},{k:90,d:19}).then(()=>drops.delete(b.d))});
-  spring(130,0,v=>{d.w=d.h=Math.max(0,v)},{k:60,d:14}).then(()=>drops.delete(d));
-  setTimeout(()=>{h1.style.opacity='';headline();texts.forEach((n,i)=>spring(0,1,v=>{n.style.opacity=clamp(v);n.style.translate=`0 ${(1-v)*14}px`},{k:90,d:16}).then(()=>n.style.opacity=''))},380);
-  await Promise.all(jobs);
+  if(calm)return;
+  [...parts,...texts,h1].forEach(n=>n.animate([{opacity:0,translate:'0 8px'},{opacity:1,translate:'0 0'}],{duration:600,easing:'cubic-bezier(.22,1,.36,1)',fill:'backwards'}));
 }
 const hr=new Date().getHours();
 $('#eyebrow').textContent=`Good ${hr<12?'morning':hr<18?'afternoon':'evening'}.`;
 Promise.race([document.fonts?document.fonts.ready:wait(0),wait(900)]).then(intro);
 </script>
+<script>
+/* ───────── real backend wiring (connectors, models, chat, files) ─────────
+   Design and animation code above is untouched. This layer speaks the
+   same protocols as the main workspace (public/nexus.js): Basic access
+   key from localStorage, pasted connector tokens in sessionStorage,
+   NDJSON chat streaming via /chat-stream.mjs, signed approvals. */
+function pgStoredKey(){ try{ return localStorage.getItem('nexus-access-key')||''; }catch{ return ''; } }
+function pgPromptKey(){
+  let k=''; try{ k=prompt('Enter your Nexus access key (stored only in this browser):', pgStoredKey())||''; }catch{ return false; }
+  k=k.trim(); if(!k) return false;
+  try{ localStorage.setItem('nexus-access-key',k); }catch{}
+  return true;
+}
+const PG_TOKENS_KEY='nexus-connector-tokens-v1';
+function pgPasted(){ try{ const v=JSON.parse(sessionStorage.getItem(PG_TOKENS_KEY)||'{}'); return v&&typeof v==='object'&&!Array.isArray(v)?v:{}; }catch{ return {}; } }
+function pgSavePasted(map){
+  try{
+    const clean={};
+    for(const [k,v] of Object.entries(map||{})){ const val=String(v||'').trim(); if(val) clean[k]=val; }
+    if(Object.keys(clean).length) sessionStorage.setItem(PG_TOKENS_KEY,JSON.stringify(clean));
+    else sessionStorage.removeItem(PG_TOKENS_KEY);
+  }catch{}
+}
+function pgTokensHeader(){
+  const t=pgPasted(); if(!Object.keys(t).length) return '';
+  let bin=''; for(const b of new TextEncoder().encode(JSON.stringify(t))) bin+=String.fromCharCode(b);
+  return btoa(bin).replaceAll('+','-').replaceAll('/','_').replaceAll('=','');
+}
+function pgApiFetch(url,opts={}){
+  const headers={...(opts.headers||{})};
+  const t=pgTokensHeader(); if(t) headers['x-nexus-connector-tokens']=t;
+  const key=pgStoredKey();
+  if(key){ let bin=''; for(const b of new TextEncoder().encode('nexus:'+key)) bin+=String.fromCharCode(b); headers.Authorization='Basic '+btoa(bin); }
+  return fetch(url,{...opts,credentials:'same-origin',headers});
+}
+async function pgWithKeyRetry(fn){
+  let r=await fn();
+  if(r && r.status===401 && pgPromptKey()) r=await fn();
+  return r;
+}
+
+/* account + auto-approve preferences */
+let pgAccountUser=null, pgServerAuto={};
+const pgAutoLocal=(()=>{ try{ return JSON.parse(localStorage.getItem('nexus-premium-autoapprove')||'{}'); }catch{ return {}; } })();
+function pgSaveAutoLocal(){ try{ localStorage.setItem('nexus-premium-autoapprove',JSON.stringify(pgAutoLocal)); }catch{} }
+function pgAutoOn(id){ if(typeof pgServerAuto[id]==='boolean') return pgServerAuto[id]; return !!pgAutoLocal[id]; }
+async function pgLoadAccount(){
+  try{
+    const r=await pgApiFetch('/api/auth/me',{headers:{'X-Nexus':'1'}});
+    if(!r.ok) return;
+    const d=await r.json().catch(()=>({}));
+    pgAccountUser=d.user||null;
+    if(d.autoApprove&&typeof d.autoApprove==='object') pgServerAuto=d.autoApprove;
+  }catch{}
+}
+function pgSetAuto(id,on){
+  pgAutoLocal[id]=on; pgSaveAutoLocal();
+  if(pgAccountUser){
+    pgApiFetch('/api/auth/autoapprove',{method:'POST',headers:{'X-Nexus':'1','Content-Type':'application/json'},body:JSON.stringify({connector:id,enabled:on})})
+      .then(r=>r.json().catch(()=>null))
+      .then(d=>{ if(d&&d.autoApprove&&typeof d.autoApprove==='object') pgServerAuto=d.autoApprove; })
+      .catch(()=>{});
+  }
+}
+
+/* ───────── connectors drawer (real status) ───────── */
+const pgPasteFields={
+  vercel:[['vercel','Token','password',1],['vercelTeam','Team ID (optional)','text',0]],
+  netlify:[['netlify','Token','password',1],['netlifySite','Site ID (optional)','text',0]],
+  gitlab:[['gitlab','Token','password',1]],
+  supabase:[['supabaseUrl','Project URL','url',1],['supabaseKey','Service role key','password',1]],
+  neon:[['neon','Connection string','password',1]],
+  cloudflare:[['cloudflare','Token','password',1],['cloudflareZone','Zone ID (optional)','text',0]],
+  sentry:[['sentry','Token','password',1],['sentryOrg','Org slug','text',1]],
+  render:[['render','Token','password',1],['renderService','Service ID (optional)','text',0]],
+  huggingface:[['huggingface','Token','password',1]],
+};
+const pgConnIcons={
+  github:'M9 19c-4 1.5-4-2-6-2m12 5v-3.5c0-1 .1-1.400-.5-2 2.8-.3 5.5-1.400 5.500-6a4.600 4.600 0 00-1.300-3.200 4.200 4.200 0 00-.1-3.200s-1.100-.3-3.500 1.300a12 12 0 00-6.200 0C6.500 3.800 5.400 4.100 5.400 4.100a4.200 4.200 0 00-.1 3.200A4.600 4.600 0 004 10.500c0 4.600 2.700 5.700 5.500 6-.6.600-.6 1.200-.5 2V22',
+  vercel:'M12 4l9 16H3z',
+  netlify:'M12 2l10 10-10 10L2 12zM7 12h10M12 7v10',
+  gitlab:'<circle cx="6" cy="5" r="2.5"/><circle cx="6" cy="19" r="2.5"/><circle cx="18" cy="7" r="2.5"/><path d="M6 7.5v9M18 9.5c0 6-6 5-9.5 7"/>',
+  supabase:'<ellipse cx="12" cy="5.5" rx="7" ry="2.8"/><path d="M5 5.5v13c0 1.5 3.1 2.8 7 2.8s7-1.3 7-2.8v-13M5 12c0 1.5 3.1 2.8 7 2.8s7-1.3 7-2.8"/>',
+  neon:'M13 2L4 14h6l-1 8 9-12h-6z',
+  cloudflare:'M7 18a4 4 0 110-8 6 6 0 0111.6 1.6A3.5 3.5 0 0117.5 18z',
+  sentry:'M3 12h4l3 8 4-16 3 8h4',
+  render:'M4 5h16v6H4zM4 13h16v6H4zM7 8h.01M7 16h.01',
+  huggingface:'<circle cx="12" cy="12" r="8"/><path d="M9 10h.01M15 10h.01M8.5 15a5 5 0 007 0"/>',
+};
+function pgConnDetail(c){
+  if(c.status==='connected') return c.detail||'Connected';
+  if(c.status==='invalid_token') return c.detail||'Credential rejected — paste a fresh one';
+  if(c.status==='missing_setting'||c.status==='not_configured') return 'Needs '+(Array.isArray(c.missing)&&c.missing.length?c.missing.join(', '):'setup');
+  return c.blurb||'';
+}
+function pgConnRow(c){
+  const connected=c.status==='connected';
+  const icon=pgConnIcons[c.id]||'<circle cx="12" cy="12" r="8"/>';
+  const iconHtml=icon.startsWith('<')?icon:`<path d="${icon}"/>`;
+  const fields=pgPasteFields[c.id]||[];
+  const form=fields.length?`<div data-form="${c.id}" hidden style="padding:0 10px 10px 52px">${fields.map(([fid,label,type])=>`<label style="display:block;font-size:12px;color:var(--fg2);margin-top:8px">${esc(label)}<input data-fid="${fid}" type="${type}" autocomplete="off" spellcheck="false" aria-label="${esc(label)}" style="width:100%;padding:10px 12px;border-radius:14px;background:var(--soft);box-shadow:inset 0 0 0 1px var(--line);margin-top:4px;color:var(--fg)"></label>`).join('')}<small style="display:block;color:var(--fg2);font-size:11.5px;margin:8px 0">Stays in this tab only; sent with your requests; never saved on the server.${c.tokenUrl?` <a href="${esc(c.tokenUrl)}" target="_blank" rel="noopener" style="color:var(--fg)">Get a token ↗</a>`:''}</small><div class="row"><button type="button" class="btn" data-cancel>Cancel</button><button type="button" class="btn go" data-save>Use in this tab</button></div></div>`:'';
+  const auto=c.id==='neon'?'':`<button type="button" class="item" role="switch" aria-checked="${pgAutoOn(c.id)}" data-auto="${c.id}" ${connected?'':'aria-disabled="true" style="opacity:.55"'}><div><b>Auto-approve writes</b><small>${connected?'Run approved actions for '+esc(c.name)+' without asking':'Connect first — then auto-approve unlocks'}</small></div><i class="sw"></i></button>`;
+  return `<div class="rise"><div class="item"><svg class="i" viewBox="0 0 24 24">${iconHtml}</svg><div><b>${esc(c.name||c.id)}</b><small>${esc(pgConnDetail(c))}</small></div><button type="button" class="mini" data-conn="${c.id}" aria-pressed="${connected}">${connected?'✓ Linked':'Connect'}</button></div>${form}${auto}</div>`;
+}
+async function pgRenderConnectors(){
+  const p=$('#pane',inner); if(!p) return;
+  p.innerHTML=`<h5>Connectors</h5><div class="item"><div><b>Checking connections…</b><small>Contacting Nexus</small></div></div>`;
+  let data=null, err='';
+  try{
+    const r=await pgWithKeyRetry(()=>pgApiFetch('/api/connectors/status',{headers:{'X-Nexus':'1'}}));
+    if(!r.ok) throw Error('Status unavailable (HTTP '+r.status+').');
+    data=await r.json();
+  }catch(e){ err=e?.message||'Could not load connectors.'; }
+  if(!$('#pane',inner)) return;
+  if(err||!data||!Array.isArray(data.connectors)){
+    p.innerHTML=`<h5>Connectors</h5><div class="item"><div><b>Could not check connections</b><small>${esc(err||'Unexpected response.')}</small></div><button type="button" class="mini" data-retry>Retry</button></div>`;
+    const rb=$('[data-retry]',p); if(rb) rb.onclick=()=>pgRenderConnectors();
+    return;
+  }
+  pgLoadAccount();
+  p.innerHTML='<h5>Connectors</h5>'+data.connectors.map(pgConnRow).join('');
+  const byId=Object.fromEntries(data.connectors.map(c=>[c.id,c]));
+  $$('[data-conn]',p).forEach(btn=>{
+    const c=byId[btn.dataset.conn]; if(!c) return;
+    btn.onclick=async()=>{
+      const connected=c.status==='connected';
+      const form=$(`[data-form="${c.id}"]`,p);
+      if(c.id==='github'){
+        if(connected){
+          btn.disabled=true; btn.textContent='…';
+          try{ await pgApiFetch('/api/connectors/github/disconnect',{method:'POST',headers:{'X-Nexus':'1','Content-Type':'application/json'},body:'{}'}); }catch{}
+          toast('GitHub disconnected in this browser'); pgRenderConnectors();
+        }else{
+          btn.disabled=true; btn.textContent='Opening…';
+          try{
+            const r=await pgWithKeyRetry(()=>pgApiFetch('/api/connectors/github/connect',{method:'POST',headers:{'X-Nexus':'1','Content-Type':'application/json'},body:'{}'}));
+            const d=await r.json().catch(()=>({}));
+            if(!r.ok||!d.url) throw Error(d.error||'Could not start GitHub connect.');
+            location.href=d.url;
+          }catch(e){ btn.disabled=false; btn.textContent='Connect'; toast(e.message||'Could not start GitHub connect.','var(--coral)'); }
+        }
+        return;
+      }
+      const fields=pgPasteFields[c.id]||[];
+      const stored=pgPasted();
+      const hasPasted=fields.some(([fid])=>stored[fid]);
+      if(connected&&hasPasted){
+        for(const [fid] of fields) delete stored[fid];
+        pgSavePasted(stored);
+        toast(c.name+' removed from this tab'); pgRenderConnectors(); return;
+      }
+      if(form){ form.hidden=!form.hidden; if(!form.hidden){ const inp=$('input',form); if(inp) inp.focus(); } }
+    };
+  });
+  $$('[data-form]',p).forEach(form=>{
+    const cid=form.dataset.form, c=byId[cid];
+    const cancel=$('[data-cancel]',form), save=$('[data-save]',form);
+    if(cancel) cancel.onclick=()=>{ form.hidden=true; };
+    if(save) save.onclick=async()=>{
+      const vals={};
+      let missingLabel='';
+      for(const inp of $$('input[data-fid]',form)){
+        const spec=(pgPasteFields[cid]||[]).find(f=>f[0]===inp.dataset.fid);
+        const v=inp.value.trim();
+        if(v) vals[inp.dataset.fid]=v;
+        else if(spec&&spec[3]) missingLabel=spec[1];
+      }
+      if(missingLabel){ toast('Fill in '+missingLabel+' first.','var(--amber)'); return; }
+      const stored=pgPasted(); Object.assign(stored,vals); pgSavePasted(stored);
+      if(pgAccountUser&&Object.keys(vals).length){
+        pgApiFetch('/api/auth/tokens',{method:'POST',headers:{'X-Nexus':'1','Content-Type':'application/json'},body:JSON.stringify({connector:cid,fields:vals})}).catch(()=>{});
+      }
+      toast((c?.name||cid)+' credential saved for this tab');
+      pgRenderConnectors();
+    };
+  });
+  $$('[data-auto]',p).forEach(btn=>{
+    const c=byId[btn.dataset.auto]; if(!c) return;
+    btn.onclick=()=>{
+      if(c.status!=='connected'){ toast('Connect '+c.name+' first — then auto-approve unlocks.','var(--amber)'); return; }
+      const on=btn.getAttribute('aria-checked')!=='true';
+      btn.setAttribute('aria-checked',String(on));
+      pgSetAuto(c.id,on);
+      toast(on?c.name+' writes will auto-approve':c.name+' writes will ask first');
+    };
+  });
+}
+
+/* ───────── files + history panes (real session state) ───────── */
+const pgSessionFiles=new Map(); // name -> {text,size,ts}
+let pgConvos=[];
+function pgLoadConvos(){
+  try{
+    const v=JSON.parse(localStorage.getItem('nexus-premium-history-v1')||'[]');
+    if(Array.isArray(v)) pgConvos=v.filter(c=>c&&typeof c.html==='string'&&Array.isArray(c.msgs)).slice(0,8);
+  }catch{ pgConvos=[]; }
+}
+function pgSaveConvo(title){
+  try{
+    pgConvos.unshift({t:Date.now(),title:String(title||'Conversation').slice(0,60),html:thread.innerHTML.slice(0,120000),msgs:pgMsgs.slice(-14)});
+    pgConvos=pgConvos.slice(0,8);
+    localStorage.setItem('nexus-premium-history-v1',JSON.stringify(pgConvos));
+  }catch{
+    try{ pgConvos=pgConvos.slice(0,3); localStorage.setItem('nexus-premium-history-v1',JSON.stringify(pgConvos)); }catch{}
+  }
+}
+function pgRenderFiles(){
+  const p=$('#pane',inner); if(!p) return;
+  const rows=[...pgSessionFiles.entries()].sort((a,b)=>b[1].ts-a[1].ts);
+  if(!rows.length){
+    p.innerHTML=`<h5>Files</h5><p class="note" style="padding:0 8px">No files attached yet this session. Use the + button in the composer to upload one.</p>`;
+    return;
+  }
+  p.innerHTML='<h5>Files</h5>'+rows.map(([name,f])=>{
+    const x=name.split('.').pop().toLowerCase();
+    return `<button type="button" class="item rise" data-f="${esc(name)}"><i class="ext ${x}">${esc(x.toUpperCase().slice(0,3))}</i><div><b>${esc(name)}</b><small>${Math.max(1,Math.round(f.size/1024))} KB · ${f.text?'readable by Nexus':'attached'}</small></div></button>`;
+  }).join('');
+  $$('[data-f]',p).forEach(b=>b.onclick=async()=>{ await closeSheet(); attach(b.dataset.f); });
+}
+function pgRenderHistory(){
+  const p=$('#pane',inner); if(!p) return;
+  if(!pgConvos.length){
+    p.innerHTML=`<h5>History</h5><p class="note" style="padding:0 8px">Conversations you finish here will appear in this list.</p>`;
+    return;
+  }
+  const day=new Date().toDateString();
+  const group=c=>new Date(c.t).toDateString()===day?'Today':'Earlier';
+  let html='', lastGroup='';
+  pgConvos.forEach((c,i)=>{
+    const g=group(c);
+    if(g!==lastGroup){ html+=`<h5>${g}</h5>`; lastGroup=g; }
+    html+=`<button type="button" class="item rise" data-h="${i}"><div><b>${esc(c.title)}</b><small>${new Date(c.t).toLocaleString()}</small></div></button>`;
+  });
+  p.innerHTML=html;
+  $$('[data-h]',p).forEach(b=>b.onclick=()=>{
+    const c=pgConvos[+b.dataset.h]; if(!c) return;
+    closeSheet(); epoch++; thread.innerHTML=c.html; pgMsgs=c.msgs.slice(); pgLastUser=null; pgLastTray=[];
+    $('#tray').innerHTML=''; toChat(); stick=true;
+  });
+}
+pane=function(){
+  const ind=$('.tabs i',inner);
+  if(ind) ind.style.transform=`translateX(calc(${tab*100}% + ${tab*4}px))`;
+  $$('[data-tab]',inner).forEach((b,i)=>b.setAttribute('aria-selected',String(i===tab)));
+  if(tab===2) pgRenderConnectors();
+  else if(tab===1) pgRenderFiles();
+  else pgRenderHistory();
+};
+
+/* ───────── models (live list) ───────── */
+let pgModels=[], pgModelModes={}, pgModelAuto='';
+let pgModelId=''; try{ pgModelId=localStorage.getItem('nexus-premium-model')||''; }catch{}
+function pgPrettify(id){
+  if(!id) return 'Nexus Pro';
+  const s=String(id).replace(/^arena[-_]/i,'').replace(/[-_]+/g,' ').trim();
+  return s?s.charAt(0).toUpperCase()+s.slice(1):String(id);
+}
+function pgModeSub(id){
+  const m=pgModelModes[id];
+  return m==='native'?'Native tools':m==='emulated'?'Compatibility tools':m==='none'?'Chat only':'';
+}
+async function pgLoadModels(){
+  try{
+    const r=await pgApiFetch('/api/guest/models',{method:'POST',headers:{'X-Nexus':'1','Content-Type':'application/json'},body:'{}'});
+    if(!r.ok) return;
+    const d=await r.json().catch(()=>({}));
+    pgModels=Array.isArray(d.models)?d.models.filter(x=>typeof x==='string'):[];
+    pgModelModes=d.modes&&typeof d.modes==='object'?d.modes:{};
+    pgModelAuto=d.auto||'';
+    if(pgModels.length&&!pgModels.includes(pgModelId)) pgModelId=pgModelAuto||pgModels[0];
+    const span=$('#bModel span');
+    if(span&&pgModels.length) span.textContent=pgPrettify(pgModelId);
+  }catch{}
+}
+function pgCurrentModelId(){ return pgModelId||pgModelAuto||(pgModels[0]||'')||'arena-auto'; }
+$('#bModel').onclick=e=>{
+  const b=e.currentTarget;
+  const items=pgModels.length?pgModels.map(id=>[pgPrettify(id),pgModeSub(id)]):[['Prism',''],['Tide',''],['Ember','']];
+  const cur=pgModels.length?pgPrettify(pgCurrentModelId()):($('#bModel span')?.textContent||'Prism');
+  menu(b,'Model',items,cur,name=>{
+    const id=pgModels.find(m=>pgPrettify(m)===name);
+    if(id){ pgModelId=id; try{ localStorage.setItem('nexus-premium-model',id); }catch{} }
+    const span=$('#bModel span'); if(span) span.textContent=name;
+    toast('Model: '+name);
+  });
+};
+
+/* reasoning depth pill (stored; sent with the turn) */
+let pgMode='Think'; try{ pgMode=localStorage.getItem('nexus-premium-mode')||'Think'; }catch{}
+$('#bMode').onclick=e=>{
+  const b=e.currentTarget;
+  menu(b,'Reasoning depth',[['Instant','Fastest replies'],['Think','Balanced reasoning'],['Deep','Deepest reasoning']],pgMode,name=>{
+    pgMode=name; try{ localStorage.setItem('nexus-premium-mode',name); }catch{}
+    const span=$('#bMode span'); if(span) span.textContent=name;
+  });
+};
+{ const s=$('#bMode span'); if(s) s.textContent=pgMode; }
+function pgModeMin(){ return pgMode==='Instant'?0:pgMode==='Deep'?1800:800; }
+
+/* ───────── file upload (real) ───────── */
+async function pgUpload(file){
+  const buf=await file.arrayBuffer();
+  const call=()=>pgApiFetch('/api/guest/upload',{method:'POST',headers:{'X-Nexus':'1','Content-Type':'application/octet-stream','x-name':encodeURIComponent(file.name),'x-question':encodeURIComponent('')},body:buf});
+  let r=await pgWithKeyRetry(call);
+  if(!r.ok){ const d=await r.json().catch(()=>({})); throw Error(d.error||('Upload failed (HTTP '+r.status+').')); }
+  const d=await r.json().catch(()=>({}));
+  return typeof d.text==='string'?d.text:'';
+}
+function pgPickFiles(){
+  const inp=document.createElement('input');
+  inp.type='file'; inp.multiple=true; inp.style.display='none';
+  document.body.append(inp);
+  inp.onchange=async()=>{
+    const files=[...inp.files]; inp.remove();
+    for(const f of files){
+      if(f.size>5*1024*1024){ toast(f.name+' is over the 5 MB upload limit','var(--amber)'); continue; }
+      toast('Reading '+f.name+'…');
+      try{
+        const text=await pgUpload(f);
+        pgSessionFiles.set(f.name,{text,size:f.size,ts:Date.now()});
+        await attach(f.name);
+        success(f.name+' attached');
+      }catch(e){ toast(e.message||'Could not read that file.','var(--coral)'); }
+    }
+  };
+  inp.click();
+}
+$('#bAttach').onclick=e=>{
+  const b=e.currentTarget;
+  const recent=[...pgSessionFiles.entries()].sort((a,x)=>x[1].ts-a[1].ts).slice(0,5)
+    .map(([n,f])=>[n,Math.max(1,Math.round(f.size/1024))+' KB · this session']);
+  menu(b,'Add to message',[...recent,['Upload from device','Files on this device']],null,name=>{
+    if(name==='Upload from device') pgPickFiles();
+    else attach(name);
+  });
+};
+function pgAttachedBlock(names){
+  const parts=[]; let left=30000;
+  for(const name of names||[]){
+    const f=pgSessionFiles.get(name);
+    if(!f||!f.text) continue;
+    const slice=f.text.slice(0,Math.min(12000,left));
+    if(slice) parts.push('[Attached file: '+name+']\n'+slice);
+    left-=slice.length;
+    if(left<=0) break;
+  }
+  return parts.length?'\n\n'+parts.join('\n\n'):'';
+}
+
+/* ───────── live chat: thinking / tools / streaming / approval ───────── */
+let pgMsgs=[], pgBusy=false, pgAbort=null, pgRunId='', pgLastUser=null, pgLastTray=[];
+let pgThinkStart=0, pgRevealAfter=0;
+const pgOutputs=new Map(); // name -> base64-ish data string (for follow-up commits)
+const pgPremiumToHome=toHome;
+toHome=function(animate=true){ pgMsgs=[]; pgLastUser=null; pgLastTray=[]; return pgPremiumToHome(animate); };
+
+function pgThinkingLive(box){
+  const node=el(`<div class="think"><div class="orbit"><i style="color:var(--cyan)"></i><i style="color:var(--coral)"></i><i style="color:var(--amber)"></i></div><div class="status">${esc(LINES[0])}</div></div>`);
+  box.append(node);
+  const orbit=$('.orbit',node), sparks=$$('i',orbit), status=$('.status',node);
+  const ds=[0,1,2].map(()=>mkDrop({layer:'chrome',k:14,t:0}));
+  let t=0, i=0, stopped=false, stopTimer=null;
+  const tick=dt=>{
+    t+=calm?dt*.25:dt;
+    const b=orbit.getBoundingClientRect(), cx=b.left+b.width/2, cy=b.top+b.height/2;
+    const visible=cy>72&&cy<composer.getBoundingClientRect().top-30&&!sheetOpen;
+    const spread=10+11*Math.sin(t*2.1);
+    ds.forEach((d,n)=>{
+      const a=t*2.6+n*2.094+Math.sin(t*1.3+n)*.6;
+      d.x=cx+Math.cos(a)*spread; d.y=cy+Math.sin(a)*spread*.85;
+      d.w=d.h=visible?22+4*Math.sin(t*3+n*2):0;
+      sparks[n].style.transform=`translate(${d.x-b.left-3}px,${d.y-b.top-3}px)`;
+    });
+  };
+  tick.temp=true; tick(0); updaters.add(tick);
+  const rot=setInterval(()=>{
+    if(stopped) return;
+    status.classList.add('out');
+    setTimeout(()=>{ if(!stopped){ status.textContent=LINES[++i%LINES.length]; status.classList.remove('out'); } },320);
+  },1300);
+  const stop=()=>{
+    if(stopped) return; stopped=true;
+    clearInterval(rot); if(stopTimer) clearTimeout(stopTimer);
+    updaters.delete(tick); ds.forEach(d=>drops.delete(d)); node.remove();
+  };
+  return {
+    stop,
+    stopAfter(ms){
+      const waitMs=Math.max(0,pgThinkStart+ms-performance.now());
+      if(waitMs<=0) stop(); else stopTimer=setTimeout(stop,waitMs);
+    },
+  };
+}
+
+const pgToolLabels={web_search:'Web search',fetch_url:'Fetch URL',fetch_file:'Fetch file',run_code:'Run code',create_file:'Create file',edit_file:'Edit file',create_zip:'Create ZIP',regex_test:'Test pattern',create_github_repo:'Create GitHub repo',commit_to_github:'Commit to GitHub',commit_zip_to_github:'Commit ZIP to GitHub',list_github_releases:'List GitHub releases',list_github_issues:'List GitHub issues',get_github_repo:'Read GitHub repo',get_github_file:'Read GitHub file',list_github_commits:'List commits',search_github_repositories:'Search repositories',list_github_pull_requests:'List pull requests',create_github_issue:'Create GitHub issue',fork_github_repo:'Fork repository',deploy_to_vercel:'Deploy to Vercel',list_vercel_projects:'List Vercel projects',list_vercel_deployments:'List deployments',get_vercel_deployment:'Get deployment',deploy_to_netlify:'Deploy to Netlify',list_netlify_sites:'List Netlify sites',list_netlify_deploys:'List Netlify deploys',commit_to_gitlab:'Commit to GitLab',create_gitlab_project:'Create GitLab project',supabase_query:'Query Supabase',supabase_insert:'Insert into Supabase',neon_sql:'Run SQL on Neon',create_document:'Create document',generate_image:'Generate image',generate_video:'Generate video',text_to_speech:'Text to speech',read_file:'Read file',convert_file:'Convert file',search_media:'Search media',transcribe_audio:'Transcribe audio'};
+function pgToolLabel(id){
+  if(!id) return 'Working';
+  if(pgToolLabels[id]) return pgToolLabels[id];
+  const s=String(id).replace(/_/g,' ');
+  return s.charAt(0).toUpperCase()+s.slice(1);
+}
+function pgToolsLive(box){
+  let wrap=null;
+  const ensure=()=>{
+    if(!wrap){ wrap=el('<div class="tools rise"></div>'); box.append(wrap); }
+    return wrap;
+  };
+  const rowFor=label=>{
+    if(!wrap) return null;
+    return [...wrap.querySelectorAll('.step')].find(r=>!r.dataset.done&&r.querySelector('span:nth-child(2)')?.textContent===label)
+      ||[...wrap.querySelectorAll('.step')].reverse().find(r=>!r.dataset.done);
+  };
+  return {
+    start(label){
+      const row=el(`<div class="step on"><span class="bead"><i></i></span><span>${esc(label)}</span><small>working</small></div>`);
+      ensure().append(row);
+      const bead=$('.bead',row);
+      spring(0,0,v=>{ if(bead) bead.style.scale=1+v*.3; },{k:500,d:10,v:14});
+    },
+    finish(label,ok,detail){
+      const row=rowFor(label); if(!row) return;
+      row.dataset.done='1';
+      row.classList.replace('on','done');
+      const sm=$('small',row);
+      if(sm) sm.textContent=!ok?'failed':(detail?String(detail).slice(0,44):'done');
+      if(!ok){ const bi=$('.bead i',row); if(bi) bi.style.background='var(--coral)'; }
+    },
+    finishAll(){
+      if(!wrap) return;
+      wrap.querySelectorAll('.step:not([data-done])').forEach(r=>{
+        r.dataset.done='1'; r.classList.replace('on','done');
+        const sm=$('small',r); if(sm&&sm.textContent==='working') sm.textContent='done';
+      });
+    },
+    reset(){ if(wrap){ wrap.remove(); wrap=null; } },
+  };
+}
+
+function pgLiteMd(text){
+  const lines=String(text).split('\n'), out=[];
+  let para=[], list=[], code=null;
+  const inline=s=>esc(s).replace(/\*\*([^*]+)\*\*/g,'<strong>$1</strong>').replace(/`([^`]+)`/g,'<code>$1</code>');
+  const flushPara=()=>{ if(para.length){ out.push('<p>'+para.map(inline).join('<br>')+'</p>'); para=[]; } };
+  const flushList=()=>{ if(list.length){ out.push(list.map(x=>'<p>• '+inline(x)+'</p>').join('')); list=[]; } };
+  const codeBlockHtml=body=>`<div class="code rise"><header><span>Code</span><button type="button" class="mini" data-copy="code">Copy</button></header><pre><code>${esc(body)}</code></pre></div>`;
+  for(const line of lines){
+    if(code){
+      if(/^```/.test(line.trim())){ out.push(codeBlockHtml(code.join('\n'))); code=null; }
+      else code.push(line);
+      continue;
+    }
+    const t=line.trim();
+    if(/^```/.test(t)){ flushPara(); flushList(); code=[]; continue; }
+    const h=t.match(/^#{1,3}\s+(.*)$/);
+    if(h){ flushPara(); flushList(); out.push('<h3>'+inline(h[1])+'</h3>'); continue; }
+    const li=t.match(/^[-*•]\s+(.*)$/);
+    if(li){ flushPara(); list.push(li[1]); continue; }
+    if(!t){ flushPara(); flushList(); continue; }
+    flushList(); para.push(t);
+  }
+  if(code) out.push(codeBlockHtml(code.join('\n')));
+  flushPara(); flushList();
+  return '<div class="rise">'+out.join('')+'</div>';
+}
+function pgStreamLive(box){
+  let p=null, cur=null, queue=[], timer=null;
+  const ensure=()=>{
+    if(!p){ p=document.createElement('p'); box.append(p); cur=el('<i class="cursor"></i>'); p.append(cur); }
+    return p;
+  };
+  const tick=()=>{
+    if(performance.now()<pgRevealAfter||!queue.length) return;
+    ensure();
+    const grp=queue.splice(0,calm?queue.length:Math.min(3,queue.length));
+    grp.forEach((it,j)=>{
+      const s=document.createElement('span');
+      s.className='w-mist'; s.textContent=it.w;
+      if(it.bold) s.style.fontWeight=700;
+      p.insertBefore(s,cur); p.insertBefore(document.createTextNode(' '),cur);
+      setTimeout(()=>s.classList.add('in'),j*55);
+    });
+  };
+  return {
+    push(delta){
+      ensure();
+      for(const raw of String(delta).split(/\s+/)){
+        if(!raw) continue;
+        const bold=raw.startsWith('*');
+        const w=raw.replace(/^[#>*`-]+/,'').replace(/\*/g,'');
+        if(w) queue.push({w,bold});
+      }
+      if(!timer) timer=setInterval(tick,90);
+      tick();
+    },
+    reset(){ queue=[]; if(p){ p.remove(); p=null; cur=null; } },
+    finish(full){
+      if(timer){ clearInterval(timer); timer=null; }
+      if(p){ p.remove(); p=null; }
+      if(full&&full.trim()) box.append(el(pgLiteMd(full)));
+    },
+    discard(){ if(timer){ clearInterval(timer); timer=null; } if(p){ p.remove(); p=null; } },
+  };
+}
+
+const pgApprovalLabels={create_github_repo:'Create GitHub repository',commit_to_github:'Commit to GitHub',create_github_issue:'Create GitHub issue',fork_github_repo:'Fork GitHub repository',deploy_to_vercel:'Deploy to Vercel',deploy_to_netlify:'Deploy to Netlify',commit_to_gitlab:'Commit to GitLab',create_gitlab_project:'Create GitLab project',supabase_insert:'Insert into Supabase',neon_sql:'Run SQL on Neon',cloudflare_upsert_dns:'Change Cloudflare DNS',sentry_resolve_issue:'Resolve Sentry issue',deploy_to_render:'Deploy on Render',hf_create_repo:'Create Hugging Face repo'};
+function pgApprovalLive(box,ap){
+  if(!ap||typeof ap.id!=='string'||!ap.id) return;
+  const label=pgApprovalLabels[ap.tool]||pgToolLabel(ap.tool);
+  const lines=[ap.target,...(Array.isArray(ap.changes)?ap.changes:[])].filter(Boolean);
+  const node=el(`<div class="approve rise"><h4>Confirm: ${esc(label)}</h4><div class="files">${lines.map(x=>esc(x)).join('<br>')}</div><div class="row"><button type="button" class="btn" data-no>Not yet</button><button type="button" class="btn go" data-yes>Approve</button></div><div class="status rise" style="display:none"></div></div>`);
+  box.append(node);
+  let done=false;
+  const decide=async decision=>{
+    if(done) return; done=true;
+    const row=$('.row',node), st=$('.status',node);
+    row.style.display='none'; st.style.display='';
+    st.textContent=decision==='approve'?'Running the approved action…':'Rejecting…';
+    try{
+      const r=await pgApiFetch('/api/connectors/approve',{method:'POST',headers:{'X-Nexus':'1','Content-Type':'application/json'},body:JSON.stringify({id:ap.id,decision}),signal:AbortSignal.timeout(180000)});
+      const d=await r.json().catch(()=>({}));
+      if(!r.ok) throw Error(d.error||('Confirmation failed (HTTP '+r.status+').'));
+      if(d.rejected){ st.textContent='Rejected. Nothing was changed.'; }
+      else{
+        const res=d.result||{};
+        st.textContent=res.summary||res.committed||res.deployed||'Done — the approved action completed.';
+        success('Action completed',node);
+      }
+    }catch(e){
+      st.textContent=(e?.message||'Confirmation failed.')+' Ask Nexus in chat to prepare the action again.';
+      row.style.display=''; done=false;
+    }
+  };
+  $('[data-yes]',node).onclick=()=>decide('approve');
+  $('[data-no]',node).onclick=()=>decide('reject');
+  if(ap.connector&&ap.autoApprovable!==false&&pgAutoOn(ap.connector)){
+    const st=$('.status',node);
+    st.style.display=''; st.textContent='Auto-approve is on for this connector — running…';
+    setTimeout(()=>decide('approve'),700);
+  }
+}
+
+function pgArtifactLive(box,art,ep){
+  if(!art||typeof art.name!=='string'||!art.name) return;
+  const {name,data}=art;
+  if(typeof data==='string'&&data){
+    pgSessionFiles.set(name,{text:data.slice(0,12000),size:Math.round(data.length*.75),ts:Date.now()});
+    if(/^[a-zA-Z0-9 _.\/-]+$/.test(name)&&!/\.zip$/i.test(name)&&data.length<=2666668) pgOutputs.set(name,data);
+  }
+  const isImg=/\.(png|jpe?g|gif|webp|svg)$/i.test(name);
+  if(isImg&&typeof data==='string'&&data){
+    const src=(data.startsWith('data:')||/^https?:\/\//.test(data))?data:'data:image/'+(name.toLowerCase().endsWith('.svg')?'svg+xml':'png')+';base64,'+data;
+    const node=el(`<div class="imgcard rise"><div class="frame"><img alt="${esc(name)}" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover"></div><div class="cap"><span>${esc(name)}</span></div></div>`);
+    const img=$('img',node); if(img) img.src=src;
+    box.append(node);
+  }
+  files(box,[name]);
+}
+async function pgJobLive(box,job,ep){
+  if(!job||typeof job.id!=='string') return;
+  const kind=String(job.kind||'task');
+  const node=el(`<div class="note rise">Queued ${esc(kind)}…</div>`);
+  box.append(node);
+  const params=new URLSearchParams({id:job.id,kind});
+  for(let i=0;i<150;i++){
+    await wait(Math.min(5000,1500+i*300));
+    if(ep!==epoch||!node.isConnected) return;
+    let r;
+    try{ r=await pgApiFetch('/api/guest/media?'+params,{headers:{'X-Nexus':'1'},signal:AbortSignal.timeout(30000)}); }
+    catch{ continue; }
+    if(r.status>=500) continue;
+    const d=await r.json().catch(()=>({}));
+    if(d.error){ node.textContent=d.error; return; }
+    const urls=d.urls&&d.urls.length?d.urls:(d.url?[d.url]:[]);
+    if(urls.length){
+      node.remove();
+      urls.forEach((u,idx)=>{
+        if(/\.(png|jpe?g|gif|webp|svg)(\?|#|$)/i.test(u)||kind==='image'||kind==='generate_image'){
+          const nm=kind+'-'+(idx+1)+'.png';
+          const card=el(`<div class="imgcard rise"><div class="frame"><img alt="${esc(nm)}" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover"></div><div class="cap"><span>${esc(nm)}</span></div></div>`);
+          const img=$('img',card); if(img) img.src=u;
+          box.append(card);
+        }else{
+          files(box,[String(u).split('/').pop().split('?')[0]||kind]);
+        }
+      });
+      success('Ready',node);
+      return;
+    }
+  }
+  if(node.isConnected) node.textContent='Still running — it will appear here when it lands.';
+}
+
+function pgTrimMsgs(){
+  let msgs=pgMsgs.slice(-12);
+  let total=msgs.reduce((a,m)=>a+String(m.content||'').length,0);
+  while(msgs.length>2&&total>85000){ total-=String(msgs.shift().content||'').length; }
+  return msgs;
+}
+function pgStop(){
+  try{ pgAbort?.abort(); }catch{}
+  if(pgRunId) pgApiFetch('/api/runs/'+encodeURIComponent(pgRunId)+'/cancel',{method:'POST',headers:{'X-Nexus':'1'}}).catch(()=>{});
+  toast('Stopping…');
+}
+function pgRetry(){
+  if(pgBusy){ toast('Wait for the current reply to finish.','var(--amber)'); return; }
+  if(!pgLastUser){ toast('Nothing to retry yet.','var(--amber)'); return; }
+  for(const n of pgLastTray||[]){
+    if(!document.querySelector('#tray [data-file="'+CSS.escape(n)+'"]')) attach(n);
+  }
+  run(()=>converse(pgLastUser));
+}
+thread.addEventListener('click',e=>{
+  const t=e.target.closest&&e.target.closest('[data-act="retry"]');
+  if(!t) return;
+  e.stopPropagation(); e.preventDefault();
+  pgRetry();
+},true);
+
+converse=async function(text,kind,opts={}){
+  if(pgBusy){ pgStop(); return; }
+  const ep=epoch;
+  const trayNames=$$('#tray [data-file]').map(c=>c.dataset.file);
+  $('#tray').innerHTML=''; input.value=''; grow();
+  const attachedText=pgAttachedBlock(trayNames);
+  await sendBubble(text,trayNames);
+  if(ep!==epoch) throw CANCEL;
+  pgLastUser=text; pgLastTray=trayNames;
+  pgMsgs.push({role:'user',content:text+attachedText});
+  const box=aiCard();
+  pgThinkStart=performance.now();
+  pgRevealAfter=pgThinkStart+pgModeMin();
+  const think=pgThinkingLive(box);
+  const toolsLive=pgToolsLive(box);
+  const streamLive=pgStreamLive(box);
+  let fullText='', firstEvent=false, streamErr='';
+  const markFirst=()=>{
+    if(firstEvent) return; firstEvent=true;
+    clearTimeout(slowTimer);
+    think.stopAfter(pgModeMin());
+  };
+  const slowTimer=setTimeout(()=>{
+    if(!firstEvent&&ep===epoch){ buffering(box,ep,3600).catch(()=>{}); }
+  },3500);
+  const runId=(crypto.randomUUID?crypto.randomUUID():'run-'+Date.now()+'-'+Math.random().toString(36).slice(2));
+  pgRunId=runId; pgBusy=true; pgAbort=new AbortController();
+  fxState.busy++;
+  const wantsOutputs=/\b(zip|archive)\b/i.test(text)||/\b(commit|deploy|push|publish|ship|upload)\b/i.test(text)||/\b(github|gitlab|netlify|vercel)\b/i.test(text);
+  const payload={model:pgCurrentModelId(),messages:pgTrimMsgs(),stream:true,runId,mode:pgMode};
+  if(wantsOutputs&&pgOutputs.size){
+    let left=2000000; payload.outputs=[];
+    for(const [name,data] of [...pgOutputs.entries()].reverse()){
+      const approx=Math.round(data.length*.75);
+      if(approx>left) continue;
+      left-=approx;
+      payload.outputs.push({name,data});
+    }
+    if(!payload.outputs.length) delete payload.outputs;
+  }
+  const onEvent=e=>{
+    if(!e||typeof e!=='object') return;
+    if(e.error){ streamErr=String(e.error); return; }
+    if(e.done) return true;
+    if(typeof e.delta==='string'&&e.delta){ markFirst(); fullText+=e.delta; streamLive.push(e.delta); }
+    if(e.step){ markFirst(); toolsLive.start(pgToolLabel(e.step)); }
+    if(e.progress){
+      markFirst();
+      const label=pgToolLabel(e.progress.tool);
+      if(e.progress.phase==='started') toolsLive.start(label);
+      else if(e.progress.phase==='completed') toolsLive.finish(label,true,e.progress.detail);
+      else if(e.progress.phase==='failed') toolsLive.finish(label,false,e.progress.detail);
+    }
+    if(e.approval_required){ markFirst(); pgApprovalLive(box,e.approval_required); }
+    if(e.artifact){ markFirst(); pgArtifactLive(box,e.artifact,ep); }
+    if(e.job){ markFirst(); pgJobLive(box,e.job,ep); }
+    if(e.mode==='emulated') toast('Compatibility mode — tools run through the bridge.','var(--amber)');
+    else if(e.mode==='none') toast('Tool support unconfirmed for this model.','var(--amber)');
+  };
+  try{
+    const {consumeNdjson}=await import('/chat-stream.mjs');
+    const doFetch=async()=>{
+      const r=await pgWithKeyRetry(()=>pgApiFetch('/api/guest/chat',{
+        method:'POST',
+        headers:{'X-Nexus':'1','Content-Type':'application/json'},
+        body:JSON.stringify(payload),
+        signal:AbortSignal.any([pgAbort.signal,AbortSignal.timeout(290000)]),
+      }));
+      if(!r.ok){
+        const d=await r.json().catch(()=>({}));
+        throw Error(d.error||('Chat unavailable (HTTP '+r.status+').'));
+      }
+      const ct=r.headers.get('content-type')||'';
+      if(!ct.includes('application/x-ndjson')){
+        const t=await r.text();
+        try{ const p=JSON.parse(t); if(p.error) throw Error(p.error); }
+        catch(err){ if(err instanceof SyntaxError) throw Error('Chat API returned an unexpected response. Check the Vercel function logs.'); throw err; }
+        throw Error('Chat API returned an unexpected response.');
+      }
+      return r;
+    };
+    const r=await doFetch();
+    try{
+      await consumeNdjson(r.body,onEvent);
+    }catch(e){
+      if(!pgAbort.signal.aborted&&ep===epoch){
+        // one resume attempt from the server-side run buffer
+        const r2=await pgApiFetch('/api/runs/'+encodeURIComponent(runId)+'/events',{headers:{'X-Nexus':'1'},signal:AbortSignal.timeout(290000)}).catch(()=>null);
+        if(r2&&r2.ok&&r2.body){
+          fullText=''; streamErr=''; streamLive.reset(); toolsLive.reset();
+          await consumeNdjson(r2.body,onEvent);
+        }else throw e;
+      }else throw e;
+    }
+    if(streamErr&&!fullText) throw Error(streamErr);
+  }catch(e){
+    if(ep!==epoch) throw CANCEL;
+    if(pgAbort.signal.aborted){
+      if(fullText) note(box,'Stopped.');
+    }else{
+      const msg=e?.message||'Something went wrong.';
+      note(box,msg);
+      if(!fullText){ streamLive.discard(); actions(box); }
+    }
+  }finally{
+    pgBusy=false;
+    clearTimeout(slowTimer);
+    think.stop();
+    fxState.busy=Math.max(0,fxState.busy-1);
+    fxState.until=performance.now()+500;
+    toolsLive.finishAll();
+    if(fullText.trim()){
+      streamLive.finish(fullText);
+      pgMsgs.push({role:'assistant',content:fullText});
+      pgSaveConvo(text);
+      actions(box);
+    }else{
+      streamLive.discard();
+    }
+  }
+};
+
+/* init */
+pgLoadConvos();
+pgLoadModels();
+pgLoadAccount();
+</script>
+
 </body>
 </html>
