@@ -376,3 +376,79 @@ test("two widgets on one page keep their own send context", () => {
   assert.deepEqual(a, ["one"]);
   assert.deepEqual(b, ["two"]);
 });
+
+/* ── calculator: it has to compute, safely ─────────────────────────────── */
+
+const { evaluateExpression } = await import("../public/widgets.mjs");
+
+test("the calculator evaluator does arithmetic, functions and input names", () => {
+  assert.equal(evaluateExpression("cash/burn", { cash: 40000, burn: 5000 }), 8);
+  assert.equal(evaluateExpression("(a+b)*2", { a: 3, b: 7 }), 20);
+  assert.equal(evaluateExpression("-a + b^2", { a: 4, b: 3 }), 5);
+  assert.equal(evaluateExpression("max(a, b)*2", { a: 3, b: 7 }), 14);
+  assert.equal(evaluateExpression("round(10/3, 2)", {}), 3.33);
+  assert.equal(evaluateExpression("sqrt(81) % 5", {}), 4);
+});
+
+test("the calculator evaluator refuses anything that is not a formula", () => {
+  // no statements, no calls outside the list, no unknown names, no divide by zero
+  for (const bad of ["alert(1)", "a; b", "a()", "(1+2", "1/0", "eval('1')", "window.location", ""]) {
+    assert.throws(() => evaluateExpression(bad, { a: 1, b: 2 }), /invalid formula/, `${bad} should be refused`);
+  }
+});
+
+test("a calculator recomputes outputs and bars as the inputs move", () => {
+  const node = renderWidget(FIXTURES.calculator, { send() {} });
+  const values = () => [...node.querySelectorAll(".nxw-calc-line b")].map((b) => b.textContent);
+  assert.deepEqual(values(), ["8 months", "60,000"]);
+  assert.equal(node.querySelectorAll(".nxw-calc-bar").length, 2);
+
+  const slider = node.querySelector("input[type=range]");
+  slider.value = "10000";
+  slider.dispatchEvent(new window.Event("input", { bubbles: true }));
+  assert.deepEqual(values(), ["4 months", "120,000"], "doubling the burn halves the runway");
+
+  const cash = node.querySelector("input[type=number]");
+  cash.value = "20000";
+  cash.dispatchEvent(new window.Event("input", { bubbles: true }));
+  assert.deepEqual(values(), ["2 months", "120,000"]);
+
+  const readouts = [...node.querySelectorAll(".nxw-calc-read")].map((n) => n.textContent);
+  assert.ok(readouts.includes("10,000"), `the slider mirrors its own value (saw ${readouts.join(" / ")})`);
+});
+
+test("a broken formula shows a dash instead of a wrong number", () => {
+  const node = renderWidget(
+    { type: "calculator", inputs: [{ key: "a", label: "A", value: 1 }], outputs: [{ label: "Boom", formula: "a/0" }] },
+    { send() {} },
+  );
+  assert.equal(node.querySelector(".nxw-calc-line b").textContent, "—");
+  assert.match(node.querySelector(".nxw-calc-line").className, /is-error/);
+});
+
+/* ── dashboard: honest by construction ────────────────────────────────── */
+
+test("a dashboard never implies a baseline it was not given", () => {
+  const node = renderWidget(FIXTURES.dashboard, { send() {} });
+  const deltas = [...node.querySelectorAll(".nxw-kpi-delta")].map((d) => d.textContent);
+  assert.deepEqual(deltas, ["+12 vs last month", "+4 — no baseline given"]);
+  assert.match(node.querySelectorAll(".nxw-kpi-delta")[1].className, /muted/);
+  assert.equal(node.querySelectorAll(".nxw-kpi").length, 2);
+  assert.equal(node.querySelectorAll(".nxw-spark-dot").length, 5, "one dot per point");
+  assert.equal(node.querySelectorAll(".nxw-dash-table tbody tr").length, 2);
+});
+
+test("a dashboard survives having only one of its three parts", () => {
+  const kpiOnly = renderWidget({ type: "dashboard", kpis: [{ label: "A", value: 1 }] }, { send() {} });
+  assert.equal(kpiOnly.querySelectorAll(".nxw-kpi").length, 1);
+  assert.equal(kpiOnly.querySelector(".nxw-spark"), null);
+  const trendOnly = renderWidget({ type: "dashboard", trend: { values: [1, 2, 3] } }, { send() {} });
+  assert.ok(trendOnly.querySelector(".nxw-spark"));
+  assert.equal(trendOnly.querySelectorAll(".nxw-kpi").length, 0);
+});
+
+test("both new widgets are in the catalogue the prompt is generated from", async () => {
+  const { WIDGET_NAMES } = await import("../public/widgets-schema.mjs");
+  assert.equal(WIDGET_NAMES.length, 36);
+  for (const name of ["calculator", "dashboard"]) assert.ok(WIDGET_NAMES.includes(name), `${name} missing`);
+});

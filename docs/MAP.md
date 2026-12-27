@@ -194,6 +194,17 @@ canvas. It is one shot per mount, `aria-hidden`, skipped entirely under
 still says "Perfect — every answer correct." so the result never depends on the
 animation. Any wrong answer gets the recap and no confetti.
 
+Two more natives joined the set, both of which the doctrine used to route to a
+miniapp. **`calculator`** takes up to twelve inputs (number, slider, select,
+toggle) and recomputes up to eight outputs plus a bar breakdown on every change,
+with no model turn: formulas run through a recursive-descent evaluator
+(`evaluateExpression`) over `+ - * / % ^`, parentheses and a short function list —
+never `eval`/`new Function`, so a formula cannot smuggle code, and anything it
+cannot parse renders "—" instead of a wrong number. **`dashboard`** puts up to six
+KPI cards, one trend line and a compact table in a single card; a delta is only
+shown against a stated baseline, and without one the card reads "— no baseline
+given" rather than implying a comparison. 36 widget types now.
+
 Two tables grew a spine. `sheet` sorts by column (ascending → descending → as
 entered, numeric-aware and stable) by moving the existing `<tr>` nodes, so a
 half-typed cell is never lost; a filter box narrows rows, totals follow what is

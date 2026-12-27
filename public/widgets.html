@@ -62,6 +62,8 @@ const GROUPS = [
     { type: "conceptmap", nodes: [{ id: "mcp", label: "MCP" }, { id: "tools", label: "Tools" }, { id: "res", label: "Resources" }, { id: "ui", label: "UI apps" }], edges: [["mcp", "tools", "exposes"], ["mcp", "res", "reads"], ["tools", "ui", "renders"]] },
   ]],
   ["Data", [
+    { type: "dashboard", title: "This week", kpis: [{ label: "MRR", value: 12400, unit: "USD", delta: 12, baseline: "vs last month" }, { label: "Signups", value: 310, delta: 4 }, { label: "Churn", value: 1.8, unit: "%", delta: -0.3, baseline: "vs last month" }], trend: { label: "MRR", values: [9200, 9800, 10400, 11900, 12400, 13100] }, table: { columns: ["Source", "Signups", "Conv."], rows: [["Organic", "120", "4.1%"], ["Referral", "44", "9.2%"], ["Paid", "86", "2.4%"]] } },
+    { type: "calculator", title: "Runway", inputs: [{ key: "cash", label: "Cash in bank", value: 40000, unit: "USD" }, { key: "burn", label: "Monthly burn", type: "slider", value: 5000, min: 1000, max: 20000, step: 500 }, { key: "plan", label: "Plan", type: "select", options: ["Basic", "Plus"] }, { key: "annual", label: "Annual billing", type: "toggle" }], outputs: [{ label: "Runway", formula: "cash/burn", unit: "months", decimals: 1 }, { label: "Annual burn", formula: "burn*12" }], breakdown: [{ label: "Payroll", formula: "burn*0.6" }, { label: "Infra", formula: "burn*0.15" }, { label: "Tooling", formula: "burn*0.08" }] },
     { type: "chart", title: "Signups this week", kind: "bar", versus: true, categories: ["Mon", "Tue", "Wed", "Thu", "Fri"], series: [{ name: "Visits", values: [4812, 4690, 4903, 5010, 4755] }, { name: "Signups", values: [612, 598, 371, 356, 388] }] },
     { type: "compare", title: "Hosting", columns: [{ name: "Vercel" }, { name: "Netlify" }], rows: [{ label: "Edge functions", values: ["yes", "yes"] }, { label: "Free tier", values: ["hobby, no commercial", "100 GB"] }, { label: "Price", values: ["$20/mo", "$19/mo"] }] },
     { type: "sheet", title: "Monthly costs", columns: ["Item", "Cost"], rows: [["Domain", "12"], ["Hosting", "20"], ["Database", "19"]] },
@@ -101,6 +103,7 @@ const TREE = [
 const CHARTS = [
   { kind: "line", versus: true, title: "Traffic, one week apart", categories: DAYS, series: pair([4812, 4690, 4903, 5010, 4755, 3120, 2870], [4210, 4402, 4610, 4380, 4905, 3410, 3010]) },
   { kind: "area", title: "Storage used", categories: DAYS, series: [{ name: "GB", values: [42, 48, 51, 58, 61, 66, 72] }] },
+  { kind: "hbar", title: "Where the sessions came from", categories: ["Organic search — long-tail queries", "Product-led referrals", "Docs and tutorials", "Paid social", "Partnerships"], series: [{ name: "Sessions", values: [4820, 2410, 1980, 860, 610] }] },
   { kind: "bar", title: "Queue depth by hour", categories: ["09", "10", "11", "12", "13", "14"], series: [{ name: "Jobs", values: [12, 28, 41, 33, 19, 9] }] },
   { kind: "stackedBar", title: "Where the time goes", categories: DAYS, series: [{ name: "Build", values: [3, 4, 2, 5, 3, 1, 0] }, { name: "Review", values: [2, 1, 2, 2, 1, 0, 0] }, { name: "Writing", values: [4, 3, 5, 2, 4, 2, 1] }] },
   { kind: "pie", title: "Run outcomes", categories: ["Done", "Failed", "Cancelled", "Queued"], series: [{ name: "Runs", values: [412, 38, 21, 9] }], palette: "aurora" },

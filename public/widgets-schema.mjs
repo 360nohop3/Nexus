@@ -175,6 +175,16 @@ export const WIDGET_TYPES = {
     purpose: "Run recap: what ran, what it produced, in order.",
     fields: ["title", "steps", "note"],
   },
+  calculator: {
+    send: false,
+    purpose: "Reactive calculator: inputs (number, slider, select, toggle) recompute outputs and a bar breakdown in place, with no model turn and no eval.",
+    fields: ["title", "inputs", "outputs", "breakdown", "note"],
+  },
+  dashboard: {
+    send: false,
+    purpose: "KPI dashboard in one card: up to six metric cards with a labelled delta only when a baseline is given, a trend line, and a small table.",
+    fields: ["title", "kpis", "trend", "table", "note"],
+  },
   onboarding: {
     send: true,
     purpose: "Sequential onboarding questions to personalise the workspace.",
@@ -742,6 +752,112 @@ export function normalizeWidget(raw) {
         })
         .filter(Boolean);
       return goals.length ? { ...base, goals } : null;
+    }
+    case "calculator": {
+      const inputs = arr(raw.inputs, 12)
+        .map((input, index) => {
+          if (!input || typeof input !== "object") return null;
+          const key = (str(input.key ?? input.id ?? input.name, 24) || `x${index + 1}`).replace(/[^A-Za-z0-9_]/g, "") || `x${index + 1}`;
+          const label = str(input.label ?? input.name, 80) || key;
+          const kind = oneOf(String(input.type ?? input.kind ?? "number").toLowerCase(), ["number", "slider", "select", "toggle"], "number");
+          const raw = num(input.value ?? input.default) ?? 0;
+          const item = { key, label, type: kind };
+          const unit = str(input.unit, 12);
+          if (unit) item.unit = unit;
+          if (kind === "number" || kind === "slider") {
+            const min = num(input.min);
+            const max = num(input.max);
+            const step = num(input.step);
+            item.step = step != null && step > 0 ? step : 1;
+            if (kind === "slider") {
+              // a slider needs a track: fall back to 0–100, never to a guess about the data
+              item.min = min != null ? min : 0;
+              item.max = max != null && max > item.min ? max : item.min + 100;
+              item.value = Math.min(item.max, Math.max(item.min, raw));
+            } else {
+              if (min != null) item.min = min;
+              if (max != null) item.max = max;
+              item.value = raw;
+            }
+          } else if (kind === "select") {
+            item.options = arr(input.options, 8)
+              .map((option, i) => {
+                if (option && typeof option === "object") {
+                  const text = str(option.label ?? option.name, 60);
+                  if (!text) return null;
+                  return { label: text, value: num(option.value) ?? i + 1 };
+                }
+                const text = str(option, 60);
+                return text ? { label: text, value: i + 1 } : null;
+              })
+              .filter(Boolean);
+            if (item.options.length < 2) return null;
+            item.value = item.options[0].value;
+          } else {
+            item.value = input.value === true || raw !== 0 ? 1 : 0;
+          }
+          return item;
+        })
+        .filter(Boolean);
+      const outputs = arr(raw.outputs, 8)
+        .map((output) => {
+          if (!output || typeof output !== "object") return null;
+          const label = str(output.label ?? output.name, 80);
+          const formula = str(output.formula ?? output.expr, 300);
+          if (!label || !formula) return null;
+          return {
+            label,
+            formula,
+            unit: str(output.unit, 12),
+            decimals: Math.min(4, Math.max(0, num(output.decimals) ?? 0)),
+          };
+        })
+        .filter(Boolean);
+      const breakdown = arr(raw.breakdown ?? raw.bars, 8)
+        .map((row) => {
+          if (!row || typeof row !== "object") return null;
+          const label = str(row.label ?? row.name, 80);
+          const formula = str(row.formula ?? row.expr, 300);
+          return label && formula ? { label, formula } : null;
+        })
+        .filter(Boolean);
+      if (!inputs.length || !outputs.length) return null;
+      return { ...base, inputs, outputs, ...(breakdown.length ? { breakdown } : {}) };
+    }
+    case "dashboard": {
+      const kpis = arr(raw.kpis ?? raw.metrics, 6)
+        .map((kpi) => {
+          if (!kpi || typeof kpi !== "object") return null;
+          const label = str(kpi.label ?? kpi.name, 60);
+          const value = num(kpi.value);
+          if (!label || value == null) return null;
+          const out = { label, value, unit: str(kpi.unit, 12) };
+          const delta = num(kpi.delta);
+          if (delta != null) {
+            out.delta = delta;
+            // a delta without a stated baseline is not a claim we can make
+            out.baseline = str(kpi.baseline ?? kpi.vs, 60);
+          }
+          return out;
+        })
+        .filter(Boolean);
+      const trendValues = arr(raw.trend?.values ?? raw.trend, 60)
+        .map((v) => num(v))
+        .filter((v) => v != null);
+      const trend = trendValues.length >= 2
+        ? {
+            label: str(raw.trend?.label, 60),
+            values: trendValues,
+            categories: arr(raw.trend?.categories, 60).map((c) => str(c, 40)),
+          }
+        : null;
+      const columns = arr(raw.table?.columns ?? raw.columns, 8).map((c) => str(c, 40)).filter(Boolean);
+      const rows = arr(raw.table?.rows ?? raw.rows, 8)
+        .map((row) => (Array.isArray(row) ? row.slice(0, columns.length || 8).map((cell) => String(cell ?? "").slice(0, 80)) : null))
+        .filter(Boolean);
+      const table = columns.length && rows.length ? { columns, rows } : null;
+      if (!kpis.length && !trend && !table) return null;
+      return { ...base, kpis, ...(trend ? { trend } : {}), ...(table ? { table } : {}) };
     }
     default:
       return null;

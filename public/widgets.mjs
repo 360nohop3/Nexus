@@ -141,6 +141,40 @@ body[data-theme="day"] .nxw,.app.light .nxw{--nxw-bg:rgba(255,255,255,.6);--nxw-
 .nxw-filter{flex:1;min-width:110px;font:inherit;font-size:12px;border:1px solid var(--nxw-line);border-radius:9px;
   padding:6px 9px;background:transparent;color:inherit}
 .nxw-empty{font-size:11.5px;color:var(--nxw-fg2);padding:8px 2px;margin:0}
+.nxw-calc-grid{display:grid;gap:10px;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));margin-bottom:12px}
+.nxw-calc-field{display:flex;flex-direction:column;gap:5px;min-width:0}
+.nxw-calc-field small{font-size:11px;color:var(--nxw-fg2);letter-spacing:.03em;text-transform:uppercase}
+.nxw-calc-field span{display:flex;align-items:center;gap:8px;min-width:0}
+.nxw-calc-field input[type="number"],.nxw-calc-field select{font:inherit;font-size:13px;color:inherit;background:transparent;
+  border:1px solid var(--nxw-line);border-radius:9px;padding:6px 8px;width:100%;min-width:0}
+.nxw-calc-field input[type="range"]{flex:1;min-width:0;accent-color:var(--nxw-ok)}
+.nxw-calc-read{font-size:12px;font-variant-numeric:tabular-nums;color:var(--nxw-fg)}
+.nxw-calc-toggle{font:inherit;font-size:12px;color:inherit;background:transparent;border:1px solid var(--nxw-line);
+  border-radius:9px;padding:6px 12px;cursor:pointer}
+.nxw-calc-toggle[aria-pressed="true"]{background:var(--nxw-fg);color:#0b0c0f;font-weight:560}
+.nxw-calc-out{display:grid;gap:8px;grid-template-columns:repeat(auto-fit,minmax(130px,1fr))}
+.nxw-calc-line{display:flex;flex-direction:column;gap:2px;padding:9px 11px;border-radius:10px;background:var(--nxw-soft)}
+.nxw-calc-line small{font-size:11px;color:var(--nxw-fg2)}
+.nxw-calc-line b{font-size:17px;font-weight:600;font-variant-numeric:tabular-nums}
+.nxw-calc-line.is-error b{color:var(--nxw-fg2)}
+.nxw-calc-bars{display:flex;flex-direction:column;gap:6px;margin-top:11px}
+.nxw-calc-bar{display:grid;grid-template-columns:minmax(60px,auto) 1fr auto;gap:8px;align-items:center;font-size:11.5px;color:var(--nxw-fg2)}
+.nxw-calc-bar i{display:block;height:7px;border-radius:4px;background:var(--nxw-ok);min-width:2px}
+.nxw-calc-bar b{font-variant-numeric:tabular-nums;color:var(--nxw-fg)}
+.nxw-kpis{display:grid;gap:8px;grid-template-columns:repeat(auto-fit,minmax(118px,1fr));margin-bottom:11px}
+.nxw-kpi{display:flex;flex-direction:column;gap:2px;padding:9px 11px;border-radius:10px;background:var(--nxw-soft);min-width:0}
+.nxw-kpi small{font-size:10.5px;color:var(--nxw-fg2);letter-spacing:.04em;text-transform:uppercase;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.nxw-kpi b{font-size:18px;font-weight:600;font-variant-numeric:tabular-nums}
+.nxw-kpi-delta{font-size:10.5px}
+.nxw-kpi-delta.up{color:var(--nxw-ok)}
+.nxw-kpi-delta.down{color:var(--nxw-bad)}
+.nxw-kpi-delta.muted{color:var(--nxw-fg2)}
+.nxw-spark{margin-bottom:11px}
+.nxw-spark>small{font-size:11px;color:var(--nxw-fg2);letter-spacing:.03em;text-transform:uppercase}
+.nxw-spark-svg{width:100%;height:76px;display:block;margin-top:4px}
+.nxw-spark-line{fill:none;stroke:var(--nxw-ok);stroke-width:2;stroke-linejoin:round;stroke-linecap:round;vector-effect:non-scaling-stroke}
+.nxw-spark-area{fill:var(--nxw-soft);stroke:none}
+.nxw-spark-dot{fill:var(--nxw-ok)}
 .nxw-tl{position:relative;padding-left:20px}
 .nxw-tl::before{content:"";position:absolute;left:5px;top:4px;bottom:4px;width:1px;background:var(--nxw-line)}
 .nxw-tl-item{position:relative;padding:0 0 14px}
@@ -582,6 +616,260 @@ function quizShell(spec, extra) {
 R.quiz = (spec) => quizShell(spec, null);
 R.quizfile = (spec) =>
   quizShell(spec, spec.source ? h("div", { class: "nxw-banner", text: `Generated from ${spec.source}` }) : null);
+
+/* A calculator has to compute, so it needs an expression evaluator — never
+   eval() or new Function(), which would run whatever the model wrote. This is a
+   recursive-descent parser over numbers, input names, + - * / % ^, parentheses
+   and a short function list. Anything it does not understand throws, and the
+   renderer shows "—" instead of a wrong number. */
+const CALC_FUNCTIONS = {
+  min: (...values) => Math.min(...values),
+  max: (...values) => Math.max(...values),
+  abs: (value) => Math.abs(value),
+  round: (value, places = 0) => { const factor = 10 ** places; return Math.round(value * factor) / factor; },
+  floor: (value) => Math.floor(value),
+  ceil: (value) => Math.ceil(value),
+  sqrt: (value) => Math.sqrt(Math.max(0, value)),
+  pow: (base, exponent) => Math.pow(base, exponent),
+};
+export function evaluateExpression(source, vars = Object.create(null)) {
+  const text = String(source == null ? "" : source);
+  let at = 0;
+  const bad = () => { throw new Error("invalid formula"); };
+  const space = () => { while (at < text.length && /\s/.test(text[at])) at += 1; };
+  const primary = () => {
+    space();
+    if (text[at] === "(") {
+      at += 1;
+      const value = expression();
+      space();
+      if (text[at] !== ")") bad();
+      at += 1;
+      return value;
+    }
+    const digits = /^\d*\.?\d+(?:[eE][+-]?\d+)?/.exec(text.slice(at));
+    if (digits) { at += digits[0].length; return Number(digits[0]); }
+    const name = /^[A-Za-z_][A-Za-z0-9_]*/.exec(text.slice(at));
+    if (name) {
+      at += name[0].length;
+      space();
+      if (text[at] === "(") {
+        const fn = CALC_FUNCTIONS[name[0]];
+        if (typeof fn !== "function") bad();
+        at += 1;
+        const args = [];
+        space();
+        if (text[at] !== ")") {
+          for (;;) {
+            args.push(expression());
+            space();
+            if (text[at] === ",") { at += 1; continue; }
+            break;
+          }
+        }
+        space();
+        if (text[at] !== ")") bad();
+        at += 1;
+        const value = fn(...args);
+        if (!Number.isFinite(value)) bad();
+        return value;
+      }
+      const value = vars[name[0]];
+      if (typeof value !== "number" || !Number.isFinite(value)) bad();
+      return value;
+    }
+    return bad();
+  };
+  const power = () => {
+    const base = primary();
+    space();
+    if (text[at] === "^") { at += 1; return Math.pow(base, unary()); }
+    return base;
+  };
+  const unary = () => {
+    space();
+    if (text[at] === "-") { at += 1; return -unary(); }
+    if (text[at] === "+") { at += 1; return unary(); }
+    return power();
+  };
+  const term = () => {
+    let value = unary();
+    for (;;) {
+      space();
+      const op = text[at];
+      if (op !== "*" && op !== "/" && op !== "%") break;
+      at += 1;
+      const right = unary();
+      value = op === "*" ? value * right : op === "/" ? value / right : value % right;
+    }
+    return value;
+  };
+  const expression = () => {
+    let value = term();
+    for (;;) {
+      space();
+      const op = text[at];
+      if (op !== "+" && op !== "-") break;
+      at += 1;
+      const right = term();
+      value = op === "+" ? value + right : value - right;
+    }
+    return value;
+  };
+  const value = expression();
+  space();
+  if (at !== text.length || !Number.isFinite(value)) bad();
+  return value;
+}
+
+const formatNumber = (value, decimals = 0) => {
+  if (typeof value !== "number" || !Number.isFinite(value)) return "—";
+  const fixed = value.toFixed(Math.min(4, Math.max(0, decimals)));
+  const trimmed = fixed.includes(".") ? fixed.replace(/0+$/, "").replace(/\.$/, "") : fixed;
+  return Number(trimmed).toLocaleString("en-US", { maximumFractionDigits: 4 });
+};
+
+R.calculator = (spec) => {
+  const readers = new Map();
+  const fields = h("div", { class: "nxw-calc-grid" });
+  const results = h("div", { class: "nxw-calc-out" });
+  const bars = h("div", { class: "nxw-calc-bars" });
+  const repaint = () => {
+    const vars = Object.create(null);
+    for (const [key, read] of readers) vars[key] = read();
+    results.replaceChildren(...spec.outputs.map((output) => {
+      let value = null;
+      let failed = false;
+      try { value = evaluateExpression(output.formula, vars); } catch { failed = true; }
+      return h("div", { class: failed ? "nxw-calc-line is-error" : "nxw-calc-line" },
+        h("small", { text: output.label }),
+        h("b", { text: value == null ? "—" : `${formatNumber(value, output.decimals)}${output.unit ? ` ${output.unit}` : ""}` }),
+      );
+    }));
+    const rows = (spec.breakdown || []).map((row) => {
+      let value = null;
+      try { value = evaluateExpression(row.formula, vars); } catch { value = null; }
+      return { label: row.label, value };
+    });
+    if (!rows.length) { bars.replaceChildren(); return; }
+    const peak = Math.max(...rows.map((row) => Math.abs(row.value ?? 0)), 1);
+    bars.replaceChildren(...rows.map((row) => {
+      const share = Math.max(0, Math.min(100, (Math.abs(row.value ?? 0) / peak) * 100));
+      return h("div", { class: "nxw-calc-bar" },
+        h("small", { text: row.label }),
+        h("i", { style: { width: `${share}%` } }),
+        h("b", { text: row.value == null ? "—" : formatNumber(row.value, 0) }),
+      );
+    }));
+  };
+
+  for (const input of spec.inputs) {
+    const id = `nxw-calc-${input.key}-${Math.random().toString(36).slice(2, 7)}`;
+    if (input.type === "slider") {
+      const range = h("input", { type: "range", id, min: input.min, max: input.max, step: input.step, value: input.value });
+      const readout = h("b", { class: "nxw-calc-read", text: `${formatNumber(Number(input.value))}${input.unit ? ` ${input.unit}` : ""}` });
+      range.oninput = () => {
+        readout.textContent = `${formatNumber(Number(range.value))}${input.unit ? ` ${input.unit}` : ""}`;
+        repaint();
+      };
+      readers.set(input.key, () => Number(range.value));
+      fields.append(h("label", { class: "nxw-calc-field", for: id }, h("small", { text: input.label }), h("span", {}, range, readout)));
+    } else if (input.type === "number") {
+      const box = h("input", { type: "number", id, value: input.value, step: input.step });
+      if (input.min != null) box.setAttribute("min", String(input.min));
+      if (input.max != null) box.setAttribute("max", String(input.max));
+      box.oninput = () => repaint();
+      readers.set(input.key, () => (Number.isFinite(Number(box.value)) && String(box.value).trim() !== "" ? Number(box.value) : NaN));
+      fields.append(h("label", { class: "nxw-calc-field", for: id }, h("small", { text: input.label }), h("span", {}, box, input.unit ? h("b", { class: "nxw-calc-read", text: input.unit }) : null)));
+    } else if (input.type === "select") {
+      // state lives here, not in the DOM property: the value is always a real
+      // number the formulas can use, on every engine that renders this card
+      let current = input.value;
+      const select = h("select", { id },
+        input.options.map((option) => h("option", {
+          value: String(option.value),
+          text: option.label,
+          ...(option.value === current ? { selected: "selected" } : {}),
+        })),
+      );
+      select.onchange = () => {
+        const index = typeof select.selectedIndex === "number" ? select.selectedIndex : -1;
+        const picked = input.options[index] || input.options.find((option) => String(option.value) === String(select.value));
+        current = picked ? picked.value : input.options[0].value;
+        repaint();
+      };
+      readers.set(input.key, () => current);
+      fields.append(h("label", { class: "nxw-calc-field", for: id }, h("small", { text: input.label }), h("span", {}, select)));
+    } else {
+      const toggle = h("button", { type: "button", class: "nxw-calc-toggle", id, text: input.value ? "On" : "Off", "aria-pressed": input.value ? "true" : "false" });
+      let state = input.value ? 1 : 0;
+      toggle.onclick = () => {
+        state = state ? 0 : 1;
+        toggle.textContent = state ? "On" : "Off";
+        toggle.setAttribute("aria-pressed", state ? "true" : "false");
+        repaint();
+      };
+      readers.set(input.key, () => state);
+      fields.append(h("label", { class: "nxw-calc-field", for: id }, h("small", { text: input.label }), h("span", {}, toggle)));
+    }
+  }
+  repaint();
+  return shell(spec, h("div", {}, fields, results, bars));
+};
+
+/* dashboard: metrics, a trend, and a table in one card. The integrity rule is
+   in the renderer, not just the prompt — a delta is only shown against a
+   stated baseline, and when there is none the card says so instead of
+   implying a comparison nobody made. */
+R.dashboard = (spec) => {
+  const kpis = h("div", { class: "nxw-kpis" });
+  for (const kpi of spec.kpis || []) {
+    let note = null;
+    if (typeof kpi.delta === "number" && Number.isFinite(kpi.delta)) {
+      const up = kpi.delta >= 0;
+      note = kpi.baseline
+        ? h("small", { class: up ? "nxw-kpi-delta up" : "nxw-kpi-delta down", text: `${up ? "+" : ""}${formatNumber(kpi.delta, 2)} ${kpi.baseline}` })
+        : h("small", { class: "nxw-kpi-delta muted", text: `${up ? "+" : ""}${formatNumber(kpi.delta, 2)} — no baseline given` });
+    }
+    kpis.append(h("div", { class: "nxw-kpi" },
+      h("small", { text: kpi.label }),
+      h("b", { text: `${formatNumber(kpi.value, 0)}${kpi.unit ? ` ${kpi.unit}` : ""}` }),
+      note,
+    ));
+  }
+  let trend = null;
+  if (spec.trend && spec.trend.values.length >= 2) {
+    const values = spec.trend.values;
+    const lo = Math.min(...values);
+    const hi = Math.max(...values);
+    const span = hi - lo || 1;
+    const w = 300;
+    const ht = 76;
+    const step = w / (values.length - 1);
+    const points = values.map((value, i) => [i * step, ht - 8 - ((value - lo) / span) * (ht - 18)]);
+    const line = points.map((p, i) => `${i ? "L" : "M"}${p[0].toFixed(1)} ${p[1].toFixed(1)}`).join(" ");
+    trend = h("div", { class: "nxw-spark" },
+      h("small", { text: spec.trend.label || "Trend" }),
+      s("svg", { viewBox: `0 0 ${w} ${ht}`, preserveAspectRatio: "none", class: "nxw-spark-svg", role: "img", "aria-label": `${spec.trend.label || "Trend"} line, ${values.length} points` },
+        s("path", { d: `M0 ${ht} ${line} L${w} ${ht} Z`, class: "nxw-spark-area" }),
+        s("path", { d: line, class: "nxw-spark-line" }),
+        ...values.map((value, i) => s("circle", { cx: points[i][0].toFixed(1), cy: points[i][1].toFixed(1), r: 2.2, class: "nxw-spark-dot" },
+          s("title", {}, `${spec.trend.categories?.[i] ? `${spec.trend.categories[i]}: ` : ""}${formatNumber(value, 2)}`),
+        )),
+      ),
+    );
+  }
+  let table = null;
+  if (spec.table) {
+    table = h("div", { class: "nxw-scroll nxw-dash-table" },
+      h("table", { class: "nxw-table" },
+        h("thead", {}, h("tr", {}, spec.table.columns.map((column) => h("th", { text: column })))),
+        h("tbody", {}, spec.table.rows.map((row) => h("tr", {}, row.map((cell) => h("td", { text: cell }))))),
+      ),
+    );
+  }
+  return shell(spec, h("div", {}, kids([kpis.childElementCount ? kpis : null, trend, table])));
+};
 
 R.pick = (spec) => {
   const grid = h("div", { class: "nxw-grid" });

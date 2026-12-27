@@ -36,9 +36,15 @@ test("it names the formats that exist and refuses the ones that do not", () => {
     assert.ok(CHART_KINDS.includes(kind));
   }
   assert.match(doctrine, /miniapp\/playground for arbitrary interactive HTML/);
-  for (const missing of ["dashboard", "flowchart", "architecture", "sortable-table", "calculator", "simulation"]) {
+  // what is still canvas work is named as such
+  for (const missing of ["flowchart", "architecture", "simulation"]) {
     assert.ok(doctrine.includes(missing), `doctrine should admit there is no native ${missing}`);
   }
+  // and what shipped as a native must not be denied
+  assert.match(doctrine, /calculator \(inputs recompute outputs and bars in place\)/);
+  assert.match(doctrine, /dashboard \(kpis, a trend, a table\)/);
+  assert.ok(!doctrine.includes("no native dashboard"), "the dashboard is native now");
+  assert.ok(!doctrine.includes("sortable-table"), "sheet and compare sort for real now");
   // no invented rendering syntax, and no invitation to fake a render
   assert.match(doctrine, /Do not offer Mermaid/);
   assert.match(doctrine, /never claim to have rendered something that is not in the reply/);
@@ -90,7 +96,9 @@ test("the widget protocol offers the same two choices", () => {
   const text = widgetPrompt();
   assert.match(text, /institutional/);
   assert.match(text, /surface: dark \(default/);
-  assert.match(text, /no dashboard, flowchart, architecture, reactive-calculator or simulation widget/);
+  assert.match(text, /no flowchart, architecture or simulation widget/);
+  // these four are native now, so the protocol must offer them
+  for (const native of ["calculator", "dashboard", "sheet", "compare"]) assert.ok(text.includes(native), `${native} missing from the widget protocol`);
   // the tables are sortable now, so the protocol must not deny it
   assert.ok(!/sortable-table/.test(text), "sheet and compare sort for real; do not call them static");
   assert.match(text, /kind "hbar"/, "the horizontal bar is offered to the model");
