@@ -288,11 +288,19 @@ test("auto-approve switch stays locked until its connector is connected", () => 
   );
 });
 
-test("liquid-glass page ships the mature edition (no playful fonts/copy)", () => {
+test("liquid-glass page ships the real refraction implementation", () => {
   const html = fs.readFileSync("public/liquid-glass.html", "utf8");
+  // the real engine: WebGL liquid field + glass refraction pass + spring physics
+  assert.match(html, /uniform vec4 uRip\[4\]/);
+  assert.match(html, /function dispMap\(/);
+  assert.match(html, /cubic-bezier\(\.3,1\.45,\.45,1\)/);
+  assert.match(html, /Bricolage Grotesque/);
+  assert.match(html, /Instrument Serif/);
+
+  // professional copy layer over the faithful implementation
   assert.match(html, /What shall we work on\?/);
   assert.match(html, /Nexus Pro/);
   assert.match(html, /Refraction test/);
-  assert.doesNotMatch(html, /Bricolage|Instrument Serif/);
-  assert.doesNotMatch(html, /pour into|never lets go|Tap to finish/);
+  assert.doesNotMatch(html, /pour into|never lets go|Tap to finish|Condensing colour/);
+  assert.doesNotMatch(html, /, Sam\./);
 });
