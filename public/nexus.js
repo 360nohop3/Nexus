@@ -954,6 +954,91 @@ window.nexusLocalZip = async (chat,files,get,prompt,hadZip) => {
   const text=await prepare({localOnly:true,messages:[{content:prompt}]},state,archives.get(localFiles),hadZip);
   return {text:'Local ZIP inspection only (no AI model connected).\n'+text,tool:'Local ZIP'};
 };
+/* ── interactive widgets ──────────────────────────────────────────────
+   Replies may end with a ```nexus-widget``` block. Fences are kept out of
+   the visible prose (the model's JSON never renders as code) and the real
+   widget is mounted under the answer. A widget click becomes the user's
+   next message by filling the composer and submitting it. */
+const widgetModPromise = import("/widgets.mjs").catch(() => null);
+const widgetSchemaPromise = import("/widgets-schema.mjs").catch(() => null);
+
+function nexusWidgetSend(text) {
+  const message = String(text || "").trim();
+  if (!message) return false;
+  const ta =
+    document.querySelector('.composer textarea[aria-label="Message Nexus"]') ||
+    document.querySelector(".composer textarea");
+  const sendBtn = document.querySelector(".composer .send");
+  if (ta) {
+    try {
+      const setter = Object.getOwnPropertyDescriptor(
+        HTMLTextAreaElement.prototype,
+        "value",
+      ).set;
+      setter.call(ta, message);
+      ta.dispatchEvent(new Event("input", { bubbles: true }));
+      ta.focus();
+      setTimeout(() => {
+        if (sendBtn && !sendBtn.disabled) sendBtn.click();
+      }, 80);
+      return true;
+    } catch {
+      /* fall through to the composer-less path */
+    }
+  }
+  try {
+    navigator.clipboard?.writeText(message).catch(() => {});
+    window.nexusWidgetNotify?.("Copied — paste it into the composer");
+  } catch {}
+  return false;
+}
+window.nexusWidgetSend = nexusWidgetSend;
+
+async function mountReplyWidgets(specs, anchorEl) {
+  if (!Array.isArray(specs) || !specs.length) return;
+  const mod = await widgetModPromise;
+  if (!mod) return;
+  const answer =
+    anchorEl ||
+    document.querySelector('.answer:last-of-type') ||
+    [...document.querySelectorAll(".answer")].at(-1);
+  if (!answer) return;
+  let host = answer.querySelector(":scope > .nexus-widgets");
+  if (!host) {
+    host = document.createElement("div");
+    host.className = "nexus-widgets";
+    const prose = answer.querySelector(":scope > .prose");
+    if (prose) prose.after(host);
+    else answer.append(host);
+  }
+  host.replaceChildren();
+  let mounted = 0;
+  for (const spec of specs.slice(0, 6)) {
+    const node = mod.renderWidget(spec, { send: nexusWidgetSend });
+    if (!node) continue;
+    host.append(node);
+    mounted += 1;
+  }
+  if (!mounted) {
+    host.remove();
+    return;
+  }
+  // React re-renders can drop outside nodes; put the widgets back if that
+  // happens while this answer is still on screen.
+  let replacements = 0;
+  const observer = new MutationObserver(() => {
+    if (replacements >= 4) return observer.disconnect();
+    if (!document.contains(answer)) return observer.disconnect();
+    if (answer.querySelector(":scope > .nexus-widgets")) return;
+    replacements += 1;
+    const prose = answer.querySelector(":scope > .prose");
+    if (prose) prose.after(host);
+    else answer.append(host);
+  });
+  observer.observe(answer, { childList: true });
+  setTimeout(() => observer.disconnect(), 45000);
+}
+
 window.nexusChat = async (id, update, body) => {
   const controller = new AbortController();
   nexusRuns.set(id, controller);
@@ -1089,6 +1174,14 @@ window.nexusChat = async (id, update, body) => {
       throw Error("Chat API returned an unexpected response.");
     }
     let text = "", usedTool = false, responseStarted = false;
+    let displayText = "";
+    const widgetSpecs = [];
+    let widgetStream = null;
+    try {
+      const schemaMod = await widgetSchemaPromise;
+      if (schemaMod?.createWidgetStream)
+        widgetStream = schemaMod.createWidgetStream((spec) => widgetSpecs.push(spec));
+    } catch {}
     const { consumeNdjson } = await import("./chat-stream.mjs");
     const result = await consumeNdjson(r.body, (e) => {
       if (e.step || e.artifact || e.job || e.approval_required) usedTool = true;
@@ -1149,12 +1242,14 @@ window.nexusChat = async (id, update, body) => {
       }
       if (e.delta && !(source && e.delta.trim() === "Tools run in compatibility mode for this model.")) {
         text += e.delta;
+        const shown = widgetStream ? widgetStream.push(e.delta) : e.delta;
+        if (shown) displayText += shown;
         if (!responseStarted && !e.notice) {
           responseStarted = true;
           feed?.start("Writing the response", "The model is composing its reply.");
         }
       }
-      if (!source?.editing) update(id, { text });
+      if (!source?.editing) update(id, { text: displayText });
     });
     if(source && /^<nexus-(?:read|zip-edits)>/.test(text.trim()) &&
        body.messages.slice(0,-1).some(m=>m.content.includes(text.trim())))
@@ -1167,11 +1262,19 @@ window.nexusChat = async (id, update, body) => {
     }
     const finalText = await applyZipEdits(text, state, source);
     feed?.finish("Response ready.");
-    if (finalText !== text) update(id, { text: finalText });
-    liveOutcome = { status: "Completed", text: finalText };
+    const tail = widgetStream ? widgetStream.end() : "";
+    if (tail) displayText += tail;
+    const prose = displayText || finalText;
+    if (prose !== finalText) update(id, { text: prose });
+    if (widgetSpecs.length) {
+      try {
+        await mountReplyWidgets(widgetSpecs, statusRecord?.answer || null);
+      } catch {}
+    }
+    liveOutcome = { status: "Completed", text: prose };
+    return { ...result, text: prose };
     remember(state);
     clearActiveRun(id);
-    return { ...result, text: finalText };
     }
   } catch (error) {
     if (error.name !== "AbortError") clearActiveRun(id);

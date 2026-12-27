@@ -49,6 +49,7 @@
     "drizzle-kit": "0.31.10",
     "eslint": "9.39.4",
     "eslint-config-next": "16.4.6",
+    "linkedom": "^0.18.15",
     "typescript": "5.9.3"
   },
   "engines": {

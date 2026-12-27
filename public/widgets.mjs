@@ -1,0 +1,1458 @@
+// Interactive widgets for Nexus replies. One module, one design language,
+// mounted by both UIs (the liquid-glass page and the main workspace).
+//
+// A widget is pure presentation plus local state; when it needs to talk back
+// it calls ctx.send(text), which becomes the user's next message. Nothing
+// here trusts the spec: schema validation already ran in widgets-schema.mjs,
+// and every user-visible string goes through textContent or esc().
+import { normalizeWidget } from "./widgets-schema.mjs";
+
+const SVG_NS = "http://www.w3.org/2000/svg";
+
+export function esc(value) {
+  return String(value == null ? "" : value)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+function h(tag, attrs = {}, ...kids) {
+  const node = document.createElement(tag);
+  for (const [key, value] of Object.entries(attrs || {})) {
+    if (value == null || value === false) continue;
+    if (key === "class") node.className = value;
+    else if (key === "text") node.textContent = value;
+    else if (key === "style") Object.assign(node.style, value);
+    else if (key.startsWith("on") && typeof value === "function")
+      node.addEventListener(key.slice(2).toLowerCase(), bindHandler(value));
+    else if (value === true) node.setAttribute(key, "");
+    else node.setAttribute(key, String(value));
+  }
+  for (const kid of kids.flat(4)) {
+    if (kid == null || kid === false || kid === "") continue;
+    node.append(kid instanceof Node ? kid : document.createTextNode(String(kid)));
+  }
+  return node;
+}
+
+function s(tag, attrs = {}, ...kids) {
+  const node = document.createElementNS(SVG_NS, tag);
+  for (const [key, value] of Object.entries(attrs || {})) {
+    if (value == null || value === false) continue;
+    if (key === "text") node.textContent = value;
+    else node.setAttribute(key.split(/(?=[A-Z])/).join("-").toLowerCase(), String(value));
+  }
+  for (const kid of kids.flat(3)) {
+    if (kid == null || kid === false) continue;
+    node.append(kid instanceof Node ? kid : document.createTextNode(String(kid)));
+  }
+  return node;
+}
+
+// Raw append/replaceChildren turn null into the text "null"; drop them.
+const kids = (list) => list.filter((kid) => kid != null && kid !== false && kid !== "");
+
+const prefersReduced = () =>
+  typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+/* ───────────── styles (injected once, themed by the host's CSS variables) ───────────── */
+
+const CSS = `
+.nxw{--nxw-fg:var(--fg,#eef0f3);--nxw-fg2:var(--fg2,rgba(232,236,244,.66));--nxw-line:var(--line,rgba(255,255,255,.14));
+  --nxw-soft:var(--soft,rgba(255,255,255,.07));--nxw-bg:rgba(255,255,255,.032);--nxw-mono:var(--mono,"JetBrains Mono",ui-monospace,Menlo,monospace);
+  --nxw-ok:#5ef0b0;--nxw-warn:#ffbd4a;--nxw-bad:#ff6f7d;--nxw-sp:cubic-bezier(.22,1,.36,1);
+  margin:12px 0 2px;border:1px solid var(--nxw-line);border-radius:16px;background:var(--nxw-bg);color:var(--nxw-fg);
+  font-size:14px;line-height:1.55;overflow:hidden}
+body[data-theme="day"] .nxw,.app.light .nxw{--nxw-bg:rgba(255,255,255,.6);--nxw-ok:#12915f;--nxw-warn:#a06a00;--nxw-bad:#c02a3c}
+.nxw *{box-sizing:border-box}
+.nxw-head{display:flex;align-items:center;gap:8px;padding:11px 14px;border-bottom:1px solid var(--nxw-line)}
+.nxw-head b{font-size:13px;font-weight:560;letter-spacing:-.005em;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.nxw-tag{font-size:10px;letter-spacing:.07em;text-transform:uppercase;color:var(--nxw-fg2);border:1px solid var(--nxw-line);border-radius:6px;padding:1.5px 5px;flex:none}
+.nxw-body{padding:13px 14px}
+.nxw-note{margin:0;padding:9px 14px;border-top:1px solid var(--nxw-line);font-size:11.5px;color:var(--nxw-fg2)}
+.nxw p{margin:0 0 9px;font-size:13.5px}
+.nxw p:last-child{margin-bottom:0}
+.nxw-q{font-size:14px;font-weight:520;margin:0 0 11px;letter-spacing:-.005em}
+.nxw-sub{font-size:12px;color:var(--nxw-fg2);margin:8px 0 0}
+.nxw-opts{display:flex;flex-direction:column;gap:7px}
+.nxw-opt{display:flex;align-items:center;gap:10px;width:100%;text-align:left;border:1px solid var(--nxw-line);background:transparent;
+  color:inherit;border-radius:11px;padding:9px 12px;font:inherit;font-size:13px;cursor:pointer;transition:background .18s var(--nxw-sp),border-color .18s var(--nxw-sp)}
+.nxw-opt:hover{background:var(--nxw-soft)}
+.nxw-opt[aria-pressed="true"],.nxw-opt.is-picked{border-color:var(--nxw-fg);background:color-mix(in srgb,var(--nxw-fg) 12%,transparent)}
+.nxw-opt.is-right{border-color:var(--nxw-ok);color:var(--nxw-ok)}
+.nxw-opt.is-wrong{border-color:var(--nxw-bad);color:var(--nxw-bad)}
+.nxw-opt small{display:block;color:var(--nxw-fg2);font-size:11.5px;margin-top:2px}
+.nxw-opt .nxw-k{width:19px;height:19px;border-radius:6px;border:1px solid var(--nxw-line);display:grid;place-items:center;font-size:10.5px;flex:none;color:var(--nxw-fg2)}
+.nxw-opt.is-picked .nxw-k,.nxw-opt.is-right .nxw-k{border-color:currentColor;color:inherit}
+.nxw-btn{font:inherit;font-size:12.5px;padding:7px 12px;border-radius:9px;border:1px solid var(--nxw-line);background:var(--nxw-soft);color:inherit;cursor:pointer;transition:background .18s var(--nxw-sp)}
+.nxw-btn:hover{background:color-mix(in srgb,var(--nxw-fg) 14%,transparent)}
+.nxw-btn.primary{background:var(--nxw-fg);color:#0b0c0f;border-color:transparent;font-weight:540}
+.nxw-btn:disabled{opacity:.45;pointer-events:none}
+.nxw-row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.nxw-row.end{justify-content:flex-end}
+.nxw-chips{display:flex;gap:7px;flex-wrap:wrap}
+.nxw-chip{font:inherit;font-size:12.5px;padding:6px 12px;border-radius:999px;border:1px solid var(--nxw-line);background:transparent;color:inherit;cursor:pointer}
+.nxw-chip:hover{background:var(--nxw-soft)}
+.nxw-bar{height:6px;border-radius:4px;background:var(--nxw-soft);overflow:hidden}
+.nxw-bar i{display:block;height:100%;background:var(--nxw-fg);border-radius:4px;transition:width .45s var(--nxw-sp)}
+.nxw-poll-row{display:flex;flex-direction:column;gap:6px;padding:9px 0;border-bottom:1px solid var(--nxw-line)}
+.nxw-poll-row:last-child{border-bottom:0}
+.nxw-poll-row .nxw-row{gap:10px;justify-content:space-between}
+.nxw-poll-row b{font-weight:520;font-size:13px}
+.nxw-pct{font-size:11.5px;color:var(--nxw-fg2);font-variant-numeric:tabular-nums;flex:none}
+.nxw-grid{display:grid;gap:9px;grid-template-columns:repeat(auto-fit,minmax(126px,1fr))}
+.nxw-card{text-align:left;border:1px solid var(--nxw-line);border-radius:12px;padding:11px;background:transparent;color:inherit;font:inherit;cursor:pointer;
+  display:flex;flex-direction:column;gap:6px;transition:background .18s var(--nxw-sp),transform .18s var(--nxw-sp)}
+.nxw-card:hover{background:var(--nxw-soft);transform:translateY(-1px)}
+.nxw-card.is-picked{border-color:var(--nxw-fg)}
+.nxw-card b{font-size:12.5px;font-weight:540}
+.nxw-card small{font-size:11.5px;color:var(--nxw-fg2);line-height:1.45}
+.nxw-card .nxw-thumb{height:78px;border-radius:8px;background:var(--nxw-soft);overflow:hidden;display:grid;place-items:center;font-size:18px;color:var(--nxw-fg2)}
+.nxw-card img{width:100%;height:100%;object-fit:cover;display:block}
+.nxw-field{display:flex;flex-direction:column;gap:5px;margin-bottom:10px}
+.nxw-field label{font-size:11.5px;color:var(--nxw-fg2);letter-spacing:.01em}
+.nxw-field input,.nxw-field select,.nxw-field textarea{font:inherit;font-size:13px;padding:8px 10px;border-radius:9px;border:1px solid var(--nxw-line);
+  background:var(--nxw-soft);color:inherit;width:100%}
+.nxw-field textarea{min-height:62px;resize:vertical}
+.nxw-stars{display:flex;gap:5px}
+.nxw-star{width:32px;height:32px;border-radius:8px;border:1px solid var(--nxw-line);background:transparent;color:inherit;cursor:pointer;font-size:13px;display:grid;place-items:center}
+.nxw-star.is-on{background:var(--nxw-fg);color:#0b0c0f;border-color:transparent;font-weight:560}
+.nxw-flip{position:relative;border:1px solid var(--nxw-line);border-radius:13px;padding:18px;min-height:104px;display:grid;place-items:center;text-align:center;
+  font-size:14px;cursor:pointer;background:var(--nxw-soft);transition:background .2s var(--nxw-sp)}
+.nxw-flip small{position:absolute;top:8px;left:12px;font-size:10px;letter-spacing:.08em;text-transform:uppercase;color:var(--nxw-fg2)}
+.nxw-meta{display:flex;gap:6px;flex-wrap:wrap;font-size:11.5px;color:var(--nxw-fg2);margin-bottom:10px}
+.nxw-meta span{border:1px solid var(--nxw-line);border-radius:999px;padding:2px 9px}
+.nxw-table{width:100%;border-collapse:collapse;font-size:12.5px}
+.nxw-table th,.nxw-table td{border:1px solid var(--nxw-line);padding:7px 9px;text-align:left;vertical-align:top}
+.nxw-table th{font-weight:540;color:var(--nxw-fg2);font-size:11.5px;letter-spacing:.02em}
+.nxw-table td.nxw-num{text-align:right;font-variant-numeric:tabular-nums}
+.nxw-scroll{overflow:auto;max-height:340px}
+.nxw-tl{position:relative;padding-left:20px}
+.nxw-tl::before{content:"";position:absolute;left:5px;top:4px;bottom:4px;width:1px;background:var(--nxw-line)}
+.nxw-tl-item{position:relative;padding:0 0 14px}
+.nxw-tl-item:last-child{padding-bottom:0}
+.nxw-tl-item::before{content:"";position:absolute;left:-19px;top:5px;width:7px;height:7px;border-radius:50%;background:var(--nxw-fg)}
+.nxw-tl-item b{font-size:12.5px;font-weight:540;display:block}
+.nxw-tl-item small{font-size:11px;color:var(--nxw-fg2);letter-spacing:.03em;text-transform:uppercase}
+.nxw-tl-item p{font-size:12.5px;color:var(--nxw-fg2);margin:3px 0 0}
+.nxw-diff{font-family:var(--nxw-mono);font-size:11.8px;line-height:1.65;overflow:auto;max-height:320px;border:1px solid var(--nxw-line);border-radius:10px;padding:9px 0;background:rgba(0,0,0,.16)}
+body[data-theme="day"] .nxw-diff,.app.light .nxw-diff{background:rgba(20,30,70,.04)}
+.nxw-diff div{padding:0 10px;white-space:pre-wrap;word-break:break-word}
+.nxw-diff .add{background:color-mix(in srgb,var(--nxw-ok) 16%,transparent);color:var(--nxw-ok)}
+.nxw-diff .del{background:color-mix(in srgb,var(--nxw-bad) 16%,transparent);color:var(--nxw-bad)}
+.nxw-diff .ctx{color:var(--nxw-fg2)}
+.nxw-frame{width:100%;border:1px solid var(--nxw-line);border-radius:11px;background:#fff;display:block}
+.nxw-code{font-family:var(--nxw-mono);font-size:12px;line-height:1.6;width:100%;min-height:150px;resize:vertical;border:1px solid var(--nxw-line);
+  border-radius:10px;padding:10px;background:rgba(0,0,0,.18);color:inherit}
+body[data-theme="day"] .nxw-code,.app.light .nxw-code{background:rgba(20,30,70,.04)}
+.nxw-strip{display:flex;gap:8px;overflow-x:auto;padding-bottom:2px}
+.nxw-slot{flex:none;font:inherit;font-size:12px;border:1px solid var(--nxw-line);border-radius:9px;padding:7px 10px;background:transparent;color:inherit;cursor:pointer}
+.nxw-slot.is-picked{background:var(--nxw-fg);color:#0b0c0f;font-weight:540}
+.nxw-steps{display:flex;gap:10px;align-items:center;font-size:11.5px;color:var(--nxw-fg2);margin-top:10px}
+.nxw-dots{display:flex;gap:4px}
+.nxw-dots i{width:5px;height:5px;border-radius:50%;background:var(--nxw-line)}
+.nxw-dots i.on{background:var(--nxw-fg)}
+.nxw-goal{margin-bottom:11px}
+.nxw-goal .nxw-row{justify-content:space-between;margin-bottom:5px}
+.nxw-goal b{font-size:12.5px;font-weight:520}
+.nxw-goal span{font-size:11.5px;color:var(--nxw-fg2);font-variant-numeric:tabular-nums}
+.nxw-banner{font-size:12px;padding:8px 11px;border-radius:9px;background:var(--nxw-soft);margin-bottom:10px;color:var(--nxw-fg2)}
+.nxw-ok{color:var(--nxw-ok)}.nxw-bad{color:var(--nxw-bad)}.nxw-warn{color:var(--nxw-warn)}
+.nxw-mono{font-family:var(--nxw-mono);font-size:12px}
+.nxw-hidden{display:none!important}
+@media (prefers-reduced-motion:reduce){.nxw *{transition:none!important;animation:none!important}}
+`;
+
+let styled = false;
+export function ensureWidgetStyles(doc) {
+  const target = doc || (typeof document !== "undefined" ? document : null);
+  if (styled || !target?.head) return;
+  const tag = target.createElement("style");
+  tag.id = "nxw-styles";
+  tag.textContent = CSS;
+  target.head.append(tag);
+  styled = true;
+}
+
+/* ───────────── shared shell + small parts ───────────── */
+
+const TAGS = {
+  poll: "Poll", mcq: "Question", quiz: "Quiz", quizfile: "Quiz", pick: "Pick one",
+  chips: "Quick replies", form: "Form", rating: "Rating", flashcards: "Flashcards",
+  tutor: "Tutor", timeline: "Timeline", conceptmap: "Concept map", chart: "Chart",
+  compare: "Comparison", sheet: "Sheet", map: "Map", schedule: "Scheduler",
+  diff: "Diff", imagevariants: "Variants", stylepicker: "Styles", slides: "Slides",
+  storybook: "Story", audio: "Audio", miniapp: "Mini app", playground: "Playground",
+  booking: "Booking", products: "Products", recipe: "Recipe", itinerary: "Itinerary",
+  board: "Board", recap: "Recap", onboarding: "Setup", checkin: "Check-in", goal: "Goals",
+};
+
+function shell(spec, body, { tag, header = true } = {}) {
+  const node = h("section", { class: "nxw", "data-nxw": spec.type });
+  if (header && spec.title) {
+    node.append(
+      h("header", { class: "nxw-head" },
+        h("b", { text: spec.title }),
+        h("span", { class: "nxw-tag", text: tag || TAGS[spec.type] || "" }),
+      ),
+    );
+  }
+  node.append(h("div", { class: "nxw-body" }, body));
+  if (spec.note) node.append(h("p", { class: "nxw-note", text: spec.note }));
+  return node;
+}
+
+function sendButton(label, getText) {
+  return h("button", {
+    type: "button",
+    class: "nxw-btn primary",
+    text: label,
+    onclick(event) {
+      const button = event.currentTarget;
+      const text = getText();
+      if (!text) return;
+      button.disabled = true;
+      button.textContent = "Sent";
+      send(text);
+    },
+  });
+}
+
+// Every rendered widget owns its send callback; capture-phase listeners on
+// the widget root point CURRENT_SEND at the right host before a handler runs,
+// so several widgets on one page never talk to each other's context.
+let CURRENT_SEND = null;
+let RENDER_BIND = null;
+function send(text) {
+  try {
+    CURRENT_SEND?.(text);
+  } catch {
+    /* host handles its own errors */
+  }
+}
+
+// A handler remembers which widget created it, so a click always reaches the
+// right host — several widgets on one page never share a send callback.
+const HANDLER_PROPS = [
+  "onclick", "oninput", "onchange", "onkeydown", "onsubmit", "onmouseenter",
+  "onmouseleave", "onfocus", "onblur", "onpointerdown",
+];
+function bindHandler(fn) {
+  if (typeof fn !== "function") return fn;
+  const bind = RENDER_BIND || CURRENT_SEND || null;
+  return function (event) {
+    const previous = CURRENT_SEND;
+    if (bind) CURRENT_SEND = bind;
+    try {
+      return fn.call(this, event);
+    } finally {
+      CURRENT_SEND = previous;
+    }
+  };
+}
+function bindTree(node) {
+  for (const element of [node, ...node.querySelectorAll("*")]) {
+    for (const prop of HANDLER_PROPS) {
+      const value = element?.[prop];
+      if (typeof value === "function" && !value.__nxwBound) {
+        const wrapped = bindHandler(value);
+        wrapped.__nxwBound = true;
+        element[prop] = wrapped;
+      }
+    }
+  }
+}
+
+/* ───────────── renderers ───────────── */
+
+const R = {};
+
+R.poll = (spec) => {
+  const counts = new Map(spec.options.map((o) => [o.label, 0]));
+  let mine = new Set();
+  const rows = h("div");
+  const paint = () => {
+    rows.replaceChildren();
+    const total = [...counts.values()].reduce((a, b) => a + b, 0);
+    for (const option of spec.options) {
+      const count = counts.get(option.label) || 0;
+      const pct = total ? Math.round((count / total) * 100) : 0;
+      rows.append(
+        h("div", { class: "nxw-poll-row" },
+          h("div", { class: "nxw-row" },
+            h("b", { text: option.label }),
+            h("span", { class: "nxw-pct", text: total ? `${pct}% · ${count}` : "—" }),
+          ),
+          h("div", { class: "nxw-bar" }, h("i", { style: { width: `${total ? Math.max(pct, 2) : 0}%` } })),
+        ),
+      );
+    }
+  };
+  const buttons = h("div", { class: "nxw-opts" });
+  for (const option of spec.options) {
+    buttons.append(
+      h("button", {
+        type: "button",
+        class: "nxw-opt",
+        "aria-pressed": "false",
+        onclick(event) {
+          const button = event.currentTarget;
+          const on = button.getAttribute("aria-pressed") === "true";
+          if (!spec.multi) {
+            for (const other of buttons.children) {
+              if (other !== button) {
+                other.setAttribute("aria-pressed", "false");
+                const label = other.querySelector("b, span").textContent;
+                if (other !== button && mine.has(label)) counts.set(label, Math.max(0, counts.get(label) - 1));
+              }
+              other.classList.remove("is-picked");
+            }
+            mine = new Set();
+          }
+          if (on) {
+            button.setAttribute("aria-pressed", "false");
+            button.classList.remove("is-picked");
+            mine.delete(option.label);
+            counts.set(option.label, Math.max(0, counts.get(option.label) - 1));
+          } else {
+            button.setAttribute("aria-pressed", "true");
+            button.classList.add("is-picked");
+            mine.add(option.label);
+            counts.set(option.label, counts.get(option.label) + 1);
+          }
+          paint();
+          footer.replaceChildren(
+            h("div", { class: "nxw-row" },
+              h("span", { class: "nxw-sub", text: mine.size ? "Your vote is counted here." : "" }),
+              h("span", { style: { flex: "1" } }),
+              sendButton(spec.multi ? "Send choices" : "Send vote", () => (mine.size ? `Voted: ${[...mine].join(", ")}${spec.title ? ` — poll: ${spec.title}` : ""}` : "")),
+            ),
+          );
+        },
+      },
+        h("span", { class: "nxw-k", text: option.label.slice(0, 1).toUpperCase() }),
+        h("span", {}, h("b", { text: option.label }), option.detail ? h("small", { text: option.detail }) : null),
+      ),
+    );
+  }
+  const footer = h("div", { style: { marginTop: "11px" } });
+  paint();
+  return shell(spec, h("div", {}, buttons, h("div", { style: { marginTop: "10px" } }, rows), footer));
+};
+
+R.chips = (spec) =>
+  shell(spec, h("div", { class: "nxw-chips" },
+    spec.options.map((option) =>
+      h("button", {
+        type: "button", class: "nxw-chip", text: option.label,
+        onclick(event) {
+          event.currentTarget.disabled = true;
+          event.currentTarget.style.opacity = ".55";
+          send(option.value || option.label);
+        },
+      }),
+    ),
+  ));
+
+R.mcq = (spec) => {
+  const body = h("div");
+  let answered = null;
+  const feedback = h("div", { style: { marginTop: "10px" } });
+  const opts = h("div", { class: "nxw-opts" });
+  spec.options.forEach((option, index) => {
+    opts.append(
+      h("button", {
+        type: "button", class: "nxw-opt",
+        onclick() {
+          if (answered != null) return;
+          answered = index;
+          const correctIndex = spec.options.findIndex((o) => o.correct);
+          for (const [i, node] of [...opts.children].entries()) {
+            node.disabled = true;
+            if (correctIndex >= 0 && i === correctIndex) node.classList.add("is-right");
+            else if (i === index) node.classList.add("is-wrong");
+          }
+          const right = correctIndex >= 0 && index === correctIndex;
+          feedback.append(
+            h("p", { class: right ? "nxw-ok" : "nxw-bad", text: right ? "Correct." : correctIndex >= 0 ? `Not quite — the answer is “${spec.options[correctIndex].label}”.` : "Choice recorded." }),
+            spec.explanation ? h("p", { class: "nxw-sub", text: spec.explanation }) : null,
+            h("div", { class: "nxw-row", style: { marginTop: "8px" } },
+              sendButton("Send answer", () => `My answer to “${spec.question}”: ${option.label}`),
+            ),
+          );
+        },
+      },
+        h("span", { class: "nxw-k", text: String.fromCharCode(65 + index) }),
+        h("span", {},
+          h("b", { text: option.label }),
+          option.detail ? h("small", { text: option.detail }) : null,
+        ),
+      ),
+    );
+  });
+  body.append(h("p", { class: "nxw-q", text: spec.question }), opts, feedback);
+  return shell(spec, body);
+};
+
+function quizBody(spec) {
+  const body = h("div");
+  let index = 0;
+  let score = 0;
+  const answers = [];
+  const stage = h("div");
+  body.append(stage);
+  const paint = () => {
+    stage.replaceChildren();
+    if (index >= spec.questions.length) {
+      stage.append(
+        h("div", { class: "nxw-banner" },
+          h("b", { text: `Score ${score} / ${spec.questions.length}` }),
+          h("div", { class: "nxw-sub", text: score === spec.questions.length ? "Every answer correct." : "Answers you missed are in the recap below." }),
+        ),
+        h("div", { class: "nxw-opts" },
+          answers.map((a) =>
+            h("div", { class: "nxw-opt", style: { cursor: "default" } },
+              h("span", { class: a.right ? "nxw-k nxw-ok" : "nxw-k nxw-bad", text: a.right ? "✓" : "✕" }),
+              h("span", {}, h("b", { text: a.q }), h("small", { text: a.right ? a.chosen : `Your answer: ${a.chosen} · correct: ${a.correct}` })),
+            ),
+          ),
+        ),
+        h("div", { class: "nxw-row", style: { marginTop: "11px" } },
+          sendButton("Send my score", () => `Quiz“${spec.title || ""}” score: ${score}/${spec.questions.length}. ${answers.map((a) => `${a.q}: ${a.right ? "right" : "wrong"}`).join("; ")}`),
+        ),
+      );
+      return;
+    }
+    const q = spec.questions[index];
+    const feedback = h("div");
+    const opts = h("div", { class: "nxw-opts" });
+    q.options.forEach((option, i) => {
+      opts.append(
+        h("button", {
+          type: "button", class: "nxw-opt",
+          onclick(event) {
+            const chosen = i;
+            const right = q.answer == null ? true : chosen === q.answer;
+            for (const [n, node] of [...opts.children].entries()) {
+              node.disabled = true;
+              if (q.answer != null && n === q.answer) node.classList.add("is-right");
+              else if (n === chosen) node.classList.add("is-wrong");
+            }
+            if (right) score += 1;
+            answers.push({ q: q.q, chosen: option.label, right, correct: q.answer != null ? q.options[q.answer].label : option.label });
+            feedback.append(
+              h("p", { class: right ? "nxw-ok" : "nxw-bad", text: right ? "Correct." : q.answer != null ? `Answer: ${q.options[q.answer].label}` : "Noted." }),
+              q.why ? h("p", { class: "nxw-sub", text: q.why }) : null,
+              h("div", { class: "nxw-row", style: { marginTop: "8px" } },
+                h("button", {
+                  type: "button",
+                  class: "nxw-btn",
+                  text: index + 1 >= spec.questions.length ? "Finish quiz" : "Next question",
+                  onclick: () => { index += 1; paint(); },
+                }),
+              ),
+            );
+          },
+        },
+          h("span", { class: "nxw-k", text: String.fromCharCode(65 + i) }),
+          h("span", {}, h("b", { text: option.label })),
+        ),
+      );
+    });
+    stage.append(
+      h("p", { class: "nxw-sub", style: { marginBottom: "6px", text: `${index + 1} of ${spec.questions.length}` } }),
+      h("p", { class: "nxw-q", text: q.q }),
+      opts,
+      feedback,
+    );
+  };
+  paint();
+  const strip = h("div", { class: "nxw-steps" });
+  const paintStrip = () => {
+    strip.replaceChildren(...kids([
+      h("div", { class: "nxw-dots" }, spec.questions.map((_, i) => h("i", { class: i < index ? "on" : "" }))),
+      h("span", { text: `${Math.min(index + 1, spec.questions.length)}/${spec.questions.length}` }),
+    ]));
+  };
+  paintStrip();
+  body.append(strip);
+  body.addEventListener("click", paintStrip);
+  return body;
+}
+
+R.quiz = (spec) => shell(spec, quizBody(spec));
+R.quizfile = (spec) =>
+  shell(spec, h("div", {}, spec.source ? h("div", { class: "nxw-banner", text: `Generated from ${spec.source}` }) : null, quizBody(spec)));
+
+R.pick = (spec) => {
+  const grid = h("div", { class: "nxw-grid" });
+  const rows = [];
+  spec.options.forEach((option) => {
+    const node = h("button", { type: "button", class: "nxw-card" },
+      h("div", { class: "nxw-thumb" }, option.image ? h("img", { src: option.image, alt: "", loading: "lazy" }) : option.label.slice(0, 1).toUpperCase()),
+      h("b", { text: option.label }),
+      option.detail ? h("small", { text: option.detail }) : null,
+    );
+    node.onclick = () => {
+      for (const other of grid.children) other.classList.remove("is-picked");
+      node.classList.add("is-picked");
+      send(`Chose “${option.label}”${spec.title ? ` for ${spec.title}` : ""}`);
+    };
+    grid.append(node);
+  });
+  return shell(spec, grid);
+};
+
+R.form = (spec) => {
+  const fields = h("div");
+  const inputs = new Map();
+  for (const field of spec.fields) {
+    let input;
+    if (field.type === "select") {
+      input = h("select", {}, field.options.map((o) => h("option", { value: o, text: o })));
+    } else if (field.type === "textarea") {
+      input = h("textarea", { placeholder: field.placeholder || "" });
+    } else {
+      input = h("input", { type: field.type === "number" ? "number" : field.type === "date" ? "date" : field.type === "time" ? "time" : field.type === "email" ? "email" : "text", placeholder: field.placeholder || "", required: field.required });
+    }
+    inputs.set(field.name, input);
+    fields.append(h("div", { class: "nxw-field" }, h("label", { text: field.label + (field.required ? " *" : "") }), input));
+  }
+  const submit = h("button", { type: "button", class: "nxw-btn primary", text: spec.submitLabel });
+  submit.onclick = () => {
+    const lines = [];
+    for (const field of spec.fields) {
+      const value = String(inputs.get(field.name)?.value || "").trim();
+      if (!value && field.required) {
+        inputs.get(field.name)?.focus();
+        submit.textContent = `${field.label} is required`;
+        setTimeout(() => (submit.textContent = spec.submitLabel), 1600);
+        return;
+      }
+      if (value) lines.push(`${field.label}: ${value}`);
+    }
+    if (!lines.length) return;
+    submit.disabled = true;
+    submit.textContent = "Sent";
+    send(`${spec.title ? spec.title + "\n" : ""}${lines.join("\n")}`);
+  };
+  return shell(spec, h("form", { onsubmit: (e) => e.preventDefault() }, fields, h("div", { class: "nxw-row end" }, submit)));
+};
+
+R.rating = (spec) => {
+  const stars = h("div", { class: "nxw-stars" });
+  let value = 0;
+  for (let i = 1; i <= (spec.scale || 5); i += 1) {
+    const star = h("button", { type: "button", class: "nxw-star", text: String(i), "aria-label": `${i} of ${spec.scale || 5}` });
+    star.onclick = () => {
+      value = i;
+      [...stars.children].forEach((node, index) => node.classList.toggle("is-on", index < value));
+    };
+    stars.append(star);
+  }
+  const comment = h("input", { type: "text", placeholder: "Add a note (optional)", style: { marginTop: "10px" } });
+  const labels = spec.labels
+    ? h("div", { class: "nxw-row", style: { justifyContent: "space-between", marginTop: "7px" } },
+        h("span", { class: "nxw-sub", text: spec.labels.low || "" }),
+        h("span", { class: "nxw-sub", text: spec.labels.high || "" }))
+    : null;
+  return shell(spec, h("div", {},
+    stars, labels,
+    comment,
+    h("div", { class: "nxw-row", style: { marginTop: "10px" } },
+      sendButton("Send rating", () => (value ? `Rating ${value}/${spec.scale || 5}${comment.value.trim() ? ` — ${comment.value.trim()}` : ""}${spec.title ? ` (${spec.title})` : ""}` : "")),
+    ),
+  ));
+};
+
+R.flashcards = (spec) => {
+  let index = 0;
+  let flipped = false;
+  const card = h("div", { class: "nxw-flip", tabindex: "0" });
+  const counter = h("span", { class: "nxw-sub" });
+  const paint = () => {
+    const item = spec.cards[index];
+    card.replaceChildren(
+      h("small", { text: flipped ? "Answer" : "Question" }),
+      h("div", { text: flipped ? item.back : item.front }),
+    );
+    counter.textContent = `${index + 1} / ${spec.cards.length}`;
+  };
+  card.onclick = () => { flipped = !flipped; paint(); };
+  card.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); flipped = !flipped; paint(); } });
+  const move = (delta) => { index = Math.min(spec.cards.length - 1, Math.max(0, index + delta)); flipped = false; paint(); };
+  paint();
+  return shell(spec, h("div", {},
+    card,
+    h("div", { class: "nxw-row", style: { marginTop: "10px" } },
+      h("button", { type: "button", class: "nxw-btn", text: "← Prev", onclick: () => move(-1) }),
+      h("button", { type: "button", class: "nxw-btn", text: "Flip", onclick: () => { flipped = !flipped; paint(); } }),
+      h("button", { type: "button", class: "nxw-btn", text: "Next →", onclick: () => move(1) }),
+      h("span", { style: { flex: "1" } }),
+      counter,
+    ),
+  ));
+};
+
+R.tutor = (spec) => {
+  let revealed = 0;
+  const list = h("div");
+  const paint = () => {
+    list.replaceChildren(...kids([
+      ...spec.steps.slice(0, revealed).map((step, i) =>
+        h("div", { class: "nxw-tl-item", style: { paddingBottom: "9px" } },
+          h("small", { text: `Hint ${i + 1}` }),
+          h("p", { style: { color: "inherit", marginTop: "2px" }, text: step.hint }),
+          step.detail ? h("p", { class: "nxw-sub", text: step.detail }) : null,
+        ),
+      ),
+      revealed >= spec.steps.length && spec.answer
+        ? h("div", { class: "nxw-banner", style: { marginTop: "4px" } }, h("b", { text: "Answer: " }), spec.answer)
+        : null,
+    ]));
+  };
+  paint();
+  return shell(spec, h("div", {},
+    spec.question ? h("p", { class: "nxw-q", text: spec.question }) : null,
+    h("div", { class: "nxw-tl" }, list),
+    h("div", { class: "nxw-row", style: { marginTop: "11px" } },
+      h("button", {
+        type: "button", class: "nxw-btn", text: "Reveal hint",
+        onclick(event) {
+          revealed = Math.min(spec.steps.length, revealed + 1);
+          paint();
+          if (revealed >= spec.steps.length) event.currentTarget.disabled = true;
+        },
+      }),
+      spec.answer ? h("button", { type: "button", class: "nxw-btn", text: "Show answer", onclick: (e) => { revealed = spec.steps.length; paint(); e.currentTarget.disabled = true; } }) : null,
+    ),
+  ));
+};
+
+R.timeline = (spec) =>
+  shell(spec, h("div", { class: "nxw-tl" },
+    spec.events.map((event) =>
+      h("div", { class: "nxw-tl-item" },
+        event.when ? h("small", { text: event.when }) : null,
+        h("b", { text: event.title }),
+        event.detail ? h("p", { text: event.detail }) : null,
+      ),
+    ),
+  ));
+
+R.conceptmap = (spec) => {
+  const size = 460;
+  const width = Math.max(300, Math.min(size, 84 * Math.ceil(Math.sqrt(spec.nodes.length * 2.2))));
+  const cx = width / 2;
+  const cy = width / 2;
+  const radius = width / 2 - 58;
+  const points = spec.nodes.map((node, i) => {
+    const angle = (i / spec.nodes.length) * Math.PI * 2 - Math.PI / 2;
+    return { ...node, x: cx + Math.cos(angle) * radius, y: cy + Math.sin(angle) * radius };
+  });
+  const byId = new Map(points.map((p) => [p.id, p]));
+  const svg = s("svg", { viewBox: `0 0 ${width} ${width}`, width: "100%", height: "auto", role: "img" });
+  for (const edge of spec.edges) {
+    const from = byId.get(edge.from);
+    const to = byId.get(edge.to);
+    if (!from || !to) continue;
+    svg.append(s("line", { x1: from.x, y1: from.y, x2: to.x, y2: to.y, stroke: "var(--nxw-line)", "stroke-width": 1.2 }));
+    if (edge.label) {
+      svg.append(s("text", {
+        x: (from.x + to.x) / 2, y: (from.y + to.y) / 2 - 4, fill: "var(--nxw-fg2)",
+        "font-size": 9, "text-anchor": "middle",
+      }, edge.label.slice(0, 18)));
+    }
+  }
+  for (const point of points) {
+    const group = s("g", { class: "nxw-node" });
+    group.append(
+      s("circle", { cx: point.x, cy: point.y, r: 26, fill: "var(--nxw-soft)", stroke: "var(--nxw-line)" }),
+      s("text", {
+        x: point.x, y: point.y + 3, fill: "var(--nxw-fg)", "font-size": 9.5, "text-anchor": "middle",
+      }, point.label.length > 16 ? `${point.label.slice(0, 15)}…` : point.label),
+    );
+    group.style.cursor = "pointer";
+    group.addEventListener("click", () => {
+      for (const other of svg.querySelectorAll(".nxw-node circle")) other.setAttribute("stroke", "var(--nxw-line)");
+      const linked = new Set([point.id]);
+      for (const edge of spec.edges) {
+        if (edge.from === point.id) linked.add(edge.to);
+        if (edge.to === point.id) linked.add(edge.from);
+      }
+      for (const p of points) {
+        if (!linked.has(p.id)) continue;
+        const circle = [...svg.querySelectorAll(".nxw-node")].find((g) => g.dataset.id === p.id)?.querySelector("circle");
+        circle?.setAttribute("stroke", "var(--nxw-fg)");
+      }
+      detail.textContent = `${point.label} — ${linked.size - 1} connection${linked.size === 2 ? "" : "s"}`;
+    });
+    group.dataset.id = point.id;
+    svg.append(group);
+  }
+  const detail = h("p", { class: "nxw-sub", text: "Tap a node to trace its connections." });
+  return shell(spec, h("div", {}, h("div", { style: { display: "grid", placeItems: "center" } }, svg), detail));
+};
+
+/* chart: drawn by hand so it stays offline, themed and dependency-free */
+R.chart = (spec) => {
+  const allValues = spec.series.flatMap((series) => series.values);
+  const max = Math.max(...allValues, 1);
+  const min = Math.min(...allValues, 0);
+  const W = 420;
+  const H = 190;
+  const pad = { l: 34, r: 10, t: 12, b: 26 };
+  const plotW = W - pad.l - pad.r;
+  const plotH = H - pad.t - pad.b;
+  const count = Math.max(...spec.series.map((series) => series.values.length), 2);
+  const x = (i) => pad.l + (count === 1 ? plotW / 2 : (i / (count - 1)) * plotW);
+  const y = (value) => pad.t + plotH - ((value - min) / (max - min || 1)) * plotH;
+  const svg = s("svg", { viewBox: `0 0 ${W} ${H}`, width: "100%", height: "auto", role: "img", "aria-label": spec.title || "chart" });
+  for (let i = 0; i <= 3; i += 1) {
+    const value = min + ((max - min) / 3) * i;
+    const yy = y(value);
+    svg.append(s("line", { x1: pad.l, y1: yy, x2: W - pad.r, y2: yy, stroke: "var(--nxw-line)", "stroke-width": 0.7 }));
+    svg.append(s("text", { x: pad.l - 6, y: yy + 3, fill: "var(--nxw-fg2)", "font-size": 8, "text-anchor": "end" },
+      Math.abs(value) >= 1000 ? `${Math.round(value / 100) / 10}k` : String(Math.round(value * 10) / 10)));
+  }
+  spec.categories.slice(0, count).forEach((label, i) => {
+    if (count > 12 && i % 2) return;
+    svg.append(s("text", { x: x(i), y: H - 8, fill: "var(--nxw-fg2)", "font-size": 8, "text-anchor": "middle" },
+      String(label).slice(0, 10)));
+  });
+  const strokes = ["var(--nxw-fg)", "var(--nxw-fg2)", "var(--nxw-warn)", "var(--nxw-ok)"];
+  spec.series.forEach((series, seriesIndex) => {
+    const color = strokes[seriesIndex % strokes.length];
+    if (spec.kind === "bar") {
+      const groupWidth = plotW / count;
+      const barWidth = Math.max(2, (groupWidth * 0.62) / spec.series.length);
+      series.values.forEach((value, i) => {
+        const xx = pad.l + groupWidth * i + groupWidth / 2 + (seriesIndex - (spec.series.length - 1) / 2) * barWidth;
+        const top = y(value);
+        svg.append(s("rect", {
+          x: xx - barWidth / 2, y: top, width: barWidth, height: Math.max(1, pad.t + plotH - top),
+          fill: color, opacity: seriesIndex ? 0.55 : 0.9, rx: 2,
+        }));
+      });
+      return;
+    }
+    if (spec.kind === "pie") {
+      const total = series.values.reduce((a, b) => a + b, 0) || 1;
+      let angle = -Math.PI / 2;
+      const cx = pad.l + plotW / 2;
+      const cy = pad.t + plotH / 2;
+      const r = Math.min(plotW, plotH) / 2 - 4;
+      series.values.forEach((value, i) => {
+        const slice = (value / total) * Math.PI * 2;
+        const x1 = cx + Math.cos(angle) * r;
+        const y1 = cy + Math.sin(angle) * r;
+        const x2 = cx + Math.cos(angle + slice) * r;
+        const y2 = cy + Math.sin(angle + slice) * r;
+        svg.append(s("path", {
+          d: `M ${cx} ${cy} L ${x1} ${y1} A ${r} ${r} 0 ${slice > Math.PI ? 1 : 0} 1 ${x2} ${y2} Z`,
+          fill: color, opacity: 0.25 + (i % 4) * 0.18, stroke: "var(--nxw-line)",
+        }));
+        angle += slice;
+      });
+      return;
+    }
+    const points = series.values.map((value, i) => `${x(i)},${y(value)}`).join(" ");
+    if (spec.kind === "area") {
+      svg.append(s("polygon", {
+        points: `${pad.l},${pad.t + plotH} ${points} ${x(series.values.length - 1)},${pad.t + plotH}`,
+        fill: color, opacity: 0.16,
+      }));
+    }
+    if (spec.kind !== "scatter") {
+      svg.append(s("polyline", { points, fill: "none", stroke: color, "stroke-width": 1.8, "stroke-linejoin": "round" }));
+    }
+    series.values.forEach((value, i) => {
+      svg.append(s("circle", { cx: x(i), cy: y(value), r: spec.kind === "scatter" ? 3 : 2.2, fill: color }));
+    });
+  });
+  const legend = h("div", { class: "nxw-row", style: { gap: "12px", marginTop: "8px" } },
+    spec.series.map((series, index) =>
+      h("span", { class: "nxw-sub", style: { color: "var(--nxw-fg2)" } },
+        h("i", { style: { display: "inline-block", width: "8px", height: "8px", borderRadius: "2px", background: strokes[index % strokes.length], marginRight: "5px" } }),
+        series.name,
+      ),
+    ),
+  );
+  const table = h("div", { class: "nxw-scroll nxw-hidden" },
+    h("table", { class: "nxw-table" },
+      h("thead", {}, h("tr", {},
+        h("th", { text: spec.xLabel || "Point" }),
+        spec.series.map((series) => h("th", { text: series.name })),
+      )),
+      h("tbody", {}, spec.categories.slice(0, count).map((label, i) =>
+        h("tr", {},
+          h("td", { text: String(label) }),
+          spec.series.map((series) => h("td", { class: "nxw-num", text: series.values[i] == null ? "—" : String(series.values[i]) })),
+        ),
+      )),
+    ),
+  );
+  const toggle = h("button", { type: "button", class: "nxw-btn", text: "Table" });
+  toggle.onclick = () => {
+    const hidden = table.classList.toggle("nxw-hidden");
+    toggle.textContent = hidden ? "Table" : "Chart";
+    svgWrap.classList.toggle("nxw-hidden", !hidden);
+  };
+  const svgWrap = h("div", {}, svg);
+  return shell(spec, h("div", {}, svgWrap, table, h("div", { class: "nxw-row", style: { justifyContent: "space-between", marginTop: "4px" } }, legend, toggle)));
+};
+
+R.compare = (spec) => {
+  const table = h("table", { class: "nxw-table" },
+    h("thead", {}, h("tr", {}, h("th", { text: "" }), spec.columns.map((column) => h("th", { text: column.name })))),
+    h("tbody", {}, spec.rows.map((row) =>
+      h("tr", {}, h("td", { text: row.label }), row.values.map((value) => h("td", { text: value }))),
+    )),
+  );
+  const buttons = h("div", { class: "nxw-row", style: { marginTop: "10px" } },
+    spec.columns.map((column) =>
+      h("button", {
+        type: "button", class: "nxw-btn", text: column.name,
+        onclick: () => send(`Chose “${column.name}”${spec.title ? ` in ${spec.title}` : ""}`),
+      }),
+    ),
+  );
+  return shell(spec, h("div", {}, h("div", { class: "nxw-scroll" }, table), buttons));
+};
+
+R.sheet = (spec) => {
+  const table = h("table", { class: "nxw-table" });
+  table.append(h("thead", {}, h("tr", {}, spec.columns.map((c, i) => h("th", { text: c })))));
+  const tbody = h("tbody");
+  const inputs = [];
+  spec.rows.forEach((row) => {
+    const tr = h("tr");
+    spec.columns.forEach((_, colIndex) => {
+      const input = h("input", {
+        value: row[colIndex] == null ? "" : row[colIndex],
+        style: { width: "100%", border: "0", background: "transparent", color: "inherit", font: "inherit", fontSize: "12.5px" },
+      });
+      inputs.push({ input, colIndex });
+      tr.append(h("td", {}, input));
+    });
+    tbody.append(tr);
+  });
+  table.append(tbody);
+  const addRow = h("button", { type: "button", class: "nxw-btn", text: "+ Row" });
+  addRow.onclick = () => {
+    const tr = h("tr");
+    spec.columns.forEach((_, colIndex) => {
+      const input = h("input", { style: { width: "100%", border: "0", background: "transparent", color: "inherit", font: "inherit", fontSize: "12.5px" } });
+      inputs.push({ input, colIndex });
+      tr.append(h("td", {}, input));
+    });
+    tbody.append(tr);
+  };
+  const sum = h("span", { class: "nxw-sub" });
+  const recalc = () => {
+    const totals = spec.columns.map((_, colIndex) =>
+      inputs.filter((cell) => cell.colIndex === colIndex).reduce((total, cell) => {
+        const value = Number(String(cell.input.value).replace(/[^0-9.-]/g, ""));
+        return Number.isFinite(value) ? total + value : total;
+      }, 0),
+    );
+    sum.textContent = totals.some((t) => t) ? totals.map((t, i) => `${spec.columns[i]}: ${Math.round(t * 100) / 100}`).join(" · ") : "";
+  };
+  for (const cell of inputs) cell.input.addEventListener("input", recalc);
+  recalc();
+  return shell(spec, h("div", {},
+    h("div", { class: "nxw-scroll" }, table),
+    h("div", { class: "nxw-row", style: { marginTop: "9px" } },
+      addRow,
+      sum,
+      h("span", { style: { flex: "1" } }),
+      sendButton("Send sheet", () => {
+        const rows = [];
+        const byRow = new Map();
+        for (const cell of inputs) {
+          const key = Math.floor(inputs.indexOf(cell) / spec.columns.length);
+          if (!byRow.has(key)) byRow.set(key, []);
+          byRow.get(key)[cell.colIndex] = cell.input.value;
+        }
+        rows.push(spec.columns.join(","));
+        for (const row of [...byRow.values()]) {
+          if (row.some((v) => String(v || "").trim())) rows.push(row.map((v) => String(v ?? "").replaceAll(",", " ")).join(","));
+        }
+        return `Sheet${spec.title ? ` (${spec.title})` : ""}:\n${rows.join("\n")}`;
+      }),
+    ),
+  ));
+};
+
+R.map = (spec) => {
+  const lats = spec.points.map((p) => p.lat);
+  const lngs = spec.points.map((p) => p.lng);
+  const minLat = Math.min(...lats);
+  const maxLat = Math.max(...lats);
+  const minLng = Math.min(...lngs);
+  const maxLng = Math.max(...lngs);
+  const W = 420;
+  const H = 210;
+  const pad = 22;
+  const project = (lat, lng) => ({
+    x: pad + ((lng - minLng) / (maxLng - minLng || 1)) * (W - pad * 2),
+    y: pad + ((maxLat - lat) / (maxLat - minLat || 1)) * (H - pad * 2),
+  });
+  const svg = s("svg", { viewBox: `0 0 ${W} ${H}`, width: "100%", height: "auto", role: "img", "aria-label": spec.title || "map" });
+  for (let i = 0; i <= 6; i += 1) {
+    svg.append(s("line", { x1: (W / 6) * i, y1: 0, x2: (W / 6) * i, y2: H, stroke: "var(--nxw-line)", "stroke-width": 0.4, opacity: 0.6 }));
+    svg.append(s("line", { x1: 0, y1: (H / 6) * i, x2: W, y2: (H / 6) * i, stroke: "var(--nxw-line)", "stroke-width": 0.4, opacity: 0.6 }));
+  }
+  const list = h("div", { class: "nxw-opts", style: { marginTop: "9px" } });
+  spec.points.forEach((point) => {
+    const { x, y } = project(point.lat, point.lng);
+    svg.append(s("circle", { cx: x, cy: y, r: 4.5, fill: "var(--nxw-fg)" }));
+    list.append(
+      h("div", { class: "nxw-opt", style: { cursor: "default" } },
+        h("span", { class: "nxw-k", text: "•" }),
+        h("span", {}, h("b", { text: point.name }), h("small", { text: point.detail || `${point.lat.toFixed(3)}, ${point.lng.toFixed(3)}` })),
+        h("a", {
+          class: "nxw-sub", href: `https://www.openstreetmap.org/?mlat=${point.lat}&mlon=${point.lng}#map=12/${point.lat}/${point.lng}`,
+          target: "_blank", rel: "noopener noreferrer", text: "Map ↗", style: { marginLeft: "auto", flex: "none" },
+        }),
+      ),
+    );
+  });
+  return shell(spec, h("div", {}, svg, h("p", { class: "nxw-sub", text: "Schematic positions — open a point for the real map." }), list));
+};
+
+R.schedule = (spec) => {
+  const days = [...new Set(spec.slots.map((slot) => slot.day))];
+  const times = [...new Set(spec.slots.map((slot) => slot.time))];
+  let picked = null;
+  const grid = h("div", { style: { display: "grid", gap: "6px" } });
+  grid.append(h("div", { style: { display: "grid", gridTemplateColumns: `64px repeat(${times.length}, minmax(0, 1fr))`, gap: "5px" } },
+    h("span"),
+    times.map((time) => h("span", { class: "nxw-sub", style: { textAlign: "center" }, text: time })),
+  ));
+  for (const day of days) {
+    const row = h("div", { style: { display: "grid", gridTemplateColumns: `64px repeat(${times.length}, minmax(0, 1fr))`, gap: "5px", alignItems: "center" } },
+      h("span", { class: "nxw-sub", text: day }),
+    );
+    for (const time of times) {
+      const slot = spec.slots.find((item) => item.day === day && item.time === time);
+      if (!slot) {
+        row.append(h("span", { style: { height: "30px", borderRadius: "8px", border: "1px dashed var(--nxw-line)", opacity: ".4" } }));
+        continue;
+      }
+      const button = h("button", { type: "button", class: "nxw-slot", style: { width: "100%" }, text: slot.label || "Free" });
+      button.onclick = () => {
+        picked = `${day} ${time}`;
+        for (const other of grid.querySelectorAll(".nxw-slot")) other.classList.remove("is-picked");
+        button.classList.add("is-picked");
+        status.textContent = `Picked ${picked}`;
+      };
+      row.append(button);
+    }
+    grid.append(row);
+  }
+  const status = h("span", { class: "nxw-sub", text: spec.duration ? `Each slot is ${spec.duration}.` : "" });
+  return shell(spec, h("div", {},
+    h("div", { class: "nxw-scroll" }, grid),
+    h("div", { class: "nxw-row", style: { marginTop: "10px" } }, status, h("span", { style: { flex: "1" } }),
+      sendButton("Confirm slot", () => (picked ? `Booked ${picked}${spec.title ? ` for ${spec.title}` : ""}` : ""))),
+  ));
+};
+
+function diffLines(before, after) {
+  const a = String(before).split("\n");
+  const b = String(after).split("\n");
+  const n = a.length;
+  const m = b.length;
+  const lcs = Array.from({ length: n + 1 }, () => new Int32Array(m + 1));
+  for (let i = n - 1; i >= 0; i -= 1) {
+    for (let j = m - 1; j >= 0; j -= 1) {
+      lcs[i][j] = a[i] === b[j] ? lcs[i + 1][j + 1] + 1 : Math.max(lcs[i + 1][j], lcs[i][j + 1]);
+    }
+  }
+  const out = [];
+  let i = 0;
+  let j = 0;
+  while (i < n && j < m) {
+    if (a[i] === b[j]) { out.push({ kind: "ctx", text: a[i] }); i += 1; j += 1; }
+    else if (lcs[i + 1][j] >= lcs[i][j + 1]) { out.push({ kind: "del", text: a[i] }); i += 1; }
+    else { out.push({ kind: "add", text: b[j] }); j += 1; }
+  }
+  while (i < n) { out.push({ kind: "del", text: a[i] }); i += 1; }
+  while (j < m) { out.push({ kind: "add", text: b[j] }); j += 1; }
+  return out.slice(0, 600);
+}
+
+R.diff = (spec) => {
+  const lines = diffLines(spec.before, spec.after);
+  const added = lines.filter((l) => l.kind === "add").length;
+  const removed = lines.filter((l) => l.kind === "del").length;
+  const view = h("div", { class: "nxw-diff" },
+    lines.map((line) =>
+      h("div", { class: line.kind === "add" ? "add" : line.kind === "del" ? "del" : "ctx", text: `${line.kind === "add" ? "+" : line.kind === "del" ? "−" : " "} ${line.text}` }),
+    ),
+  );
+  return shell(spec, h("div", {},
+    h("div", { class: "nxw-meta" },
+      spec.filename ? h("span", { text: spec.filename }) : null,
+      h("span", { class: "nxw-ok", text: `+${added}` }),
+      h("span", { class: "nxw-bad", text: `−${removed}` }),
+    ),
+    view,
+  ));
+};
+
+R.imagevariants = (spec) => {
+  const grid = h("div", { class: "nxw-grid" });
+  spec.images.forEach((image) => {
+    const node = h("button", { type: "button", class: "nxw-card" },
+      h("div", { class: "nxw-thumb", style: { height: "104px" } }, h("img", { src: image.src, alt: image.label, loading: "lazy" })),
+      h("b", { text: image.label }),
+    );
+    node.onclick = () => {
+      for (const other of grid.children) other.classList.remove("is-picked");
+      node.classList.add("is-picked");
+      send(`Pick variant “${image.label}”${spec.title ? ` for ${spec.title}` : ""} — keep that direction.`);
+    };
+    grid.append(node);
+  });
+  return shell(spec, grid);
+};
+
+R.stylepicker = (spec) => {
+  const grid = h("div", { class: "nxw-grid" });
+  spec.styles.forEach((style) => {
+    const node = h("button", { type: "button", class: "nxw-card" },
+      h("div", { class: "nxw-thumb", style: { gap: "3px", padding: "8px" } },
+        style.palette.length
+          ? style.palette.map((colour) => h("i", { style: { flex: "1", height: "100%", borderRadius: "4px", background: colour, minWidth: "10px" } }))
+          : h("span", { text: "Aa" }),
+      ),
+      h("b", { text: style.name }),
+      style.description ? h("small", { text: style.description }) : null,
+    );
+    node.onclick = () => {
+      for (const other of grid.children) other.classList.remove("is-picked");
+      node.classList.add("is-picked");
+      send(`Style: “${style.name}”${spec.title ? ` for ${spec.title}` : ""} — use it.`);
+    };
+    grid.append(node);
+  });
+  return shell(spec, grid);
+};
+
+R.slides = (spec) => {
+  let index = 0;
+  const stage = h("div", { style: { minHeight: "140px" } });
+  const dots = h("div", { class: "nxw-dots" });
+  const counter = h("span", { class: "nxw-sub" });
+  const root = h("div", { tabindex: "0", style: { outline: "none" } });
+  const paint = () => {
+    const slide = spec.slides[index];
+    stage.replaceChildren(...kids([
+      slide.title ? h("p", { class: "nxw-q", text: slide.title }) : null,
+      slide.body ? h("p", { text: slide.body }) : null,
+      slide.bullets.length
+        ? h("ul", { style: { margin: "0", paddingLeft: "18px", fontSize: "13px", lineHeight: "1.7" } },
+            slide.bullets.map((bullet) => h("li", { text: bullet })))
+        : null,
+    ]));
+    dots.replaceChildren(...spec.slides.map((_, i) => h("i", { class: i === index ? "on" : "" })));
+    counter.textContent = `${index + 1} / ${spec.slides.length}`;
+  };
+  const move = (delta) => { index = Math.min(spec.slides.length - 1, Math.max(0, index + delta)); paint(); };
+  root.addEventListener("keydown", (event) => {
+    if (event.key === "ArrowRight") move(1);
+    if (event.key === "ArrowLeft") move(-1);
+  });
+  paint();
+  root.append(stage, h("div", { class: "nxw-steps" },
+    h("button", { type: "button", class: "nxw-btn", text: "←", onclick: () => move(-1) }),
+    h("button", { type: "button", class: "nxw-btn", text: "→", onclick: () => move(1) }),
+    dots, h("span", { style: { flex: "1" } }), counter,
+  ));
+  return shell(spec, root);
+};
+
+R.storybook = (spec) => {
+  let index = 0;
+  const page = h("div");
+  const counter = h("span", { class: "nxw-sub" });
+  const paint = () => {
+    const item = spec.pages[index];
+    page.replaceChildren(
+      h("p", { style: { fontSize: "14px", lineHeight: "1.7" }, text: item.text }),
+      item.caption ? h("p", { class: "nxw-sub", text: item.caption }) : null,
+    );
+    counter.textContent = `${index + 1} / ${spec.pages.length}`;
+  };
+  const move = (delta) => { index = Math.min(spec.pages.length - 1, Math.max(0, index + delta)); paint(); };
+  paint();
+  return shell(spec, h("div", {}, page, h("div", { class: "nxw-row", style: { marginTop: "9px" } },
+    h("button", { type: "button", class: "nxw-btn", text: "← Prev", onclick: () => move(-1) }),
+    h("button", { type: "button", class: "nxw-btn", text: "Next →", onclick: () => move(1) }),
+    h("span", { style: { flex: "1" } }), counter,
+  )));
+};
+
+R.audio = (spec) => {
+  const transcript = h("div", { class: "nxw-hidden", style: { marginTop: "9px", fontSize: "13px", lineHeight: "1.65", color: "var(--nxw-fg2)", whiteSpace: "pre-wrap" } , text: spec.transcript });
+  const body = h("div");
+  if (spec.src) {
+    body.append(h("audio", { controls: true, src: spec.src, style: { width: "100%" } }));
+  }
+  if (spec.duration) body.append(h("div", { class: "nxw-meta", style: { marginTop: "8px" } }, h("span", { text: spec.duration })));
+  if (spec.transcript) {
+    const toggle = h("button", { type: "button", class: "nxw-btn", text: "Transcript", style: { marginTop: "9px" } });
+    toggle.onclick = () => {
+      const hidden = transcript.classList.toggle("nxw-hidden");
+      toggle.textContent = hidden ? "Transcript" : "Hide transcript";
+    };
+    body.append(toggle, transcript);
+  }
+  return shell(spec, body);
+};
+
+const SANDBOX = "allow-scripts allow-forms allow-modals allow-popups allow-downloads allow-pointer-lock";
+
+R.miniapp = (spec, ctx) => {
+  const frame = h("iframe", {
+    class: "nxw-frame", sandbox: SANDBOX, referrerpolicy: "no-referrer", title: spec.title || "mini app",
+    srcdoc: spec.html, style: { height: "320px" },
+  });
+  const row = h("div", { class: "nxw-row", style: { marginTop: "9px" } });
+  const expand = h("button", { type: "button", class: "nxw-btn", text: "Expand" });
+  expand.onclick = () => {
+    const tall = frame.style.height === "520px";
+    frame.style.height = tall ? "320px" : "520px";
+    expand.textContent = tall ? "Expand" : "Collapse";
+  };
+  row.append(expand);
+  if (typeof ctx?.openCanvas === "function") {
+    const canvas = h("button", { type: "button", class: "nxw-btn", text: "Open in canvas" });
+    canvas.onclick = () => ctx.openCanvas({ name: `${(spec.title || "app").replace(/[^\w.-]+/g, "-").toLowerCase()}.html`, source: spec.html, kind: "html" });
+    row.append(canvas);
+  }
+  return shell(spec, h("div", {}, frame, row));
+};
+
+R.playground = (spec, ctx) => {
+  const code = h("textarea", { class: "nxw-code", spellcheck: "false" });
+  code.value = spec.code;
+  code.style.height = Math.min(320, Math.max(120, spec.code.split("\n").length * 18 + 24)) + "px";
+  const frame = h("iframe", { class: "nxw-frame nxw-hidden", sandbox: SANDBOX, referrerpolicy: "no-referrer", title: "output", style: { height: "200px" } });
+  const build = () => {
+    const source = code.value;
+    if (spec.language === "html") return source;
+    if (spec.language === "css") return `<!doctype html><meta charset="utf-8"><style>${source}</style><body style="font:15px system-ui;margin:20px">CSS applied to this page.</body>`;
+    return `<!doctype html><meta charset="utf-8"><body style="font:15px system-ui;margin:0;padding:16px"><div id="out"></div><script>try{const out=document.getElementById('out');const log=(...a)=>{out.innerHTML+=a.map(x=>String(x)).join(' ')+'<br>';};const r=(function(){${source}\n})();if(r!==undefined)log('↳',r);}catch(e){document.body.insertAdjacentHTML('beforeend','<pre style="color:#b02a37">'+String(e)+'</pre>');}<\/script>`;
+  };
+  const run = h("button", { type: "button", class: "nxw-btn primary", text: "Run" });
+  run.onclick = () => {
+    frame.srcdoc = build();
+    frame.classList.remove("nxw-hidden");
+  };
+  const reset = h("button", { type: "button", class: "nxw-btn", text: "Reset" });
+  reset.onclick = () => { code.value = spec.code; frame.srcdoc = ""; frame.classList.add("nxw-hidden"); };
+  const copy = h("button", { type: "button", class: "nxw-btn", text: "Copy" });
+  copy.onclick = async () => {
+    try { await navigator.clipboard.writeText(code.value); copy.textContent = "Copied"; }
+    catch { copy.textContent = "Copy blocked"; }
+    setTimeout(() => (copy.textContent = "Copy"), 1500);
+  };
+  const askSend = h("button", { type: "button", class: "nxw-btn", text: "Send edits" });
+  askSend.onclick = () => send(`Here is my edited ${spec.language} for${spec.title ? ` ${spec.title}` : " the playground"}:\n${code.value}`);
+  return shell(spec, h("div", {}, code, h("div", { class: "nxw-row", style: { marginTop: "8px" } }, run, reset, copy, askSend), frame));
+};
+
+R.booking = (spec) => {
+  const list = h("div", { class: "nxw-opts" });
+  spec.items.forEach((item) => {
+    const button = h("button", { type: "button", class: "nxw-opt" },
+      h("span", { class: "nxw-k", text: "✓" }),
+      h("span", {}, h("b", { text: item.name }), item.detail ? h("small", { text: item.detail }) : null),
+      h("span", { style: { marginLeft: "auto", textAlign: "right", flex: "none" } },
+        item.time ? h("small", { text: item.time, style: { color: "inherit" } }) : null,
+        item.price ? h("b", { text: item.price, style: { display: "block", fontSize: "12.5px" } }) : null),
+    );
+    button.onclick = () => {
+      for (const other of list.children) other.classList.remove("is-picked");
+      button.classList.add("is-picked");
+      send(`Book: ${item.name}${item.time ? ` at ${item.time}` : ""}${item.price ? ` (${item.price})` : ""}`);
+    };
+    list.append(button);
+  });
+  return shell(spec, list);
+};
+
+R.products = (spec) => {
+  const grid = h("div", { class: "nxw-grid" });
+  spec.items.forEach((item) => {
+    const card = h("div", { class: "nxw-card", style: { cursor: "default" } },
+      item.image ? h("div", { class: "nxw-thumb", style: { height: "92px" } }, h("img", { src: item.image, alt: "", loading: "lazy" })) : null,
+      h("b", { text: item.name }),
+      item.detail ? h("small", { text: item.detail }) : null,
+      h("div", { class: "nxw-row", style: { marginTop: "auto", paddingTop: "4px" } },
+        item.price ? h("b", { text: item.price, style: { fontSize: "13px" } }) : null,
+        h("span", { style: { flex: "1" } }),
+        h("button", { type: "button", class: "nxw-btn", text: "Pick", onclick: () => send(`Pick: ${item.name}${item.price ? ` (${item.price})` : ""}`) }),
+      ),
+      item.url ? h("a", { class: "nxw-sub", href: item.url, target: "_blank", rel: "noopener noreferrer", text: "Open ↗" }) : null,
+    );
+    grid.append(card);
+  });
+  return shell(spec, grid);
+};
+
+R.recipe = (spec) => {
+  const meta = h("div", { class: "nxw-meta" },
+    [spec.meta.serves, spec.meta.time, spec.meta.level].filter(Boolean).map((value) => h("span", { text: value })),
+  );
+  const done = new Set();
+  const progress = h("div", { class: "nxw-bar", style: { marginBottom: "9px" } }, h("i", { style: { width: "0%" } }));
+  const list = h("div", { class: "nxw-opts" });
+  spec.ingredients.forEach((ingredient) => {
+    const button = h("button", { type: "button", class: "nxw-opt" }, h("span", { class: "nxw-k", text: "○" }), h("span", { text: ingredient }));
+    button.onclick = () => {
+      if (done.has(ingredient)) { done.delete(ingredient); button.classList.remove("is-picked"); button.querySelector(".nxw-k").textContent = "○"; }
+      else { done.add(ingredient); button.classList.add("is-picked"); button.querySelector(".nxw-k").textContent = "✓"; }
+      progress.firstChild.style.width = `${Math.round((done.size / spec.ingredients.length) * 100)}%`;
+    };
+    list.append(button);
+  });
+  return shell(spec, h("div", {},
+    meta,
+    spec.ingredients.length ? h("div", {}, progress, list) : null,
+    spec.steps.length
+      ? h("ol", { style: { margin: "14px 0 0", paddingLeft: "20px", fontSize: "13px", lineHeight: "1.65" } },
+          spec.steps.map((step) => h("li", { text: step, style: { marginBottom: "7px" } })))
+      : null,
+  ));
+};
+
+R.itinerary = (spec) => {
+  let index = 0;
+  const tabs = h("div", { class: "nxw-strip" });
+  const stage = h("div", { style: { marginTop: "10px" } });
+  const paint = () => {
+    tabs.replaceChildren(...spec.days.map((day, i) =>
+      h("button", {
+        type: "button", class: `nxw-slot${i === index ? " is-picked" : ""}`, text: day.title,
+        onclick: () => { index = i; paint(); },
+      })));
+    const day = spec.days[index];
+    stage.replaceChildren(
+      day.items.length
+        ? h("div", { class: "nxw-tl" }, day.items.map((item) =>
+            h("div", { class: "nxw-tl-item" },
+              item.time ? h("small", { text: item.time }) : null,
+              h("b", { text: item.title }),
+              item.detail ? h("p", { text: item.detail }) : null,
+            )))
+        : h("p", { class: "nxw-sub", text: "Nothing planned for this day." }),
+    );
+  };
+  paint();
+  return shell(spec, h("div", {}, tabs, stage));
+};
+
+R.board = (spec) => {
+  const columns = spec.columns.map((column) => ({ ...column, cards: [...column.cards] }));
+  const wrap = h("div", { style: { display: "grid", gap: "9px", gridTemplateColumns: `repeat(${Math.min(columns.length, 3)}, minmax(0, 1fr))` } });
+  const paint = () => {
+    wrap.replaceChildren();
+    columns.forEach((column, columnIndex) => {
+      const list = h("div", { style: { display: "flex", flexDirection: "column", gap: "6px" } });
+      column.cards.forEach((card, cardIndex) => {
+        list.append(h("div", { style: { border: "1px solid var(--nxw-line)", borderRadius: "9px", padding: "7px 9px", fontSize: "12px", lineHeight: "1.45" } },
+          h("div", { text: card }),
+          h("div", { class: "nxw-row", style: { marginTop: "5px", gap: "4px" } },
+            h("button", {
+              type: "button", class: "nxw-btn", text: "←", style: { padding: "2px 7px", fontSize: "11px" },
+              onclick: () => { if (columnIndex === 0) return; columns[columnIndex].cards.splice(cardIndex, 1); columns[columnIndex - 1].cards.push(card); paint(); },
+            }),
+            h("button", {
+              type: "button", class: "nxw-btn", text: "→", style: { padding: "2px 7px", fontSize: "11px" },
+              onclick: () => { if (columnIndex === columns.length - 1) return; columns[columnIndex].cards.splice(cardIndex, 1); columns[columnIndex + 1].cards.push(card); paint(); },
+            }),
+          ),
+        ));
+      });
+      wrap.append(h("div", {},
+        h("div", { class: "nxw-sub", style: { marginBottom: "6px", letterSpacing: ".06em", textTransform: "uppercase", fontSize: "10.5px" }, text: column.name }),
+        list,
+      ));
+    });
+  };
+  paint();
+  return shell(spec, h("div", {},
+    wrap,
+    h("div", { class: "nxw-row", style: { marginTop: "10px" } },
+      sendButton("Send board", () => `Board${spec.title ? ` (${spec.title})` : ""}:\n${columns.map((column) => `${column.name}: ${column.cards.join(" | ")}`).join("\n")}`),
+    ),
+  ));
+};
+
+R.recap = (spec) => {
+  const marks = { done: "✓", failed: "✕", running: "•", queued: "○" };
+  return shell(spec, h("div", {},
+    h("div", { class: "nxw-tl" }, spec.steps.map((step) =>
+      h("div", { class: "nxw-tl-item" },
+        h("small", { text: step.state }),
+        h("b", { class: step.state === "failed" ? "nxw-bad" : "" , text: `${marks[step.state] || "•"} ${step.label}` }),
+        step.detail ? h("p", { text: step.detail }) : null,
+      ))),
+    spec.artifacts?.length
+      ? h("div", { class: "nxw-meta", style: { marginTop: "10px", marginBottom: "0" } }, spec.artifacts.map((name) => h("span", { text: name })))
+      : null,
+  ));
+};
+
+R.onboarding = (spec) => {
+  let index = 0;
+  const answers = [];
+  const stage = h("div");
+  const paint = () => {
+    if (index >= spec.questions.length) {
+      stage.replaceChildren(
+        h("div", { class: "nxw-banner", text: "That is everything — Nexus can tailor the workspace now." }),
+        h("div", { class: "nxw-opts" }, answers.map((a) => h("div", { class: "nxw-opt", style: { cursor: "default" } }, h("span", { class: "nxw-k", text: "✓" }), h("span", { text: `${a.q}: ${a.answer}` })))),
+        h("div", { class: "nxw-row", style: { marginTop: "10px" } },
+          sendButton("Apply these answers", () => `Setup answers:\n${answers.map((a) => `${a.q}: ${a.answer}`).join("\n")}`)),
+      );
+      return;
+    }
+    const question = spec.questions[index];
+    stage.replaceChildren(
+      h("p", { class: "nxw-sub", style: { marginBottom: "6px" }, text: `${index + 1} of ${spec.questions.length}` }),
+      h("p", { class: "nxw-q", text: question.q }),
+      h("div", { class: "nxw-chips" }, question.options.map((option) =>
+        h("button", {
+          type: "button", class: "nxw-chip", text: option.label,
+          onclick: () => { answers.push({ q: question.q, answer: option.label }); index += 1; paint(); },
+        }))),
+    );
+  };
+  paint();
+  return shell(spec, stage);
+};
+
+R.checkin = (spec) => {
+  const answers = new Map();
+  const rows = h("div");
+  const paintRow = (question) => {
+    const row = h("div", { style: { marginBottom: "12px" } },
+      h("p", { style: { fontSize: "13px", marginBottom: "7px" }, text: question.q }),
+      h("div", { class: "nxw-row" }, question.options.map((option) =>
+        h("button", {
+          type: "button", class: "nxw-chip", text: option.label,
+          onclick: (event) => {
+            answers.set(question.q, option.label);
+            for (const other of event.currentTarget.parentElement.children) other.style.background = "";
+            event.currentTarget.style.background = "var(--nxw-fg)";
+            event.currentTarget.style.color = "#0b0c0f";
+          },
+        }))),
+    );
+    return row;
+  };
+  rows.append(...spec.questions.map(paintRow));
+  return shell(spec, h("div", {}, rows, h("div", { class: "nxw-row" },
+    sendButton("Send check-in", () => (answers.size ? `Check-in:\n${[...answers].map(([q, a]) => `${q} — ${a}`).join("\n")}` : "")),
+  )));
+};
+
+R.goal = (spec) => {
+  const progress = spec.goals.map((goal) => ({ ...goal }));
+  const wrap = h("div");
+  const paint = () => {
+    wrap.replaceChildren(...progress.map((goal, index) => {
+      const pct = Math.max(0, Math.min(100, Math.round((goal.current / goal.target) * 100)));
+      return h("div", { class: "nxw-goal" },
+        h("div", { class: "nxw-row" },
+          h("b", { text: goal.name }),
+          h("span", { text: `${goal.current}/${goal.target}${goal.unit ? ` ${goal.unit}` : ""} · ${pct}%` }),
+        ),
+        h("div", { class: "nxw-bar" }, h("i", { style: { width: `${pct}%` } })),
+        h("div", { class: "nxw-row", style: { marginTop: "6px", gap: "5px" } },
+          h("button", { type: "button", class: "nxw-btn", text: "−", style: { padding: "2px 9px" }, onclick: () => { progress[index].current = Math.max(0, progress[index].current - 1); paint(); } }),
+          h("button", { type: "button", class: "nxw-btn", text: "+", style: { padding: "2px 9px" }, onclick: () => { progress[index].current = Math.min(progress[index].target * 2, progress[index].current + 1); paint(); } }),
+          pct >= 100 ? h("span", { class: "nxw-sub nxw-ok", text: "done" }) : null,
+        ),
+      );
+    }));
+  };
+  paint();
+  return shell(spec, h("div", {}, wrap, h("div", { class: "nxw-row", style: { marginTop: "4px" } },
+    sendButton("Send progress", () => `Progress${spec.title ? ` on ${spec.title}` : ""}:\n${progress.map((goal) => `${goal.name}: ${goal.current}/${goal.target}${goal.unit ? ` ${goal.unit}` : ""}`).join("\n")}`),
+  )));
+};
+
+export const RENDERERS = R;
+
+/* ───────────── mounting ───────────── */
+
+export function renderWidget(spec, ctx = {}) {
+  ensureWidgetStyles();
+  const normal = normalizeWidget(spec);
+  if (!normal) return null;
+  const renderer = R[normal.type];
+  if (typeof renderer !== "function") return null;
+  const hostSend = typeof ctx.send === "function" ? ctx.send : CURRENT_SEND;
+  const bound = (text) => {
+    try {
+      hostSend?.(String(text));
+    } catch {}
+  };
+  const previousBind = RENDER_BIND;
+  RENDER_BIND = bound;
+  CURRENT_SEND = bound;
+  let node = null;
+  try {
+    node = renderer(normal, ctx);
+  } catch {
+    node = null;
+  } finally {
+    RENDER_BIND = previousBind;
+  }
+  if (!node) return null;
+  node.__nxwSend = bound;
+  bindTree(node);
+  return node;
+}
+
+// Mount every widget found in a reply into `host`, in order, replacing the
+// fences in `text` when a container is provided.
+export function mountReply(host, text, ctx = {}) {
+  if (!host) return 0;
+  const widgets = [];
+  const source = String(text || "");
+  const fence = /```(?:nexus-widget|widget)[ \t]*\r?\n([\s\S]*?)```/g;
+  for (const match of source.matchAll(fence)) {
+    const parsed = (() => {
+      try {
+        return normalizeWidget(JSON.parse(match[1].replace(/,\s*([}\]])/g, "$1")));
+      } catch {
+        return null;
+      }
+    })();
+    if (parsed) widgets.push(parsed);
+  }
+  if (!widgets.length) return 0;
+  let mounted = 0;
+  for (const spec of widgets.slice(0, 6)) {
+    const node = renderWidget(spec, ctx);
+    if (!node) continue;
+    node.classList.add("nxw-rise");
+    if (!prefersReduced()) {
+      node.animate?.(
+        [{ opacity: 0, transform: "translateY(6px)" }, { opacity: 1, transform: "none" }],
+        { duration: 380, easing: "cubic-bezier(.22,1,.36,1)", fill: "backwards" },
+      );
+    }
+    host.append(node);
+    mounted += 1;
+  }
+  return mounted;
+}
