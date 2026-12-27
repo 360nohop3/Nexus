@@ -56,7 +56,7 @@
 <main id="main"></main>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 <script type="module">
-import { kindOf, markdown, decodePayload } from "/artifact-render.mjs";
+import { kindOf, markdown, decodePayload, displaySource } from "/artifact-render.mjs";
 
 const $ = (s) => document.querySelector(s);
 let toastTimer = 0;
@@ -95,7 +95,7 @@ function frame(source, title) {
 function render(a) {
   const main = $("#main");
   const kind = kindOf(a);
-  const src = String(a.source ?? "");
+  const src = displaySource(a.name, a.source, a);
   document.title = `${a.name || "Nexus artifact"} — Nexus`;
   $("#nm").textContent = a.name || "Nexus artifact";
   $("#sub").textContent = `${kind === "code" ? "code" : kind} · shared view · read-only`;
