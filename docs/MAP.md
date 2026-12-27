@@ -184,11 +184,26 @@ canvas. It is one shot per mount, `aria-hidden`, skipped entirely under
 still says "Perfect — every answer correct." so the result never depends on the
 animation. Any wrong answer gets the recap and no confetti.
 
-## 5. Charts — 20 kinds (`public/charts.mjs`)
+Two tables grew a spine. `sheet` sorts by column (ascending → descending → as
+entered, numeric-aware and stable) by moving the existing `<tr>` nodes, so a
+half-typed cell is never lost; a filter box narrows rows, totals follow what is
+visible ("1 of 3 rows · Cost: 20"), the CSV export matches the screen, and a
+no-match filter says so instead of showing an empty frame. `compare` sorts the
+same way and underlines every cell that differs from the first column, so a
+two- or six-column comparison shows its disagreements instead of hiding them.
 
-line · area · bar · stacked bar · pie · donut · histogram · scatter · bubble ·
-box · violin · heatmap · radar · waterfall · funnel · Gantt · treemap · sunburst ·
-Pareto · candlestick.
+## 5. Charts — 21 kinds (`public/charts.mjs`)
+
+line · area · bar · horizontal bar · stacked bar · pie · donut · histogram ·
+scatter · bubble · box · violin · heatmap · radar · waterfall · funnel · Gantt ·
+treemap · sunburst · Pareto · candlestick.
+
+`hbar` is the shape for long category names and for a ranking: rows are sorted
+largest first so the picture *is* the ranking, the label is trimmed to a gutter
+sized from the longest name (never more than 44% of the width) with the whole
+string in the tooltip, several series stack into one bar per row, and value
+labels appear only where there is room. `barh`, `horizontal bar`, `ranking` and
+`leaderboard` all fold onto it.
 
 Two grounds, one meaning system: the app's dark glass, or **paper**
 (`surface: "light"` — a paper card, slate ink and a light panel) for anything

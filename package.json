@@ -14,7 +14,9 @@
     "setup:assets": "node scripts/sync-assets.mjs",
     "setup:python": "node scripts/fetch-wheels.mjs",
     "postinstall": "node scripts/postinstall.mjs",
-    "deliver": "node scripts/deliver.mjs"
+    "deliver": "node scripts/deliver.mjs",
+    "sw:bump": "node scripts/sw-bump.mjs",
+    "sw:check": "node scripts/sw-bump.mjs --check"
   },
   "dependencies": {
     "@cantoo/pdf-lib": "^2.11.1",

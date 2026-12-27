@@ -165,7 +165,7 @@ test("schedule picks a slot and confirms it", () => {
 test("sheet recalculates and sends CSV", () => {
   const sent = [];
   const node = renderWidget(FIXTURES.sheet, { send: (text) => sent.push(text) });
-  const inputs = node.querySelectorAll("input");
+  const inputs = node.querySelectorAll("tbody input"); // the filter box is not a cell
   assert.equal(inputs.length, 4);
   inputs[3].value = "30";
   inputs[3].dispatchEvent(new window.Event("input", { bubbles: true }));
@@ -174,6 +174,84 @@ test("sheet recalculates and sends CSV", () => {
   assert.match(sent[0], /Item,Cost/);
   assert.match(sent[0], /Domain,12/);
   assert.match(sent[0], /Hosting,30/);
+});
+
+test("sheet sorts by column, restores the entered order, and filters rows", () => {
+  const sent = [];
+  const spec = {
+    type: "sheet",
+    title: "Costs",
+    columns: ["Item", "Cost"],
+    rows: [["Domain", "12"], ["Hosting", "20"], ["Design", "7"]],
+  };
+  const node = renderWidget(spec, { send: (text) => sent.push(text) });
+  const visible = () =>
+    [...node.querySelectorAll("tbody tr")]
+      .filter((tr) => !tr.classList.contains("nxw-hidden"))
+      .map((tr) => tr.querySelector("input").value);
+  const costHeader = [...node.querySelectorAll(".nxw-th-btn")][1];
+
+  click(costHeader);
+  assert.deepEqual(visible(), ["Design", "Domain", "Hosting"], "ascending by cost");
+  click(costHeader);
+  assert.deepEqual(visible(), ["Hosting", "Domain", "Design"], "descending by cost");
+  click(costHeader);
+  assert.deepEqual(visible(), ["Domain", "Hosting", "Design"], "third tap restores the entered order");
+  assert.equal(node.querySelector("th[data-dir]"), null, "no header claims a sort it is not doing");
+
+  const filter = node.querySelector(".nxw-filter");
+  filter.value = "host";
+  filter.dispatchEvent(new window.Event("input", { bubbles: true }));
+  assert.deepEqual(visible(), ["Hosting"]);
+  assert.match(node.textContent, /1 of 3 rows/);
+  // totals follow the filter: 20, not 39
+  assert.match(node.querySelector(".nxw-sub").textContent, /Cost: 20/);
+  click(byText(node, "Send sheet"));
+  assert.match(sent[0], /Hosting,20/);
+  assert.ok(!sent[0].includes("Domain"), "a filtered row does not ride along in the CSV");
+
+  filter.value = "zzz";
+  filter.dispatchEvent(new window.Event("input", { bubbles: true }));
+  assert.equal(visible().length, 0);
+  assert.match(node.textContent, /No rows match/);
+});
+
+test("a typed cell survives a sort", () => {
+  const node = renderWidget(
+    { type: "sheet", columns: ["Item", "Cost"], rows: [["A", "1"], ["B", "2"]] },
+    { send() {} },
+  );
+  const first = node.querySelectorAll("tbody tr")[0].querySelectorAll("input")[1];
+  first.value = "99";
+  first.dispatchEvent(new window.Event("input", { bubbles: true }));
+  click([...node.querySelectorAll(".nxw-th-btn")][1]);
+  const costs = [...node.querySelectorAll("tbody tr")].map((tr) => tr.querySelectorAll("input")[1].value);
+  assert.deepEqual(costs, ["2", "99"], "the edit is still there after the reorder");
+  assert.match(node.querySelector(".nxw-sub").textContent, /Cost: 101/);
+});
+
+test("compare sorts by column and marks the cells that differ", () => {
+  const node = renderWidget(
+    {
+      type: "compare",
+      title: "Hosts",
+      columns: [{ name: "Vercel" }, { name: "Netlify" }],
+      rows: [
+        { label: "Edge", values: ["yes", "yes"] },
+        { label: "Price", values: ["$20", "$19"] },
+        { label: "Region", values: ["6", "1"] },
+      ],
+    },
+    { send() {} },
+  );
+  const labels = () => [...node.querySelectorAll("tbody tr td:first-child")].map((td) => td.textContent);
+  assert.deepEqual(labels(), ["Edge", "Price", "Region"]);
+  // cells that differ from the first column are underlined, identical ones are not
+  assert.deepEqual([...node.querySelectorAll(".nxw-changed")].map((td) => td.textContent).sort(), ["$19", "1"]);
+  click([...node.querySelectorAll(".nxw-th-btn")][0]);
+  assert.deepEqual(labels(), ["Region", "Price", "Edge"], "numeric-aware ascending");
+  click([...node.querySelectorAll(".nxw-th-btn")][0]);
+  assert.deepEqual(labels(), ["Edge", "Price", "Region"], "descending");
 });
 
 test("goal tracker adjusts progress and reports", () => {

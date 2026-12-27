@@ -49,13 +49,13 @@ const EXTRA = {
 
 const specFor = (kind) => ({ type: "chart", kind, title: `${kind} check`, ...DATA, ...(EXTRA[kind] || {}) });
 
-test("the catalogue is the twenty kinds that were asked for", () => {
-  assert.equal(CHART_KINDS.length, 20);
+test("the catalogue is the twenty-one kinds that shipped", () => {
+  assert.equal(CHART_KINDS.length, 21);
   const labels = CHART_KINDS.map((kind) => KIND_LABEL[kind]);
   for (const wanted of [
     "Line", "Bar", "Pie", "Histogram", "Scatter", "Box plot", "Area", "Donut",
     "Bubble", "Heatmap", "Radar", "Waterfall", "Funnel", "Gantt", "Treemap",
-    "Sunburst", "Pareto", "Candlestick", "Stacked bar", "Violin",
+    "Sunburst", "Pareto", "Candlestick", "Stacked bar", "Violin", "Horizontal bar",
   ]) {
     assert.ok(labels.includes(wanted), `${wanted} missing from the catalogue`);
   }
@@ -67,6 +67,7 @@ test("kind names are forgiving, and never fall through to nothing", () => {
     "Doughnut": "donut", "hist": "histogram", "Dot plot": "scatter", "Box-and-whisker": "box",
     "spider": "radar", "Pyramid": "funnel", "OHLC": "candlestick", "tree-map": "treemap",
     "sun burst": "sunburst", "PARETO": "pareto", "violin plot": "violin", "heat-map": "heatmap",
+    "horizontal bar": "hbar", "barh": "hbar", "leaderboard": "hbar", "Ranking": "hbar",
   };
   for (const [input, expected] of Object.entries(aliases)) {
     assert.equal(normalizeKind(input), expected, `${input} → ${normalizeKind(input)}`);
@@ -395,4 +396,37 @@ test("the panel is poured out of the card it was tapped from", () => {
   // and the panel is redrawn at its measured width, not a 720-unit guess
   assert.match(source, /function panelSize\(doc\)/);
   assert.match(source, /Math\.abs\(w - drawnAt\) > 12/);
+});
+
+test("horizontal bars rank long names and keep the whole name in the tooltip", () => {
+  ensureChartStyles();
+  const long = "Enterprise self-serve signups from organic search";
+  const svg = drawChart(
+    { kind: "hbar", categories: [long, "Mumbai pilot", "Partner referrals", "Docs"], series: [{ name: "Sessions", values: [40, 90, 12, 61] }] },
+    { doc: document, width: 520, height: 280 },
+  );
+  const bars = [...svg.querySelectorAll("rect.nxc-bar")];
+  assert.equal(bars.length, 4, "one bar per category");
+  // longest first: the ranking is the picture
+  const titles = [...svg.querySelectorAll("title")].map((node) => node.textContent);
+  assert.match(titles[0], /Mumbai pilot/, "the largest value is drawn first");
+  // the trimmed label is on the canvas, the full one is in the tooltip
+  const labels = [...svg.querySelectorAll("text")].map((node) => node.textContent);
+  assert.ok(labels.some((text) => text.includes("…")), "a long label is trimmed, not spilled");
+  assert.ok(titles.some((text) => text.includes(long)), "the tooltip keeps the whole name");
+  // every bar starts at the same zero line and stays inside the plot
+  const lefts = bars.map((bar) => Number(bar.getAttribute("x")));
+  assert.ok(Math.max(...lefts) - Math.min(...lefts) < 2, "bars share one baseline");
+  for (const bar of bars) {
+    const right = Number(bar.getAttribute("x")) + Number(bar.getAttribute("width"));
+    assert.ok(right <= 520, "a bar cannot run past the canvas");
+  }
+});
+
+test("horizontal bars stack several series in one row", () => {
+  const svg = drawChart(
+    { kind: "hbar", categories: ["a", "b"], series: [{ name: "x", values: [3, 5] }, { name: "y", values: [2, 1] }] },
+    { doc: document, width: 420, height: 220 },
+  );
+  assert.equal(svg.querySelectorAll("rect.nxc-bar").length, 4, "two series on two rows");
 });
