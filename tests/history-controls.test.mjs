@@ -53,3 +53,17 @@ test("row actions never steal the tap that opens a chat", () => {
   // actions are quiet on a pointer device until the row is hovered
   assert.match(html, /@media\(hover:hover\)\{\.hrow \.hact\{opacity:0\}\.hrow:hover \.hact,\.hrow:focus-within \.hact\{opacity:\.55\}\}/);
 });
+
+/* ── F4: the local history can leave the browser ────────────────────────── */
+
+test("history exports as JSON, and the button says what it will do", () => {
+  assert.match(html, /function pgExportPayload\(\)\{/);
+  assert.match(html, /chats:pgConvos\.map\(c=>\(\{/);
+  assert.match(html, /msgs:Array\.isArray\(c\.msgs\)\?c\.msgs:\[\]/);
+  assert.match(html, /function pgExportHistory\(\)\{/);
+  assert.match(html, /a\.download='nexus-history-'\+new Date\(\)\.toISOString\(\)\.slice\(0,10\)\+'\.json';/);
+  assert.match(html, /data-export aria-label="Export all chats as JSON"/);
+  assert.match(html, /\$\$\('\[data-export\]',p\)\.forEach\(b=>b\.onclick=\(\)=>window\.pgExportHistory\(\)\);/);
+  // the count is the real one, not a guess
+  assert.match(html, /\$\{pgConvos\.length\} saved on this device/);
+});

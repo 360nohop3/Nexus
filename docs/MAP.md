@@ -194,6 +194,30 @@ canvas. It is one shot per mount, `aria-hidden`, skipped entirely under
 still says "Perfect — every answer correct." so the result never depends on the
 animation. Any wrong answer gets the recap and no confetti.
 
+**Messages carry a rail now.** Every sent bubble has three plain buttons on a
+rail that hangs off its own edge: edit (as before), copy, and regenerate from
+here. Regenerate and edit share one truncation routine (`pgCutAfter`), so they
+cannot drift, and a regeneration resends the same text instead of inventing a
+variant. The rail is real buttons in the tab order — no divs pretending, no
+`tabindex="-1"` escape hatch.
+
+**Waiting tells the time.** The capsule already counted real seconds; past 20 s
+it now says so plainly and offers the stop ("Tap stop if you need this back"),
+and stopping flips the send button and the waiting line to "Stopping now…"
+*before* the fetch abort is issued, because an aborted fetch can take a while to
+reject. A `data-slow` flag marks the state, so the transition is testable.
+
+**History can leave the browser.** The drawer lists how many chats are stored on
+this device and offers `Export JSON` — the payload is built by a pure
+`pgExportPayload()` (id, time, title, pin, turns, saved markup) so a cleared
+browser is no longer a lost workspace. Download failures fall back to logging
+the JSON rather than pretending it saved.
+
+**Sheets keep focus.** Tab inside an open sheet cycles its own controls instead
+of walking into the page behind it, focus moves into the sheet when it opens and
+returns to the button that opened it on close, and a quiz score is announced
+(`role="status" aria-live="polite"`) rather than only drawn.
+
 **`flowchart`** is the diagram native: nodes carry a shape (rounded, rect,
 decision diamond, cylinder) and edges are directed and labelled. Layout is
 longest-path layering with cycles detected first, so a loop is drawn back along

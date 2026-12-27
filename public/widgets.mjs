@@ -489,7 +489,7 @@ function quizBody(spec, onPerfect) {
         try { onPerfect?.(); } catch {}
       }
       stage.append(
-        h("div", { class: perfect ? "nxw-banner nxw-perfect" : "nxw-banner" },
+        h("div", { class: perfect ? "nxw-banner nxw-perfect" : "nxw-banner", role: "status", "aria-live": "polite" },
           h("b", { text: `Score ${score} / ${spec.questions.length}` }),
           h("div", { class: "nxw-sub", text: perfect ? "Perfect — every answer correct." : "Answers you missed are in the recap below." }),
         ),
