@@ -130,16 +130,50 @@ td{border-top:1px solid var(--line)}
 .buffer canvas{width:104px;height:64px;flex:none;border-radius:18px}
 .buffer .bufmeta{display:flex;flex-direction:column;gap:2px;min-width:0}
 .buffer .bufmeta small{font:400 11.5px var(--mono);color:var(--fg2);letter-spacing:.02em}
-/* jump-to-latest bubble, docked beside your newest message */
-.jumpdown{position:fixed;left:14px;z-index:3;width:40px;height:40px;padding:0;border:0;border-radius:50%;
-  display:none;place-items:center;background:rgba(20,26,55,.5);color:var(--fg);text-shadow:var(--shadow);
-  backdrop-filter:blur(16px) saturate(1.1);-webkit-backdrop-filter:blur(16px) saturate(1.1);
-  box-shadow:inset 0 0 0 1px rgba(255,255,255,.3),inset 0 1px 0 rgba(255,255,255,.45),0 8px 22px rgba(0,0,0,.32);
-  opacity:0;transition:opacity .34s var(--sp)}
-.jumpdown.on{display:grid;opacity:1}
-.jumpdown .i{width:17px;height:17px}
-.jumpdown:after{content:"";position:absolute;left:9px;top:5px;width:12px;height:6px;border-radius:50%;background:#fff;opacity:.42;filter:blur(.4px)}
-body[data-theme="day"] .jumpdown{background:rgba(255,255,255,.72)}
+/* jump-to-latest bubble, riding beside the message you are looking at */
+.jumpdown{position:fixed;left:14px;top:50%;z-index:4;width:42px;height:42px;padding:0;border:0;border-radius:50%;
+  display:none;place-items:center;color:var(--fg);text-shadow:var(--shadow);
+  background:radial-gradient(120% 120% at 34% 26%,rgba(255,255,255,.5),rgba(255,255,255,.1) 46%,rgba(12,18,42,.55) 100%);
+  backdrop-filter:blur(14px) saturate(1.2);-webkit-backdrop-filter:blur(14px) saturate(1.2);
+  box-shadow:inset 0 0 0 1px rgba(255,255,255,.45),inset 0 2px 7px rgba(255,255,255,.42),0 10px 26px rgba(0,0,0,.38);
+  opacity:0;pointer-events:none;transition:opacity .32s var(--sp);animation:jumpbob 3.8s ease-in-out infinite}
+.jumpdown.on{display:grid;opacity:1;pointer-events:auto}
+.jumpdown .i{width:18px;height:18px}
+.jumpdown:before{content:"";position:absolute;left:8px;top:5px;width:15px;height:7px;border-radius:50%;background:radial-gradient(closest-side,#fff,rgba(255,255,255,0));opacity:.6}
+.jumpdown:after{content:"";position:absolute;inset:-3px;border-radius:50%;box-shadow:0 0 0 1px rgba(79,227,255,.28);opacity:.7}
+body[data-theme="day"] .jumpdown{background:radial-gradient(120% 120% at 34% 26%,#fff,rgba(255,255,255,.72) 48%,rgba(226,233,255,.85) 100%)}
+@keyframes jumpbob{0%,100%{translate:0 0}50%{translate:0 -3.5px}}
+/* history pill: a glass bubble that expands into your chats */
+#hp{position:fixed;z-index:6;right:12px;top:calc(env(safe-area-inset-top) + 58px);
+  width:min(348px,calc(100vw - 24px));max-height:min(62vh,470px);padding:9px;
+  display:none;overflow:hidden;border-radius:50%;
+  background:rgba(16,20,38,.66);backdrop-filter:blur(26px) saturate(1.16);-webkit-backdrop-filter:blur(26px) saturate(1.16);
+  box-shadow:inset 0 0 0 1px rgba(255,255,255,.24),inset 0 1px 0 rgba(255,255,255,.42),0 26px 64px rgba(0,0,0,.46);
+  transform-origin:calc(100% - 22px) 0;transform:scale(.05);opacity:0;filter:blur(6px);
+  transition:transform .52s var(--sp),border-radius .52s var(--sp),opacity .24s ease,filter .4s ease}
+body[data-theme="day"] #hp{background:rgba(255,255,255,.8)}
+#hp.on{display:block;transform:none;border-radius:34px;opacity:1;filter:none}
+#hp h4{font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--fg2);margin:6px 12px 8px}
+#hp .hplist{display:flex;flex-direction:column;gap:4px;max-height:calc(min(62vh,470px) - 96px);overflow-y:auto;overscroll-behavior:contain}
+#hp .hpitem{display:flex;align-items:center;gap:11px;width:100%;text-align:left;border:0;border-radius:24px;padding:10px 13px;
+  background:transparent;color:var(--fg);transition:background .22s var(--sp),transform .28s var(--sp)}
+#hp .hpitem:hover{background:rgba(255,255,255,.11)}
+body[data-theme="day"] #hp .hpitem:hover{background:rgba(20,30,70,.06)}
+#hp .hpitem i{width:9px;height:9px;border-radius:3px;background:var(--fg);opacity:.55;flex:none;transform:rotate(45deg)}
+#hp .hpitem div{flex:1;min-width:0}
+#hp .hpitem b{display:block;font-size:13.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#hp .hpitem small{display:block;font:400 11px var(--mono);color:var(--fg2)}
+#hp .hpempty{padding:14px 13px 18px;font-size:12.5px;color:var(--fg2);line-height:1.5}
+#hp .hpfoot{display:flex;gap:6px;padding:7px 4px 3px;border-top:1px solid var(--line);margin-top:6px}
+#hp .hpfoot button{flex:1;border:0;border-radius:24px;padding:10px;background:var(--soft);color:var(--fg);font-size:12.5px;font-weight:600}
+#hp .hpitem,#hp .hpfoot,#hp h4{opacity:0;translate:0 6px;transition:opacity .3s ease,translate .4s var(--sp)}
+#hp.on .hpitem,#hp.on .hpfoot,#hp.on h4{opacity:1;translate:0 0}
+#hp.on .hpitem:nth-child(1){transition-delay:.1s}
+#hp.on .hpitem:nth-child(2){transition-delay:.14s}
+#hp.on .hpitem:nth-child(3){transition-delay:.18s}
+#hp.on .hpitem:nth-child(4){transition-delay:.22s}
+#hp.on .hpitem:nth-child(5){transition-delay:.26s}
+#hp.on .hpitem:nth-child(n+6){transition-delay:.3s}
 /* wavy-water capsule used by online/search tool steps */
 .wavecap{position:relative;width:32px;height:22px;flex:none;border-radius:11px;overflow:hidden;background:rgba(140,160,255,.12);box-shadow:inset 0 0 0 1px rgba(255,255,255,.42),inset 0 1px 0 rgba(255,255,255,.35)}
 .wavecap i{position:absolute;left:-30%;width:160%;height:190%;top:104%;border-radius:44% 48% 42% 46%;background:linear-gradient(120deg,var(--cyan),var(--violet));transition:top 1s var(--sp)}
@@ -300,6 +334,7 @@ body.nogl.amoled{animation:none}
     <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="3"/><path d="M5 15V6a2 2 0 012-2h9"/></symbol>
     <symbol id="i-retry" viewBox="0 0 24 24"><path d="M20 12a8 8 0 11-2.5-5.8M20 4v5h-5"/></symbol>
     <symbol id="i-heart" viewBox="0 0 24 24"><path d="M12 20s-8-4.7-8-10.5A4.5 4.5 0 0112 7a4.5 4.5 0 018 2.500C20 15.300 12 20 12 20z"/></symbol>
+    <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></symbol>
     <symbol id="i-gear" viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2.5"/><circle cx="8" cy="17" r="2.5"/></symbol>
   </defs>
 </svg>
@@ -310,6 +345,7 @@ body.nogl.amoled{animation:none}
     <button class="title boot" id="bHome" data-r="21" data-t=".22" aria-label="NEXUS home"><i class="logo"></i><b>Nexus</b></button>
     <div class="spacer"></div>
     <div class="cluster boot" data-r="23" data-t=".22">
+      <button class="ib" id="bHist" aria-label="Chat history" title="History" aria-expanded="false"><svg class="i"><use href="#i-clock"/></svg></button>
       <button class="ib" id="bLens" aria-label="Lens test" aria-pressed="false" title="Lens test"><svg class="i"><use href="#i-grid"/></svg></button>
       <button class="ib" id="bTheme" aria-label="Switch theme" title="Black / White"><svg class="i"><use href="#i-sun"/></svg></button>
       <button class="ib demo" id="bDemo">Demo</button>
@@ -770,26 +806,44 @@ const wait=ms=>new Promise(r=>setTimeout(r,ms));
 async function pause(ms,ep){await wait(ms);if(ep!==epoch)throw CANCEL}
 const run=fn=>Promise.resolve().then(fn).catch(e=>{if(e!==CANCEL)console.error(e)});
 
-/* the thread never scrolls itself: you stay exactly where you scrolled to.
-   A glass bubble sits beside your newest message and drops you back down. */
-const jumpBtn=el(`<button type="button" class="jumpdown" id="bJump" data-g="chrome" data-r="20" data-t=".22" aria-label="Jump to the latest message"><svg class="i"><use href="#i-down"/></svg></button>`);
-app.append(jumpBtn);
-let jumpOn=false, jumpTop=0;
+function el(html){const t=document.createElement('template');t.innerHTML=html.trim();return t.content.firstChild}
+const esc=s=>s.replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const chip=(name,extra='')=>{const x=name.split('.').pop().toLowerCase();return `<button type="button" class="chip" data-file="${esc(name)}" ${extra}><i class="ext ${x}">${x.toUpperCase().slice(0,3)}</i><span>${esc(name)}</span></button>`};
 
-const newestUser=()=>{ const all=thread.querySelectorAll('.user'); return all.length?all[all.length-1]:null };
-function jumpSpot(){
-  const top=scroller.getBoundingClientRect().top, bottom=composer.getBoundingClientRect().top;
-  const last=newestUser();
-  let y=bottom-58;                               // fall back to just above the composer
-  if(last){
-    const r=last.getBoundingClientRect();
-    y=r.top+r.height/2-20;                       // level with your newest message
+/* the thread never scrolls itself: you stay exactly where you scrolled to.
+   A glass bubble rides beside whichever of your messages is on screen and
+   drops you back down to the end when you tap it. */
+const jumpBtn=el(`<button type="button" class="jumpdown" id="bJump" data-g="chrome" data-r="21" data-t=".24" aria-label="Jump to the latest message"><svg class="i"><use href="#i-down"/></svg></button>`);
+app.append(jumpBtn);
+const JUMP_SIZE=42;
+let jumpOn=false, jumpTop=0, jumpLeft=14, jumpLast=performance.now();
+
+const myBubbles=()=>[...thread.querySelectorAll('.user')];
+function jumpAnchor(){
+  const vp=scroller.getBoundingClientRect();
+  const aim=vp.top+Math.min(vp.height*.42,300);
+  let best=null,bestD=Infinity;
+  for(const u of myBubbles()){
+    const r=u.getBoundingClientRect();
+    if(r.bottom<vp.top-20||r.top>vp.bottom) continue;
+    const d=Math.abs(r.top+r.height/2-aim);
+    if(d<bestD){bestD=d;best=u}
   }
-  return clamp(y, top+10, bottom-54);
+  if(!best){ const list=myBubbles(); if(!list.length) return null; best=list[list.length-1] }
+  return best.getBoundingClientRect();
+}
+function jumpSpot(rect){
+  const vp=scroller.getBoundingClientRect();
+  const roof=composer.getBoundingClientRect().top;
+  let y=rect?rect.top+rect.height/2-JUMP_SIZE/2:vp.top+vp.height*.55;
+  y=clamp(y,vp.top+8,Math.max(vp.top+8,roof-JUMP_SIZE-12));
+  let x=rect?rect.left-JUMP_SIZE-12:14;           // just left of the message
+  x=clamp(x,10,Math.max(10,innerWidth-JUMP_SIZE-10));
+  return {x,y};
 }
 function jumpWanted(){
-  if(!body.classList.contains('chat')||!newestUser()) return false;
-  return scroller.scrollHeight-scroller.clientHeight-scroller.scrollTop>90;
+  if(!body.classList.contains('chat')) return false;
+  return scroller.scrollHeight-scroller.clientHeight-scroller.scrollTop>40;
 }
 /* a droplet that falls from a point and splashes where it lands */
 function bubbleFall(x,y,toY,{size=30,done}={}){
@@ -803,12 +857,22 @@ function bubbleFall(x,y,toY,{size=30,done}={}){
     const k=clamp(vy/1900,0,.42);
     b.w=size*(1-k*.3); b.h=size*(1+k*.55); b.r=size*.55*(1+k);
     if(b.y>=toY){
-      updaters.delete(step); drops.delete(b);
+      drops.delete(b);
       ripple(b.x,Math.min(toY,innerHeight-8),1.15);
       done&&done();
+      return true;
     }
+    return false;
   };
-  step.temp=true; updaters.add(step);
+  /* driven by its own loop, so the bubble falls even with the glass renderer off */
+  let last=performance.now();
+  const tick=now=>{
+    const dt=Math.min(.05,Math.max(.008,(now-last)/1000)); last=now;
+    if(!drops.has(b)) return;
+    if(step(dt)) return;
+    requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
 }
 function scrollToEnd(ms=520){
   const from=scroller.scrollTop, to=scroller.scrollHeight-scroller.clientHeight;
@@ -825,32 +889,34 @@ function scrollToEnd(ms=520){
 }
 jumpBtn.onclick=()=>{
   const c=centre(jumpBtn);
-  const land=Math.min(innerHeight-14, composer.getBoundingClientRect().top-18);
+  const land=Math.min(innerHeight-14,composer.getBoundingClientRect().top-18);
   bubbleFall(c.x,c.y,land,{size:34,done:()=>scrollToEnd()});
 };
-
-updaters.add(dt=>{
+/* its own loop: the bubble must not depend on the glass renderer running */
+function jumpFrame(now){
+  const dt=Math.min(.06,Math.max(.008,(now-jumpLast)/1000)); jumpLast=now;
   const want=jumpWanted();
   if(want&&!jumpOn){
-    jumpOn=true; jumpTop=jumpSpot();
-    jumpBtn.classList.add('on'); jumpBtn.style.top=jumpTop+'px';
-    const c=centre(jumpBtn);                     // the bubble condenses out of a drop
-    bubbleFall(c.x,c.y-34,c.y,{size:22});
+    const spot=jumpSpot(jumpAnchor());
+    jumpOn=true; jumpTop=spot.y; jumpLeft=spot.x;
+    jumpBtn.style.top=jumpTop+'px'; jumpBtn.style.left=jumpLeft+'px';
+    jumpBtn.classList.add('on');
+    const c=centre(jumpBtn);
+    bubbleFall(c.x,c.y-40,c.y,{size:20});        // condenses out of a drop
   }else if(!want&&jumpOn){
     jumpOn=false; jumpBtn.classList.remove('on');
   }
   if(jumpOn){
-    const ty=jumpSpot();
-    jumpTop+= (ty-jumpTop)*(calm?1:Math.min(1,dt*9));
+    const spot=jumpSpot(jumpAnchor());
+    jumpTop+=(spot.y-jumpTop)*(calm?1:Math.min(1,dt*9));
+    jumpLeft+=(spot.x-jumpLeft)*(calm?1:Math.min(1,dt*9));
     jumpBtn.style.top=jumpTop.toFixed(1)+'px';
+    jumpBtn.style.left=jumpLeft.toFixed(1)+'px';
   }
-});
+  requestAnimationFrame(jumpFrame);
+}
+requestAnimationFrame(jumpFrame);
 
-function el(html){const t=document.createElement('template');t.innerHTML=html.trim();return t.content.firstChild}
-const esc=s=>s.replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-const chip=(name,extra='')=>{const x=name.split('.').pop().toLowerCase();return `<button type="button" class="chip" data-file="${esc(name)}" ${extra}><i class="ext ${x}">${x.toUpperCase().slice(0,3)}</i><span>${esc(name)}</span></button>`};
-
-/* ───────── home <-> chat ───────── */
 function toChat(){
   if(body.classList.contains('chat'))return;
   const c=centre(composer);
@@ -3004,5 +3070,104 @@ window.pgMountWidgets=pgMountWidgets;
 window.pgWidgetSend=pgWidgetSend;
 </script>
 
+
+<script>
+/* ───────── chat history: the header bubble expands into a glass pill ─────────
+   Every finished turn is already saved to this device (nexus-premium-history-v1).
+   This is a second door to it: tap the clock, a bubble grows out of the button
+   into a pill card, pick a chat and it comes back — messages, files and all. */
+(function(){
+  const KEY='nexus-premium-history-v1';
+  const read=()=>{
+    try{
+      const v=JSON.parse(localStorage.getItem(KEY)||'[]');
+      return Array.isArray(v)?v.filter(c=>c&&typeof c.html==='string'&&Array.isArray(c.msgs)):[];
+    }catch{ return [] }
+  };
+  const btn=document.getElementById('bHist');
+  if(!btn) return;
+  const pop=document.createElement('div');
+  pop.id='hp';
+  pop.setAttribute('role','dialog');
+  pop.setAttribute('aria-label','Chat history');
+  pop.setAttribute('aria-hidden','true');
+  document.body.append(pop);
+  let open=false;
+
+  const when=t=>{
+    const d=Date.now()-(+t||0);
+    if(!t) return '';
+    if(d<60000) return 'just now';
+    if(d<3600000) return Math.max(1,Math.round(d/60000))+' min ago';
+    const dt=new Date(t), hm=dt.toTimeString().slice(0,5);
+    if(dt.toDateString()===new Date().toDateString()) return 'today · '+hm;
+    if(d<172800000) return 'yesterday · '+hm;
+    return dt.toLocaleDateString(undefined,{month:'short',day:'numeric'})+' · '+hm;
+  };
+
+  function paint(){
+    const rows=read();
+    pop.innerHTML='<h4>Chat history</h4><div class="hplist">'+(
+      rows.length
+        ? rows.map((c,i)=>`<button type="button" class="hpitem" data-i="${i}"><i aria-hidden="true"></i><div><b>${esc(c.title||'Conversation')}</b><small>${esc(when(c.t))}</small></div></button>`).join('')
+        : '<p class="hpempty">Nothing saved yet. Every chat you finish here is kept on this device — it will show up as a pill you can tap.</p>'
+    )+'</div><div class="hpfoot"><button type="button" data-new>New chat</button><button type="button" data-close>Close</button></div>';
+
+    pop.querySelectorAll('[data-i]').forEach(row=>row.onclick=()=>{
+      const c=read()[+row.dataset.i];
+      if(!c){ toast('That chat is gone.','var(--amber)'); return }
+      close();
+      try{
+        epoch++;
+        thread.innerHTML=c.html;
+        pgMsgs=c.msgs.slice();
+        pgLastUser=null; pgLastTray=[];
+        const tray=document.getElementById('tray'); if(tray) tray.innerHTML='';
+        toChat();
+        scrollScrollerToEnd();
+        toast('Opened “'+String(c.title||'Conversation').slice(0,40)+'”');
+      }catch(e){ toast('Could not open that chat.','var(--coral)') }
+    });
+    const fresh=pop.querySelector('[data-new]');
+    if(fresh) fresh.onclick=()=>{ close(); try{ toHome() }catch{} };
+    const shut=pop.querySelector('[data-close]');
+    if(shut) shut.onclick=()=>close();
+  }
+
+  function scrollScrollerToEnd(){
+    try{
+      const sc=document.getElementById('scroll');
+      sc.scrollTop=sc.scrollHeight;
+    }catch{}
+  }
+
+  function show(){
+    if(open) return;
+    paint();
+    open=true;
+    pop.classList.add('on');
+    pop.setAttribute('aria-hidden','false');
+    btn.setAttribute('aria-expanded','true');
+  }
+  function close(){
+    if(!open) return;
+    open=false;
+    pop.classList.remove('on');
+    pop.setAttribute('aria-hidden','true');
+    btn.setAttribute('aria-expanded','false');
+  }
+  btn.onclick=e=>{ e.preventDefault(); e.stopPropagation(); open?close():show() };
+  document.addEventListener('click',e=>{
+    if(!open) return;
+    if(pop.contains(e.target)||btn.contains(e.target)) return;
+    close();
+  },true);
+  document.addEventListener('keydown',e=>{
+    if(open&&e.key==='Escape'){ e.stopPropagation(); e.preventDefault(); close() }
+  },true);
+  addEventListener('resize',close);
+  window.pgHistoryPill={open:show,close,refresh:paint};
+})();
+</script>
 </body>
 </html>
