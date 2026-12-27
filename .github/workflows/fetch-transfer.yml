@@ -27,8 +27,6 @@ jobs:
           UA="Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Safari/537.36"
           LANDING_URL=$(curl -sS -L -A "$UA" -c cookies.txt -o landing.html -w "%{url_effective} %{http_code}" "$INPUT_URL")
           echo "landing=$LANDING_URL" | tee -a debug.txt
-          grep -o "<title>[^<]*</title>" landing.html | head -1 | tee -a debug.txt || echo "no title found" | tee -a debug.txt
-          grep -oiE ".{0,40}d/start.{0,80}" landing.html | head -5 | tee -a debug.txt || echo "no d/start mention" | tee -a debug.txt
           START=$(python3 - <<'PY'
           import re, pathlib
           h = pathlib.Path("landing.html").read_text("utf-8", "ignore")
@@ -45,58 +43,45 @@ jobs:
           DL=$(curl -sS -L -A "$UA" -b cookies.txt -c cookies.txt -e "${LANDING_URL% *}" -o payload.bin -w "%{http_code} %{content_type} %{size_download} %{url_effective}" "$START")
           echo "download=$DL" | tee -a debug.txt
           file payload.bin | tee -a debug.txt || true
+          # Payload (interstitial) contexts
           python3 - <<'PY' | tee -a debug.txt
           import re, pathlib
           h = pathlib.Path("payload.bin").read_text("utf-8", "ignore")
-          print("META_REFRESH", re.findall(r'http-equiv="refresh"[^>]*', h)[:3])
-          print("START_CONTEXTS")
-          for m in re.finditer(r"d/start", h):
-              print(h[max(0,m.start()-100):m.start()+160].replace("\n"," ")[:260])
-              print("---")
-          print("API_PATHS", sorted(set(re.findall(r"/(?:api|signer)/[^\s\"'<>]+", h)))[:40])
-          urls = sorted(set(re.findall(r"https?://[^\s\"'<>]+", h.replace("\\/", "/"))))
-          interesting = [u for u in urls if any(k in u for k in ("transfernow", "storage", "sign", "download", "upload")) and "assets.transfernow.net/next-public" not in u]
-          print("INTERESTING_URLS")
-          for u in interesting[:60]:
-              print(u)
-          print("SCRIPT_SRCS")
-          for src in re.findall(r'src="([^"]+\.js[^"]*)"', h)[:40]:
-              print(src)
-          print("TITLE", (re.search(r"<title>([^<]*)</title>", h) or [None,""])[1])
-          print("BODY_HINT", re.sub(r"<[^>]+>", " ", h)[:1500])
+          for pat in ["shareToken", "fileId", "orderId", "signed", "storage", "presign", "downloadUrl", "download-started"]:
+              hits = list(re.finditer(re.escape(pat), h))
+              print(f"PAYLOAD {pat} hits={len(hits)}")
+              for m in hits[:2]:
+                  print(h[max(0,m.start()-250):m.start()+350].replace("\n"," ")[:600])
+                  print("---")
           PY
+          # Fetch page JS chunks and inspect the relevant ones
           split -b 100000 payload.bin pagepart_ || true
-          : > chunkgrep.txt
           for part in pagepart_*; do grep -oE 'src="https://assets[^"]+\.js[^"]*"' "$part" || true; done | sort -u | sed 's/src="//; s/"$//' > scripts.txt
-          wc -l scripts.txt | tee -a debug.txt
+          mkdir -p chunks
+          i=0
           while read -r u; do
-            curl -sS -m 20 -A "$UA" -b cookies.txt -e "${LANDING_URL% *}" -o chunk.js "$u" || continue
-            echo "CHUNK $u $(wc -c < chunk.js)" >> chunkgrep.txt
-            python3 - <<'PY' >> chunkgrep.txt
-          import pathlib, re
-          h = pathlib.Path("chunk.js").read_text("utf-8", "ignore")
-          for pat in ["d/start", "transfer/v2", "signer", "utm_term", "/api/", "window.location", "download"]:
-              for m in list(re.finditer(re.escape(pat), h))[:4]:
-                  print(pat, "::", h[max(0,m.start()-120):m.start()+200].replace("\n", " ")[:320])
-          PY
+            i=$((i+1))
+            curl -sS -m 20 -A "$UA" -b cookies.txt -e "${LANDING_URL% *}" -o "chunks/$i.js" "$u" || true
           done < scripts.txt
-          head -c 60000 chunkgrep.txt | tee -a debug.txt
           python3 - <<'PY' | tee -a debug.txt
-          import re, pathlib
-          h = pathlib.Path("payload.bin").read_text("utf-8", "ignore")
-          h = re.sub(r"<script[\s\S]*?</script>", " ", h)
-          h = re.sub(r"<style[\s\S]*?</style>", " ", h)
-          t = re.sub(r"<[^>]+>", " ", h)
-          t = re.sub(r"\s+", " ", t)
-          i = t.lower().find("download has started")
-          print("VISIBLE_TEXT", t[max(0,i-200):i+1200] if i>=0 else t[:1200])
+          import pathlib, re
+          for f in sorted(pathlib.Path("chunks").glob("*.js")):
+              h = f.read_text("utf-8", "ignore")
+              for pat in ["shareToken", "download-started", "presign", "signedUrl", "d/start"]:
+                  hits = list(re.finditer(re.escape(pat), h))
+                  if not hits:
+                      continue
+                  print(f"CHUNK {f.name} {pat} hits={len(hits)} size={len(h)}")
+                  m = hits[0]
+                  print(h[max(0,m.start()-1800):m.start()+1800].replace("\n"," ")[:3600])
+                  print("====")
           PY
+          # Try the zip itself
           python3 - <<'PY' | tee -a debug.txt
           import zipfile, pathlib
           p = pathlib.Path("payload.bin")
           if not zipfile.is_zipfile(p):
-              print("NOT_A_ZIP first500:")
-              print(p.read_bytes()[:500])
+              print("NOT_A_ZIP")
               raise SystemExit(1)
           out = pathlib.Path("transfer-retrieved")
           out.mkdir(exist_ok=True)
@@ -105,11 +90,12 @@ jobs:
                   print("ENTRY", info.filename, info.file_size)
               z.extractall(out)
           PY
-      - name: Commit debug log
+      - name: Commit debug log and retrieved contents
         if: ${{ !cancelled() }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
+          rm -rf chunks pagepart_*
           if [ -f debug.txt ]; then
             git add debug.txt
             git diff --cached --quiet || git commit -m "temp: retrieval debug log"
