@@ -208,6 +208,61 @@ export function sharingCandidates(html, baseUrl) {
   for (const match of decoded.matchAll(urlPattern)) add(match[0]);
   return [...new Set(found)].slice(0, 12);
 }
+const isTransferNow = (host) =>
+  host === "transfernow.net" ||
+  host.endsWith(".transfernow.net") ||
+  host === "transfernow.com" ||
+  host.endsWith(".transfernow.com");
+// TransferNow download pages are JS apps whose HTML carries the real
+// download paths in button hrefs / embedded JSON state ("/en/dl/<id>/
+// <key>/file.zip", signed storage URLs). Extract those first and rank
+// actual download paths ahead of nav/app links sharing the page.
+export function transfernowCandidates(html, baseUrl) {
+  const found = [];
+  const add = (raw) => {
+    if (!raw || typeof raw !== "string") return;
+    const value = raw
+      .replaceAll("\\/", "/")
+      .replaceAll("\\u0026", "&")
+      .trim();
+    if (/^(javascript:|mailto:|#|data:)/i.test(value)) return;
+    try {
+      const u = new URL(value, baseUrl);
+      if (!["https:", "http:"].includes(u.protocol)) return;
+      found.push(u.href);
+    } catch {
+      /* malformed untrusted candidate */
+    }
+  };
+  const decoded = String(html)
+    .replaceAll("\\/", "/")
+    .replaceAll("\\u0026", "&");
+  for (const m of decoded.matchAll(/https?:\/\/[^"'<>\s\\]+/gi)) add(m[0]);
+  for (const m of decoded.matchAll(
+    /["'](\/(?:[a-z]{2}\/)?dl\/[^"'<>\s\\]+)["']/gi,
+  ))
+    add(m[1]);
+  for (const m of decoded.matchAll(
+    /["'](\/(?:[a-z]{2}\/)?download[^"'<>\s\\]*)["']/gi,
+  ))
+    add(m[1]);
+  const fieldPattern =
+    /(?:download(?:Url|URL|_url|_link|Now)|direct(?:Url|URL|_url)|file(?:Url|URL|_url)|signedUrl)\s*["']?\s*[:=]\s*["']([^"']{4,2048})["']/gi;
+  for (const m of decoded.matchAll(fieldPattern)) add(m[1]);
+  const rank = (u) =>
+    /(\/dl\/|\/download\/|download)/i.test(u)
+      ? 0
+      : /\.(zip|pdf|docx?|xlsx?|csv|txt|png|jpe?g|webp|mp4|mov|webm)([?#]|$)/i.test(
+            u,
+          )
+        ? 1
+        : /^https?:\/\/[^/]*transfernow/i.test(u)
+          ? 3
+          : 2;
+  return [...new Set(found)]
+    .sort((a, b) => rank(a) - rank(b))
+    .slice(0, 12);
+}
 export function loginProtectedPage(html) {
   const $ = load(html);
   const pageText = $("body").text().slice(0, 16000);
@@ -278,7 +333,10 @@ export async function resolveSharedFile(raw, fetchFile = download) {
     try { file = await fetchFile(url); }
     catch (error) {
       if (drive) throw zipFailure(error);
-      if (url === start.href || error.safe) throw error;
+      if (url === start.href) throw error;
+      // A dead candidate (stale nav/app link, expired token URL) must
+      // not abort resolution: keep trying the remaining candidates.
+      lastError = error;
       lastError = error;
       continue;
     }
@@ -288,6 +346,10 @@ export async function resolveSharedFile(raw, fetchFile = download) {
     const base = file.url || url;
     if (loginProtectedPage(html) || new URL(base).hostname === "accounts.google.com")
       fail("This sharing link requires a login or password. Upload the file or share a public link instead.");
+    if (isTransferNow(start.hostname) && /transfer not found/i.test(html))
+      fail(
+        "This TransferNow link shows 'Transfer not found' - it may be expired (free links last 7 days) or copied incompletely. Paste the full link exactly as shown in the address bar, or upload the ZIP file instead.",
+      );
     if (drive) {
       const text = load(html)("body").text();
       if (/too many users|download quota|quota exceeded/i.test(text)) throw zipFailure({status:429});
@@ -296,7 +358,12 @@ export async function resolveSharedFile(raw, fetchFile = download) {
         const target = new URL(value);
         return driveTarget(target) && target.searchParams.has("confirm");
       }));
-    } else if (url === start.href) queue.push(...sharingCandidates(html, base));
+    } else if (url === start.href) {
+      const extra = isTransferNow(start.hostname)
+        ? transfernowCandidates(html, base)
+        : [];
+      queue.push(...extra, ...sharingCandidates(html, base));
+    }
   }
   if (drive) throw zipFailure(lastError);
   fail("Could not resolve this sharing page to a direct public file URL. Provide a direct download link or upload the file.");
