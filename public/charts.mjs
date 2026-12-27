@@ -348,14 +348,19 @@ function gaussian(values, at, bandwidth) {
 /* ───────────────────────────── chart context ───────────────────────────── */
 
 let seq = 0;
+// every module load gets its own token, so markup captured in a saved
+// conversation can never share gradient/filter ids with a fresh render
+const session = Math.random().toString(36).slice(2, 6);
 
 function makeContext(spec, { doc, width, height, animate }) {
   const prepare = normalizeSpec(spec);
-  const uid = `nxc${(seq += 1)}`;
+  const uid = `nxc${session}${(seq += 1)}`;
   const root = svg(doc, "svg", {
     viewBox: `0 0 ${width} ${height}`,
-    width: "100%",
-    height: "auto",
+    // real pixels as the intrinsic size: if the stylesheet ever fails to load
+    // the svg still lays out instead of collapsing to 300×150 or 0
+    width: String(Math.round(width)),
+    height: String(Math.round(height)),
     role: "img",
     preserveAspectRatio: "xMidYMid meet",
     "aria-label": `${KIND_LABEL[prepare.kind]} chart${spec.title ? `: ${spec.title}` : ""}`,
@@ -1676,9 +1681,11 @@ export function chartFigure(spec, options = {}) {
     const height = Math.round(clamp(options.height || width * 0.58, 190, 340));
     const next = drawChart(spec, { doc, width, height, animate });
     if (!next) return;
+    // swap in one step: the plot is never empty between passes, so a re-measure
+    // can't leave a blank (and therefore black) frame on screen
     const old = plot.querySelector("svg");
-    if (old) old.remove();
-    plot.insertBefore(next, expand);
+    if (old) old.replaceWith(next);
+    else plot.insertBefore(next, expand);
     drawnW = measured || 560;
   };
   paintPlot(true);

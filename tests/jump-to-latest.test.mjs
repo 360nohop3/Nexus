@@ -55,8 +55,8 @@ test("the Chats pill opens a liquid history sheet", () => {
   assert.match(html, /const amp=calm\?0:n===2\?70:n\?34:14;/);
   // tapping a row pours liquid through it, then restores the chat
   assert.match(html, /function pour\(row,e,done\)/);
-  assert.match(html, /thread\.innerHTML=c\.html;/);
-  assert.match(html, /pgMsgs=c\.msgs\.slice\(\);/);
+  assert.match(html, /thread\.innerHTML=freshChartIds\(c\.html\);/);
+  assert.match(html, /pgMsgs=Array\.isArray\(c\.msgs\)\?c\.msgs\.slice\(\):\[\];/);
   // the pill toggles, and outside taps close it
   assert.match(html, /btn\.onclick=\(\)=>go\(state\?0:1\)/);
   assert.match(html, /if\(state!==1\|\|pop\.contains\(e\.target\)\|\|btn\.contains\(e\.target\)\) return;/);
