@@ -143,37 +143,6 @@ td{border-top:1px solid var(--line)}
 .jumpdown:after{content:"";position:absolute;inset:-3px;border-radius:50%;box-shadow:0 0 0 1px rgba(79,227,255,.28);opacity:.7}
 body[data-theme="day"] .jumpdown{background:radial-gradient(120% 120% at 34% 26%,#fff,rgba(255,255,255,.72) 48%,rgba(226,233,255,.85) 100%)}
 @keyframes jumpbob{0%,100%{translate:0 0}50%{translate:0 -3.5px}}
-/* history pill: a glass bubble that expands into your chats */
-#hp{position:fixed;z-index:6;right:12px;top:calc(env(safe-area-inset-top) + 58px);
-  width:min(348px,calc(100vw - 24px));max-height:min(62vh,470px);padding:9px;
-  display:none;overflow:hidden;border-radius:50%;
-  background:rgba(16,20,38,.66);backdrop-filter:blur(26px) saturate(1.16);-webkit-backdrop-filter:blur(26px) saturate(1.16);
-  box-shadow:inset 0 0 0 1px rgba(255,255,255,.24),inset 0 1px 0 rgba(255,255,255,.42),0 26px 64px rgba(0,0,0,.46);
-  transform-origin:calc(100% - 22px) 0;transform:scale(.05);opacity:0;filter:blur(6px);
-  transition:transform .52s var(--sp),border-radius .52s var(--sp),opacity .24s ease,filter .4s ease}
-body[data-theme="day"] #hp{background:rgba(255,255,255,.8)}
-#hp.on{display:block;transform:none;border-radius:34px;opacity:1;filter:none}
-#hp h4{font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--fg2);margin:6px 12px 8px}
-#hp .hplist{display:flex;flex-direction:column;gap:4px;max-height:calc(min(62vh,470px) - 96px);overflow-y:auto;overscroll-behavior:contain}
-#hp .hpitem{display:flex;align-items:center;gap:11px;width:100%;text-align:left;border:0;border-radius:24px;padding:10px 13px;
-  background:transparent;color:var(--fg);transition:background .22s var(--sp),transform .28s var(--sp)}
-#hp .hpitem:hover{background:rgba(255,255,255,.11)}
-body[data-theme="day"] #hp .hpitem:hover{background:rgba(20,30,70,.06)}
-#hp .hpitem i{width:9px;height:9px;border-radius:3px;background:var(--fg);opacity:.55;flex:none;transform:rotate(45deg)}
-#hp .hpitem div{flex:1;min-width:0}
-#hp .hpitem b{display:block;font-size:13.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-#hp .hpitem small{display:block;font:400 11px var(--mono);color:var(--fg2)}
-#hp .hpempty{padding:14px 13px 18px;font-size:12.5px;color:var(--fg2);line-height:1.5}
-#hp .hpfoot{display:flex;gap:6px;padding:7px 4px 3px;border-top:1px solid var(--line);margin-top:6px}
-#hp .hpfoot button{flex:1;border:0;border-radius:24px;padding:10px;background:var(--soft);color:var(--fg);font-size:12.5px;font-weight:600}
-#hp .hpitem,#hp .hpfoot,#hp h4{opacity:0;translate:0 6px;transition:opacity .3s ease,translate .4s var(--sp)}
-#hp.on .hpitem,#hp.on .hpfoot,#hp.on h4{opacity:1;translate:0 0}
-#hp.on .hpitem:nth-child(1){transition-delay:.1s}
-#hp.on .hpitem:nth-child(2){transition-delay:.14s}
-#hp.on .hpitem:nth-child(3){transition-delay:.18s}
-#hp.on .hpitem:nth-child(4){transition-delay:.22s}
-#hp.on .hpitem:nth-child(5){transition-delay:.26s}
-#hp.on .hpitem:nth-child(n+6){transition-delay:.3s}
 /* wavy-water capsule used by online/search tool steps */
 .wavecap{position:relative;width:32px;height:22px;flex:none;border-radius:11px;overflow:hidden;background:rgba(140,160,255,.12);box-shadow:inset 0 0 0 1px rgba(255,255,255,.42),inset 0 1px 0 rgba(255,255,255,.35)}
 .wavecap i{position:absolute;left:-30%;width:160%;height:190%;top:104%;border-radius:44% 48% 42% 46%;background:linear-gradient(120deg,var(--cyan),var(--violet));transition:top 1s var(--sp)}
@@ -314,6 +283,76 @@ body:not(.chat) #bMode{display:none}
 #bHome,#bDemo{display:none}
 body.nogl.amoled{animation:none}
 </style>
+<style>
+#bPill{flex:1;min-width:0;height:42px;margin:0 2px;display:flex;align-items:center;justify-content:center;gap:8px;border:0;border-radius:21px;pointer-events:auto;color:var(--fg);font-size:14px;font-weight:500;background:rgba(255,255,255,.06);backdrop-filter:blur(3px);-webkit-backdrop-filter:blur(3px);box-shadow:inset 0 0 0 1px rgba(255,255,255,.2),inset 0 1px 0 rgba(255,255,255,.3)}
+#bPill b{opacity:.6}
+#hs{position:fixed;inset:0;z-index:60;visibility:hidden;color:var(--fg);background:#141416;--t:52px}
+#hs.on{visibility:visible}
+body[data-theme="day"] #hs{background:#f2f2f4}
+#hs .wrap{position:absolute;top:var(--t);bottom:env(safe-area-inset-bottom);left:20px;right:20px;max-width:600px;margin:0 auto;display:flex;flex-direction:column;opacity:0;transition:opacity .15s}
+#hs.on:not(.closing) .wrap{opacity:1;transition:opacity .25s .1s}
+#hs header{display:flex;align-items:center;justify-content:space-between;height:48px;flex:none;padding-left:10px}
+#hs h4{margin:0;font-size:15px;font-weight:600}
+#hs header button{width:40px;height:40px;border:0;border-radius:20px;background:var(--soft);color:inherit}
+#hs .list{flex:1;min-height:0;overflow:hidden;overscroll-behavior:contain}
+#hs.full .list{overflow-y:auto}
+#hs .list p{margin:0;padding:10px;font-size:13px;color:var(--fg2)}
+#hs .row{display:block;width:100%;height:54px;padding:0 10px;text-align:left;border:0;border-radius:16px;background:transparent;color:inherit}
+#hs .row{position:relative;overflow:hidden;isolation:isolate}
+#hs .row .drop{position:absolute;z-index:-1;pointer-events:none;background:rgba(255,255,255,.14);box-shadow:inset 0 0 0 1px rgba(255,255,255,.35),inset 0 6px 14px rgba(255,255,255,.12)}
+body[data-theme="day"] #hs .row .drop{background:rgba(0,0,0,.09);box-shadow:inset 0 0 0 1px rgba(0,0,0,.12)}
+#hs .row:nth-child(n+6){opacity:0;transition:opacity .2s}
+#hs.full .row{opacity:1}
+#hs .row b{display:block;font-size:14.5px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#hs .row small{font-size:11.5px;color:var(--fg2)}
+#hs .more{position:absolute;left:0;right:0;height:44px;border:0;border-radius:22px;background:#222226;box-shadow:inset 0 0 0 1px rgba(255,255,255,.2),inset 0 1px 0 rgba(255,255,255,.35);color:inherit;font-weight:600;transition:opacity .15s}
+body[data-theme="day"] #hs .more{background:#e2e2e6}
+#hs.full .more{opacity:0;pointer-events:none}
+@media(prefers-reduced-motion:reduce){#hs,#hs.on{transition:none}}
+</style>
+<style>
+/* jump button: a single calm drop of glass */
+.jumpdown:before,.jumpdown:after{display:none}
+.jumpdown,body[data-theme="day"] .jumpdown{color:var(--fg);background:linear-gradient(180deg,rgba(255,255,255,.14),rgba(255,255,255,.04) 55%,rgba(255,255,255,.09));backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);box-shadow:inset 0 0 0 1px rgba(255,255,255,.18),inset 0 1px 1px rgba(255,255,255,.45),inset 0 -4px 8px rgba(255,255,255,.07),0 8px 22px rgba(0,0,0,.45)}
+body[data-theme="day"] .jumpdown{background:linear-gradient(180deg,#fff,rgba(244,244,246,.88));box-shadow:inset 0 0 0 1px rgba(0,0,0,.08),inset 0 -4px 8px rgba(0,0,0,.05),0 8px 22px rgba(0,0,0,.14)}
+.jumpdown.on{animation:dropin .55s cubic-bezier(.32,.72,0,1)}
+@keyframes dropin{0%{scale:.3 .3;opacity:0}45%{scale:.9 1.14}70%{scale:1.07 .94}100%{scale:1 1}}
+@media(prefers-reduced-motion:reduce){.jumpdown.on{animation:none}}
+</style>
+<style>
+/* final polish: one surface style, one rim, one shadow */
+:root{--surf:rgba(14,14,16,.93);--edge:rgba(255,255,255,.11);--lift:inset 0 1px 0 rgba(255,255,255,.07),0 8px 24px rgba(0,0,0,.35)}
+body[data-theme="day"]{--surf:rgba(255,255,255,.95);--edge:rgba(0,0,0,.09);--lift:0 8px 24px rgba(0,0,0,.07)}
+.user,.ai,.composer{background:var(--surf);box-shadow:inset 0 0 0 1px var(--edge),var(--lift);text-shadow:none}
+.user{background:#1b1b1e;border-radius:22px 22px 8px 22px}
+body[data-theme="day"] .user{background:#eeeef0}
+.ai{border-radius:22px;padding:16px 16px 12px}
+.ai .who{margin-bottom:12px}
+.ai p{line-height:1.6}
+.composer{border-radius:26px;box-shadow:inset 0 0 0 1px var(--edge),inset 0 1px 0 rgba(255,255,255,.14),0 12px 32px rgba(0,0,0,.3)}
+.composer .pill{background:transparent;box-shadow:inset 0 0 0 1px var(--edge)}
+/* chat text fades out cleanly at both ends */
+body.chat #app::before,body.chat #app::after{content:"";position:fixed;left:0;right:0;pointer-events:none;z-index:2}
+body.chat #app::before{top:0;height:calc(env(safe-area-inset-top) + 72px);background:linear-gradient(#000 55%,transparent)}
+body.chat #app::after{bottom:0;height:calc(var(--ch) + 4px);background:linear-gradient(transparent,#000 70%)}
+body.chat[data-theme="day"] #app::before{background:linear-gradient(#fff 55%,transparent)}
+body.chat[data-theme="day"] #app::after{background:linear-gradient(transparent,#fff 70%)}
+/* #app is display:contents, so pseudo-elements on it never get a box: the
+   same fade is drawn on the body instead (between thread z1 and chrome z3+) */
+body.chat::before,body.chat::after{content:"";position:fixed;left:0;right:0;pointer-events:none;z-index:2}
+body.chat::before{top:0;height:calc(env(safe-area-inset-top) + 72px);background:linear-gradient(#000 55%,transparent)}
+body.chat::after{bottom:0;height:calc(var(--ch) + 4px);background:linear-gradient(transparent,#000 70%)}
+body.chat[data-theme="day"]::before{background:linear-gradient(#fff 55%,transparent)}
+body.chat[data-theme="day"]::after{background:linear-gradient(transparent,#fff 70%)}
+/* tool steps stay on one line, with quiet dots */
+.step{gap:11px;font-size:14px}
+.step>span{white-space:nowrap}
+.step small{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.bead{scale:.5;box-shadow:none}
+.bead:before,.bead:after{display:none}
+.chip{border-radius:14px}
+button:focus-visible{outline:2px solid var(--fg2);outline-offset:2px}
+</style>
 </head>
 <body data-theme="ink" class="booting amoled">
 <canvas id="gl" aria-hidden="true"></canvas>
@@ -343,9 +382,8 @@ body.nogl.amoled{animation:none}
   <header class="top">
     <button class="ib boot" id="bMenu" data-r="21" data-t=".22" aria-label="Open workspace drawer"><svg class="i"><use href="#i-menu"/></svg></button>
     <button class="title boot" id="bHome" data-r="21" data-t=".22" aria-label="NEXUS home"><i class="logo"></i><b>Nexus</b></button>
-    <div class="spacer"></div>
+    <button id="bPill" type="button" aria-label="Chat history" aria-expanded="false"><span>Chats</span><b>⌄</b></button>
     <div class="cluster boot" data-r="23" data-t=".22">
-      <button class="ib" id="bHist" aria-label="Chat history" title="History" aria-expanded="false"><svg class="i"><use href="#i-clock"/></svg></button>
       <button class="ib" id="bLens" aria-label="Lens test" aria-pressed="false" title="Lens test"><svg class="i"><use href="#i-grid"/></svg></button>
       <button class="ib" id="bTheme" aria-label="Switch theme" title="Black / White"><svg class="i"><use href="#i-sun"/></svg></button>
       <button class="ib demo" id="bDemo">Demo</button>
@@ -368,7 +406,7 @@ body.nogl.amoled{animation:none}
 
   <div class="hint">Drag the two drops together, then pull them apart</div>
 
-  <form class="composer boot" id="composer" data-g="chrome" data-r="30" data-t=".34">
+  <form class="composer boot" id="composer">
     <div class="tray" id="tray"></div>
     <textarea id="input" rows="1" placeholder="Ask anything" aria-label="Message"></textarea>
     <div class="bar">
@@ -699,7 +737,7 @@ function dispMap(w,h,r){
   x.putImageData(im,0,0);return{url:c.toDataURL(),scale:bev*2};
 }
 function updatePatches(){
-  if(!svgOK) return;
+  return;
   const on=body.classList.contains('chat') && !sheetOpen && !voiceOpen;
   [composer,$('#bMenu'),$('#bHome'),$('.cluster')].forEach((el,i)=>{
     let p=patches.get(el);
@@ -752,8 +790,7 @@ function loop(now){
     if(!G) body.style.backgroundPosition=`${fxState.fx}px ${fxState.fy}px`;
   }
   body.classList.toggle('busy',on);
-  render(clock);
-  updatePatches();
+  if(!window.pgPause){ render(clock); updatePatches(); }
   // adapt shader resolution on slow devices
   if(!calm){ frames++; if(gap>24) slow++;
     if(frames>=90){ if(slow>45 && quality>.7){quality=Math.max(.7,quality*.82)} frames=slow=0 } }
@@ -813,7 +850,7 @@ const chip=(name,extra='')=>{const x=name.split('.').pop().toLowerCase();return 
 /* the thread never scrolls itself: you stay exactly where you scrolled to.
    A glass bubble rides beside whichever of your messages is on screen and
    drops you back down to the end when you tap it. */
-const jumpBtn=el(`<button type="button" class="jumpdown" id="bJump" data-g="chrome" data-r="21" data-t=".24" aria-label="Jump to the latest message"><svg class="i"><use href="#i-down"/></svg></button>`);
+const jumpBtn=el(`<button type="button" class="jumpdown" id="bJump" aria-label="Jump to the latest message"><svg class="i"><use href="#i-down"/></svg></button>`);
 app.append(jumpBtn);
 const JUMP_SIZE=42;
 let jumpOn=false, jumpTop=0, jumpLeft=14, jumpLast=performance.now();
@@ -838,16 +875,15 @@ function jumpSpot(rect){
   const roof=composer.getBoundingClientRect().top;
   /* never ride up into the header: the menu button lives there */
   const floor=Math.max(vp.top+8,(topBar?topBar.getBoundingClientRect().bottom:vp.top)+10);
-  const ceiling=Math.max(floor,roof-JUMP_SIZE-12);
   let y=rect?rect.top+rect.height/2-JUMP_SIZE/2:vp.top+vp.height*.55;
-  y=clamp(y,floor,ceiling);
+  y=clamp(y,floor,Math.max(floor,roof-JUMP_SIZE-12));
   let x=rect?rect.left-JUMP_SIZE-12:14;           // just left of the message
   x=clamp(x,10,Math.max(10,innerWidth-JUMP_SIZE-10));
   return {x,y};
 }
 function jumpWanted(){
   if(!body.classList.contains('chat')) return false;
-  if(!scroller.scrollHeight-scroller.clientHeight-scroller.scrollTop>40) return false;
+  if(!(scroller.scrollHeight-scroller.clientHeight-scroller.scrollTop>40)) return false;
   // no room between the header and the composer means no bubble
   const hb=topBar?topBar.getBoundingClientRect().bottom:0;
   return composer.getBoundingClientRect().top-hb>JUMP_SIZE+40;
@@ -978,7 +1014,7 @@ async function attach(name){
 /* message pinches off the send button */
 async function sendBubble(text,files){
   const ep=epoch; toChat();
-  const node=el(`<div class="user" data-g="content" data-r="24" data-t=".26">${files.length?`<div class="chips">${files.map(f=>chip(f)).join('')}</div>`:''}<div>${esc(text)}</div></div>`);
+  const node=el(`<div class="user">${files.length?`<div class="chips">${files.map(f=>chip(f)).join('')}</div>`:''}<div>${esc(text)}</div></div>`);
   node._off=true;node.style.opacity=0;thread.append(node);
   await pause(40,ep);
   const from=centre($('#bSend')),to=centre(node);
@@ -1002,7 +1038,7 @@ async function sendBubble(text,files){
 /* ───────── AI states ───────── */
 function aiCard(){
   toChat();
-  const card=el(`<article class="ai rise" data-g="content" data-r="28" data-t=".6"><div class="who"><i class="logo"></i>NEXUS</div><div class="body"></div></article>`);
+  const card=el(`<article class="ai rise"><div class="who"><i class="logo"></i>NEXUS</div><div class="body"></div></article>`);
   thread.append(card);
   return $('.body',card);
 }
@@ -1413,7 +1449,7 @@ function openDrawer(t=tab){
 }
 function loadChat(kind){
   epoch++;thread.innerHTML='';drops.clear();updaters.forEach(u=>{if(u.temp)updaters.delete(u)});toChat();
-  thread.append(el(`<div class="user rise" data-g="content" data-r="24" data-t=".26">${PROMPTS[kind]}</div>`));
+  thread.append(el(`<div class="user rise">${PROMPTS[kind]}</div>`));
   const box=aiCard();
   if(kind==='data'){box.append(el('<p>Conversion fell five points after release 2.14. A missing retry on 503s was the main cause.</p>'));table(box);files(box,['signups.csv'])}
   if(kind==='code'){box.append(el('<p>Added exponential backoff to the signup call. All tests passed.</p>'));codeBlock(box)}
@@ -1822,16 +1858,20 @@ let pgConvos=[];
 function pgLoadConvos(){
   try{
     const v=JSON.parse(localStorage.getItem('nexus-premium-history-v1')||'[]');
-    if(Array.isArray(v)) pgConvos=v.filter(c=>c&&typeof c.html==='string'&&Array.isArray(c.msgs)).slice(0,8);
+    if(Array.isArray(v)) pgConvos=v.filter(c=>c&&typeof c.html==='string'&&Array.isArray(c.msgs)).slice(0,50);
   }catch{ pgConvos=[]; }
 }
 function pgSaveConvo(title){
-  try{
-    pgConvos.unshift({t:Date.now(),title:String(title||'Conversation').slice(0,60),html:thread.innerHTML.slice(0,120000),msgs:pgMsgs.slice(-14)});
-    pgConvos=pgConvos.slice(0,8);
-    localStorage.setItem('nexus-premium-history-v1',JSON.stringify(pgConvos));
-  }catch{
-    try{ pgConvos=pgConvos.slice(0,3); localStorage.setItem('nexus-premium-history-v1',JSON.stringify(pgConvos)); }catch{}
+  const first=thread.firstElementChild;
+  const id=(first&&first.dataset.cid)||('c'+Date.now().toString(36));
+  if(first) first.dataset.cid=id;
+  const old=pgConvos.find(c=>c.id===id);
+  pgConvos=pgConvos.filter(c=>c.id!==id);
+  pgConvos.unshift({id,t:Date.now(),title:old?old.title:String(title||'Conversation').slice(0,60),html:thread.innerHTML.slice(0,120000),msgs:pgMsgs.slice(-14)});
+  pgConvos=pgConvos.slice(0,50);
+  while(pgConvos.length){
+    try{ localStorage.setItem('nexus-premium-history-v1',JSON.stringify(pgConvos)); break; }
+    catch{ pgConvos.pop(); }
   }
 }
 function pgRenderFiles(){
@@ -3083,97 +3123,182 @@ window.pgWidgetSend=pgWidgetSend;
    Every finished turn is already saved to this device (nexus-premium-history-v1).
    This is a second door to it: tap the clock, a bubble grows out of the button
    into a pill card, pick a chat and it comes back — messages, files and all. */
-(function(){
-  const KEY='nexus-premium-history-v1';
-  const read=()=>{
-    try{
-      const v=JSON.parse(localStorage.getItem(KEY)||'[]');
-      return Array.isArray(v)?v.filter(c=>c&&typeof c.html==='string'&&Array.isArray(c.msgs)):[];
-    }catch{ return [] }
-  };
-  const btn=document.getElementById('bHist');
-  if(!btn) return;
-  const pop=document.createElement('div');
-  pop.id='hp';
-  pop.setAttribute('role','dialog');
-  pop.setAttribute('aria-label','Chat history');
-  pop.setAttribute('aria-hidden','true');
+(()=>{
+  const btn=document.getElementById('bPill'); if(!btn) return;
+  const pop=document.createElement('div'); pop.id='hs'; pop.setAttribute('role','dialog'); pop.setAttribute('aria-label','Chat history');
   document.body.append(pop);
-  let open=false;
-
-  const when=t=>{
-    const d=Date.now()-(+t||0);
-    if(!t) return '';
-    if(d<60000) return 'just now';
-    if(d<3600000) return Math.max(1,Math.round(d/60000))+' min ago';
-    const dt=new Date(t), hm=dt.toTimeString().slice(0,5);
-    if(dt.toDateString()===new Date().toDateString()) return 'today · '+hm;
-    if(d<172800000) return 'yesterday · '+hm;
-    return dt.toLocaleDateString(undefined,{month:'short',day:'numeric'})+' · '+hm;
-  };
-
+  let state=0, rows=[]; /* 0 closed, 1 recent, 2 full screen */
+  const read=()=>{try{const v=JSON.parse(localStorage.getItem('nexus-premium-history-v1')||'[]');return Array.isArray(v)?v.filter(c=>c&&typeof c.html==='string'&&Array.isArray(c.msgs)):[]}catch{return[]}};
+  const when=t=>t?new Date(t).toLocaleDateString(undefined,{month:'short',day:'numeric'})+' · '+new Date(t).toTimeString().slice(0,5):'';
+  const cardHeight=()=>48+Math.max(1,Math.min(rows.length,5))*54+58;
+  /* the panel never resizes: a liquid-edged window over it changes shape */
+  let cur=null, raf=0;
+  function shape(n){
+    const r=btn.getBoundingClientRect(), W=document.documentElement.clientWidth, H=pop.offsetHeight;
+    if(n===2) return [0,0,W,H,0];
+    if(n===1){const side=Math.max(10,(W-440)/2);return [side,r.top,W-side,r.top+cardHeight(),28]}
+    return [r.left,r.top,r.right,r.bottom,21];
+  }
+  /* rounded box whose bottom edge sags and ripples while it moves */
+  function draw([x0,y0,x1,y1,rad],sag,phase){
+    const p=[], w=x1-x0, r=Math.max(0,Math.min(rad,w/2,(y1-y0)/2));
+    const pt=(x,y)=>p.push(x.toFixed(1)+'px '+y.toFixed(1)+'px');
+    const arc=(cx,cy,from)=>{for(let i=0;i<=6;i++){const a=from+i*Math.PI/12;pt(cx+r*Math.cos(a),cy+r*Math.sin(a))}};
+    arc(x0+r,y0+r,Math.PI); arc(x1-r,y0+r,Math.PI*1.5); arc(x1-r,y1-r,0);
+    for(let i=1;i<24;i++){const u=i/24, m=Math.sin(Math.PI*u);
+      pt(x1-r-(w-2*r)*u, y1+sag*m*(1+.45*Math.sin(u*9+phase)))}
+    arc(x0+r,y1-r,Math.PI/2);
+    pop.style.clipPath=`polygon(${p.join(',')})`;
+  }
+  function morph(n){
+    cancelAnimationFrame(raf);
+    const from=cur.slice(), to=shape(n), dur=n===2?620:n?520:340;
+    const amp=calm?0:n===2?70:n?34:14;
+    let t0;
+    const step=now=>{
+      t0??=now;
+      const k=calm?1:Math.min(1,(now-t0)/dur), e=1-Math.pow(1-k,3);
+      cur=from.map((v,i)=>v+(to[i]-v)*e);
+      draw(cur, amp*Math.sin(Math.PI*k), k*7);
+      if(k<1){raf=requestAnimationFrame(step);return}
+      if(n===2) pop.style.clipPath='none';
+      if(!n) pop.classList.remove('on');
+    };
+    raf=requestAnimationFrame(step);
+  }
   function paint(){
-    const rows=read();
-    pop.innerHTML='<h4>Chat history</h4><div class="hplist">'+(
-      rows.length
-        ? rows.map((c,i)=>`<button type="button" class="hpitem" data-i="${i}"><i aria-hidden="true"></i><div><b>${esc(c.title||'Conversation')}</b><small>${esc(when(c.t))}</small></div></button>`).join('')
-        : '<p class="hpempty">Nothing saved yet. Every chat you finish here is kept on this device — it will show up as a pill you can tap.</p>'
-    )+'</div><div class="hpfoot"><button type="button" data-new>New chat</button><button type="button" data-close>Close</button></div>';
-
-    pop.querySelectorAll('[data-i]').forEach(row=>row.onclick=()=>{
-      const c=read()[+row.dataset.i];
-      if(!c){ toast('That chat is gone.','var(--amber)'); return }
-      close();
-      try{
-        epoch++;
-        thread.innerHTML=c.html;
-        pgMsgs=c.msgs.slice();
-        pgLastUser=null; pgLastTray=[];
-        const tray=document.getElementById('tray'); if(tray) tray.innerHTML='';
-        toChat();
-        scrollScrollerToEnd();
-        toast('Opened “'+String(c.title||'Conversation').slice(0,40)+'”');
-      }catch(e){ toast('Could not open that chat.','var(--coral)') }
+    rows=read();
+    pop.innerHTML=`<div class="wrap"><header><h4>Recent chats</h4><button type="button" data-x aria-label="Close">✕</button></header><div class="list">${
+      rows.map((c,i)=>`<button type="button" class="row" data-i="${i}"><b>${esc(c.title||'Conversation')}</b><small>${esc(when(c.t))}</small></button>`).join('')||'<p>No chats yet. Finished chats appear here.</p>'
+    }</div><button type="button" class="more" data-more>More</button></div>`;
+    const more=pop.querySelector('.more'); if(more) more.style.top=(cardHeight()-52)+'px';
+  }
+  function go(n){
+    if(n===state) return;
+    const was=state; state=n;
+    btn.setAttribute('aria-expanded',n>0);
+    window.pgPause=n>0;
+    if(!was){
+      paint();
+      pop.style.setProperty('--t',btn.getBoundingClientRect().top+'px');
+      cancelAnimationFrame(raf); cur=shape(0); pop.classList.add('on'); draw(cur,0,0);
+    }
+    if(n) pop.classList.add('on');
+    pop.classList.toggle('full',n===2);
+    if(n===2) pop.querySelector('h4').textContent='All chats';
+    pop.classList.toggle('closing',!n);
+    morph(n);
+  }
+  pop.onclick=e=>{
+    if(e.target.closest('[data-x]')) return go(0);
+    if(e.target.closest('[data-more]')) return go(2);
+    const row=e.target.closest('[data-i]'); if(!row) return;
+    const c=rows[+row.dataset.i];
+    if(pop.dataset.busy) return;
+    pop.dataset.busy=1;
+    pour(row,e,()=>{ delete pop.dataset.busy; if(!state) return; go(0);
+    epoch++; thread.innerHTML=c.html; pgMsgs=c.msgs.slice(); pgLastUser=null; pgLastTray=[];
+    const tray=document.getElementById('tray'); if(tray) tray.innerHTML='';
+    toChat();
     });
-    const fresh=pop.querySelector('[data-new]');
-    if(fresh) fresh.onclick=()=>{ close(); try{ toHome() }catch{} };
-    const shut=pop.querySelector('[data-close]');
-    if(shut) shut.onclick=()=>close();
+  };
+  /* liquid spreads through the tapped row from the finger, then the panel drains away */
+  function pour(row,e,done){
+    if(calm) return done();
+    const r=row.getBoundingClientRect(), x=(e.clientX||r.left+r.width/2)-r.left, y=(e.clientY||r.top+r.height/2)-r.top;
+    const d=2.3*Math.hypot(Math.max(x,r.width-x),Math.max(y,r.height-y));
+    const drop=document.createElement('span'); drop.className='drop';
+    drop.style.cssText=`left:${x-d/2}px;top:${y-d/2}px;width:${d}px;height:${d}px`;
+    row.append(drop);
+    drop.animate([
+      {transform:'scale(.03) rotate(0deg)',borderRadius:'50%'},
+      {transform:'scale(.45) rotate(50deg)',borderRadius:'38% 62% 55% 45% / 58% 40% 60% 42%',offset:.45},
+      {transform:'scale(1) rotate(110deg)',borderRadius:'50%'}],
+      {duration:420,easing:'cubic-bezier(.3,.6,.3,1)',fill:'forwards'}).onfinish=done;
   }
+  btn.onclick=()=>go(state?0:1);   /* tap again to close */
+  document.addEventListener('pointerdown',e=>{
+    if(state!==1||pop.contains(e.target)||btn.contains(e.target)) return;
+    go(0);
+  });
 
-  function scrollScrollerToEnd(){
-    try{
-      const sc=document.getElementById('scroll');
-      sc.scrollTop=sc.scrollHeight;
-    }catch{}
+  document.addEventListener('keydown',e=>{if(e.key==='Escape'&&state) go(0)});
+  addEventListener('resize',()=>{if(state){cur=shape(state);draw(cur,0,0)}});
+  window.pgHistoryPill={open:()=>go(1),close:()=>go(0),refresh:()=>{}};
+})();
+</script>
+<script>
+/* on tap the drop squashes, stretches downward and settles */
+(()=>{
+  const b=document.getElementById('bJump'); if(!b||matchMedia('(prefers-reduced-motion:reduce)').matches) return;
+  b.addEventListener('click',()=>{
+    b.animate([{scale:'1 1',translate:'0 0',borderRadius:'50%'},{scale:'1.18 .82',translate:'0 2px',borderRadius:'50%',offset:.22},{scale:'.84 1.24',translate:'0 7px',borderRadius:'46% 46% 50% 50% / 38% 38% 62% 62%',offset:.55},{scale:'1.05 .96',translate:'0 0',borderRadius:'50%',offset:.8},{scale:'1 1',translate:'0 0',borderRadius:'50%'}],{duration:520,easing:'ease-out'});
+    b.querySelector('svg').animate([{translate:'0 0',opacity:1},{translate:'0 12px',opacity:0,offset:.45},{translate:'0 -10px',opacity:0,offset:.46},{translate:'0 0',opacity:1}],{duration:520,easing:'ease-in-out'});
+  });
+})();
+</script>
+<style>
+#bJump.on{animation:none;opacity:0;pointer-events:none;transition:opacity .25s}
+#bJump.on.formed{opacity:1;pointer-events:auto}
+#bJump.jumpdown{background:linear-gradient(180deg,rgba(255,255,255,.08),rgba(255,255,255,.01) 55%,rgba(255,255,255,.05));backdrop-filter:blur(2px);-webkit-backdrop-filter:blur(2px)}
+body[data-theme="day"] #bJump.jumpdown{background:rgba(255,255,255,.45)}
+#dust{position:fixed;inset:0;width:100%;height:100%;z-index:5;pointer-events:none}
+</style>
+<script>
+/* the down button stays away until the chat has been idle for 3s, then gathers out of particles */
+(()=>{
+  const b=document.getElementById('bJump'); if(!b) return;
+  const calm=matchMedia('(prefers-reduced-motion:reduce)').matches;
+  const cv=document.createElement('canvas'); cv.id='dust'; document.body.append(cv);
+  const g=cv.getContext('2d');
+  let last=performance.now(), raf=0, forming=false, tapped=0;
+  const wipe=()=>{cancelAnimationFrame(raf); forming=false; g.clearRect(0,0,cv.width,cv.height)};
+  function dust(out,done){
+    wipe();
+    const d=Math.min(devicePixelRatio||1,2), W=innerWidth, H=innerHeight;
+    cv.width=W*d; cv.height=H*d; g.setTransform(d,0,0,d,0,0);
+    const r=b.getBoundingClientRect(), cx=r.left+r.width/2, cy=r.top+r.height/2;
+    const dots=Array.from({length:out?22:40},(_,i)=>{
+      const a=Math.random()*7, far=26+Math.random()*16, q=i*2.4, rr=Math.sqrt((i+.5)/40)*18;
+      return {fx:cx+Math.cos(a)*far, fy:cy+Math.sin(a)*far, tx:cx+Math.cos(q)*rr, ty:cy+Math.sin(q)*rr,
+        lag:Math.random()*.3, size:.7+Math.random()*1.3, swirl:(Math.random()-.5)*16};
+    });
+    const colour=getComputedStyle(b).color, dur=out?300:850; let t0;
+    const step=now=>{
+      t0??=now; const k=Math.min(1,(now-t0)/dur);
+      g.clearRect(0,0,W,H); g.fillStyle=colour;
+      for(const p of dots){
+        let u=Math.max(0,Math.min(1,(k-p.lag)/(1-p.lag)));
+        const e=u<.5?4*u*u*u:1-Math.pow(-2*u+2,3)/2, m=out?1-e:e, bend=Math.sin(Math.PI*e)*p.swirl;
+        const x=p.fx+(p.tx-p.fx)*m, y=p.fy+(p.ty-p.fy)*m;
+        g.globalAlpha=out?(1-u)*.7:Math.min(1,u*2.5)*(k>.8?(1-k)/.2:1);
+        const px=x+bend*.6, py=y-bend*.4, sz=p.size+1.2;
+        g.beginPath(); g.arc(px,py,sz,0,7);
+        const a0=g.globalAlpha; g.globalAlpha=a0*.07; g.fill(); g.globalAlpha=a0; g.strokeStyle='#2e2e32'; g.lineWidth=.9; g.stroke();
+      }
+      if(!out&&k>.8) b.classList.add('formed');
+      if(k<1) raf=requestAnimationFrame(step); else {wipe(); done&&done()}
+    };
+    raf=requestAnimationFrame(step);
   }
-
-  function show(){
-    if(open) return;
-    paint();
-    open=true;
-    pop.classList.add('on');
-    pop.setAttribute('aria-hidden','false');
-    btn.setAttribute('aria-expanded','true');
+  function stir(e){
+    if(e.target===b||(e.target.nodeType===1&&b.contains(e.target))){tapped=performance.now();return}
+    last=performance.now();
+    if(performance.now()-tapped<700) return;
+    const shown=b.classList.contains('formed');
+    b.classList.remove('formed');
+    if(forming) wipe();
+    if(shown&&b.classList.contains('on')&&!calm) dust(true);
   }
-  function close(){
-    if(!open) return;
-    open=false;
-    pop.classList.remove('on');
-    pop.setAttribute('aria-hidden','true');
-    btn.setAttribute('aria-expanded','false');
-  }
-  btn.onclick=e=>{ e.preventDefault(); e.stopPropagation(); open?close():show() };
-  document.addEventListener('click',e=>{
-    if(!open) return;
-    if(pop.contains(e.target)||btn.contains(e.target)) return;
-    close();
-  },true);
-  document.addEventListener('keydown',e=>{
-    if(open&&e.key==='Escape'){ e.stopPropagation(); e.preventDefault(); close() }
-  },true);
-  addEventListener('resize',close);
-  window.pgHistoryPill={open:show,close,refresh:paint};
+  for(const n of ['scroll','pointerdown','touchmove','wheel','keydown','input']) addEventListener(n,stir,{capture:true,passive:true});
+  setInterval(()=>{
+    const now=performance.now();
+    if(!b.classList.contains('on')){b.classList.remove('formed'); if(forming) wipe(); return}
+    if(document.body.classList.contains('busy')){last=now; b.classList.remove('formed'); return}
+    if(forming||b.classList.contains('formed')||now-last<3000||document.hidden) return;
+    if(calm){b.classList.add('formed'); return}
+    dust(false); forming=true;
+  },250);
 })();
 </script>
 </body>

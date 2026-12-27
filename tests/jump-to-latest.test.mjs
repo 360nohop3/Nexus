@@ -4,79 +4,73 @@ import fs from "node:fs";
 
 const html = fs.readFileSync("public/liquid-glass.html", "utf8");
 
-test("the shell helpers survived the edits", () => {
-  // el/esc/chip are used by every message, composer and sheet
+test("the shell helpers are all present exactly once", () => {
   assert.equal((html.match(/function el\(html\)/g) || []).length, 1);
-  // the global one (the MCP panel also has a local copy, which is fine)
   assert.match(html, /^const esc=s=>s\.replace\(\/\[&<>"\]\/g/m);
   assert.equal((html.match(/const chip=\(name,extra=''\)=>/g) || []).length, 1);
 });
 
-test("the jump-to-latest bubble exists and is real glass", () => {
-  assert.match(html, /class="jumpdown" id="bJump" data-g="chrome"/);
+test("the jump bubble exists and only forms when the chat is idle", () => {
+  assert.match(html, /class="jumpdown" id="bJump" aria-label="Jump to the latest message"/);
   assert.match(html, /\.jumpdown\{position:fixed;left:14px;top:50%;z-index:4/);
-  assert.match(html, /\.jumpdown\.on\{display:grid;opacity:1;pointer-events:auto\}/);
-  assert.match(html, /@keyframes jumpbob/);
-  assert.match(html, /aria-label="Jump to the latest message"/);
+  // it gathers out of dust: invisible until `.formed` is added
+  assert.match(html, /#bJump\.on\{animation:none;opacity:0;pointer-events:none/);
+  assert.match(html, /#bJump\.on\.formed\{opacity:1;pointer-events:auto\}/);
+  assert.match(html, /b\.classList\.add\('formed'\)/);
+  assert.match(html, /now-last<3000/);
+  // and it re-hides while Nexus is working
+  assert.match(html, /document\.body\.classList\.contains\('busy'\)/);
+  assert.match(html, /body\.classList\.toggle\('busy',on\)/);
 });
 
 test("it rides left of whichever message you are looking at", () => {
   assert.match(html, /const myBubbles=\(\)=>\[\.\.\.thread\.querySelectorAll\('\.user'\)\]/);
-  // the anchor is the message nearest the top of the view, so scrolling up
-  // moves the bubble to the previous one
   assert.match(html, /const aim=vp\.top\+Math\.min\(vp\.height\*\.42,300\);/);
   assert.match(html, /let x=rect\?rect\.left-JUMP_SIZE-12:14;/);
-  assert.match(html, /x=clamp\(x,10,Math\.max\(10,innerWidth-JUMP_SIZE-10\)\)/);
-  // and it eases to the new spot instead of snapping
   assert.match(html, /jumpTop\+=\(spot\.y-jumpTop\)\*/);
-  assert.match(html, /jumpLeft\+=\(spot\.x-jumpLeft\)\*/);
 });
 
 test("it never covers the header or the menu button", () => {
   assert.match(html, /const topBar=document\.querySelector\('header\.top'\)/);
   assert.match(html, /const floor=Math\.max\(vp\.top\+8,\(topBar\?topBar\.getBoundingClientRect\(\)\.bottom:vp\.top\)\+10\)/);
-  assert.match(html, /const ceiling=Math\.max\(floor,roof-JUMP_SIZE-12\)/);
-  assert.match(html, /y=clamp\(y,floor,ceiling\)/);
-  // and it stays hidden when the strip between header and composer is too short
+  assert.match(html, /y=clamp\(y,floor,Math\.max\(floor,roof-JUMP_SIZE-12\)\)/);
   assert.match(html, /return composer\.getBoundingClientRect\(\)\.top-hb>JUMP_SIZE\+40/);
 });
 
-test("it runs on its own frame loop, not the glass renderer", () => {
+test("it runs on its own frame loop and taps drop a bubble", () => {
   assert.match(html, /function jumpFrame\(now\)\{/);
   assert.match(html, /requestAnimationFrame\(jumpFrame\);/);
-  assert.match(html, /function jumpWanted\(\)\{/);
-  assert.match(html, /scroller\.scrollHeight-scroller\.clientHeight-scroller\.scrollTop>40/);
-});
-
-test("pressing it drops a bubble that splashes and takes you down", () => {
   assert.match(html, /function bubbleFall\(x,y,toY,/);
   assert.match(html, /mkDrop\(\{layer:'over',x,y,w:size,h:size/);
-  assert.match(html, /ripple\(b\.x,Math\.min\(toY,innerHeight-8\),1\.15\)/);
-  assert.match(html, /driven by its own loop/);
   assert.match(html, /function scrollToEnd\(ms=520\)/);
-  // reduced motion still gets there, instantly
   assert.match(html, /if\(calm\)\{ scroller\.scrollTop=to; return \}/);
 });
 
-test("the header has a history door that expands into a glass pill", () => {
-  assert.match(html, /<symbol id="i-clock"/);
-  assert.match(html, /id="bHist" aria-label="Chat history" title="History" aria-expanded="false"/);
-  // pill card: round, then rounded-rect once open
-  assert.match(html, /#hp\{position:fixed;z-index:6;right:12px/);
-  assert.match(html, /#hp\.on\{display:block;transform:none;border-radius:34px/);
-  // liquid: grows from a circle at the button, blurring in
-  assert.match(html, /transform-origin:calc\(100% - 22px\) 0;transform:scale\(\.05\)/);
-  assert.match(html, /filter:blur\(6px\)/);
-});
-
-test("the history pill shows real saved chats and restores them", () => {
-  assert.match(html, /const KEY='nexus-premium-history-v1'/);
-  assert.match(html, /class="hpitem" data-i="\$\{i\}"/);
+test("the Chats pill opens a liquid history sheet", () => {
+  assert.match(html, /<button id="bPill" type="button" aria-label="Chat history"/);
+  assert.match(html, /const btn=document\.getElementById\('bPill'\)/);
+  assert.match(html, /pop\.id='hs'/);
+  // the window is a clip-path polygon whose bottom edge sags while it moves
+  assert.match(html, /pop\.style\.clipPath=`polygon\(\$\{p\.join\(','\)\}\)`/);
+  assert.match(html, /const amp=calm\?0:n===2\?70:n\?34:14;/);
+  // tapping a row pours liquid through it, then restores the chat
+  assert.match(html, /function pour\(row,e,done\)/);
   assert.match(html, /thread\.innerHTML=c\.html;/);
   assert.match(html, /pgMsgs=c\.msgs\.slice\(\);/);
-  assert.match(html, /data-new>New chat</);
-  // closes on outside click, Escape and resize
-  assert.match(html, /if\(pop\.contains\(e\.target\)\|\|btn\.contains\(e\.target\)\) return;/);
-  assert.match(html, /if\(open&&e\.key==='Escape'\)/);
-  assert.match(html, /addEventListener\('resize',close\)/);
+  // the pill toggles, and outside taps close it
+  assert.match(html, /btn\.onclick=\(\)=>go\(state\?0:1\)/);
+  assert.match(html, /if\(state!==1\|\|pop\.contains\(e\.target\)\|\|btn\.contains\(e\.target\)\) return;/);
+  assert.match(html, /if\(e\.key==='Escape'&&state\) go\(0\)/);
+});
+
+test("history save is per-conversation and survives quota pressure", () => {
+  assert.match(html, /const id=\(first&&first\.dataset\.cid\)\|\|/);
+  assert.match(html, /pgConvos=pgConvos\.slice\(0,50\)/);
+  assert.match(html, /while\(pgConvos\.length\)\{/);
+  assert.match(html, /if\(Array\.isArray\(v\)\) pgConvos=v\.filter/);
+});
+
+test("the chat fades at both ends above the thread layer", () => {
+  assert.match(html, /body\.chat::before\{top:0;height:calc\(env\(safe-area-inset-top\) \+ 72px\)/);
+  assert.match(html, /body\.chat::after\{bottom:0;height:calc\(var\(--ch\) \+ 4px\)/);
 });
