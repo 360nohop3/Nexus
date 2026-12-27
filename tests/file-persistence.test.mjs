@@ -44,5 +44,5 @@ test("persisted outputs rehydrate the owning chat for later turns", () => {
 
 test("persistence ships with a fresh service-worker cache version", () => {
   const sw = fs.readFileSync("public/sw.js", "utf8");
-  assert.match(sw, /nexus-shell-v40-runlight/);
+  assert.match(sw, /nexus-shell-v41-doctrine/);
 });

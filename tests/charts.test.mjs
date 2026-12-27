@@ -77,7 +77,7 @@ test("kind names are forgiving, and never fall through to nothing", () => {
 });
 
 test("only curated palettes are accepted", () => {
-  assert.deepEqual(PALETTES, ["premium", "aurora", "ember", "tide", "mono"]);
+  assert.deepEqual(PALETTES, ["premium", "aurora", "ember", "tide", "mono", "institutional"]);
   assert.equal(normalizePalette("AURORA"), "aurora");
   assert.equal(normalizePalette("#ff0000"), "premium");
   assert.equal(normalizePalette(undefined), "premium");

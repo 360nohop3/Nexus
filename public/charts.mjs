@@ -61,7 +61,16 @@ export function kindLabel(kind) {
 // Curated palettes only: no arbitrary hexes, so a chart can never arrive
 // looking like a default spreadsheet. Each one is a set of eight hues that
 // stay distinguishable on black glass and on paper.
-export const PALETTES = ["premium", "aurora", "ember", "tide", "mono"];
+export const PALETTES = ["premium", "aurora", "ember", "tide", "mono", "institutional"];
+
+/* Two surfaces: the app's dark glass, and paper for reports, decks and anything
+   that leaves the product. Colour meaning is shared; only the ground changes. */
+export const SURFACES = ["dark", "light"];
+
+export function normalizeSurface(value) {
+  const key = String(value == null ? "" : value).toLowerCase().trim();
+  return SURFACES.includes(key) ? key : "dark";
+}
 
 export function normalizePalette(value) {
   const key = String(value == null ? "" : value).toLowerCase().trim();
@@ -84,6 +93,34 @@ const CSS = `
 .nxc[data-palette="ember"],.nxc-full[data-palette="ember"],.nxw-chart[data-palette="ember"]{--nxc-1:#ffb27a;--nxc-2:#ff8f6b;--nxc-3:#f6d06b;--nxc-4:#f2798b;--nxc-5:#ffc48a;--nxc-6:#e8a0ff;--nxc-7:#ffdca8;--nxc-8:#ff9f7a}
 .nxc[data-palette="tide"],.nxc-full[data-palette="tide"],.nxw-chart[data-palette="tide"]{--nxc-1:#66d9ff;--nxc-2:#7f9bff;--nxc-3:#4fd1c5;--nxc-4:#8ad6ff;--nxc-5:#a6c8ff;--nxc-6:#5ee0e0;--nxc-7:#b9e6ff;--nxc-8:#8f8bf6}
 .nxc[data-palette="mono"],.nxc-full[data-palette="mono"],.nxw-chart[data-palette="mono"]{--nxc-1:#e8ecf4;--nxc-2:#aab4c6;--nxc-3:#cfd6e4;--nxc-4:#8c96a8;--nxc-5:#f2f5fa;--nxc-6:#b8c2d4;--nxc-7:#dbe2ee;--nxc-8:#9aa4b8}
+/* institutional: muted blue, teal, slate, amber and red with fixed meaning —
+   the palette of research notes and board packs, not of a landing page */
+.nxc[data-palette="institutional"],.nxc-full[data-palette="institutional"],.nxw-chart[data-palette="institutional"]{--nxc-1:#4f8ad2;--nxc-2:#35a08a;--nxc-3:#8c96a8;--nxc-4:#c08a3f;--nxc-5:#b4626b;--nxc-6:#5c6c8a;--nxc-7:#79906f;--nxc-8:#8e7d9e;
+  --nxc-glass:rgba(23,32,48,.2);--nxc-core:rgba(255,255,255,.55)}
+/* paper: the same chart on a light ground, for reports and handouts */
+.nxc[data-surface="light"],.nxc-full[data-surface="light"],.nxw-chart[data-surface="light"]{
+  --nxc-ink:#1f2733;--nxc-grid:rgba(23,32,48,.13);--nxc-glass:rgba(23,32,48,.22);--nxc-core:#ffffff}
+.nxc[data-surface="light"]{color:#1f2733}
+.nxc[data-surface="light"] .nxc-plot,.nxc-full[data-surface="light"] .nxc-plot,.nxw-chart[data-surface="light"] .nxc-plot{
+  background:linear-gradient(180deg,#fcfdfe,#f2f4f8);border-color:rgba(23,32,48,.14);
+  box-shadow:inset 0 1px 0 #fff,0 1px 2px rgba(16,24,40,.07)}
+.nxc[data-surface="light"] .nxc-plot:hover,.nxc[data-surface="light"] .nxc-plot:focus-within{border-color:rgba(23,32,48,.26)}
+body[data-theme="day"] .nxc[data-surface="light"] .nxc-plot,.app.light .nxc[data-surface="light"] .nxc-plot{background:linear-gradient(180deg,#fcfdfe,#f1f4f8)}
+.nxc[data-surface="light"] .nxc-legend,.nxc[data-surface="light"] .nxc-hint{color:#243040}
+.nxc[data-surface="light"] .nxc-expand{color:#243040;border-color:rgba(23,32,48,.18);background:rgba(23,32,48,.05)}
+.nxc[data-surface="light"] .nxc-expand:hover{background:rgba(23,32,48,.1)}
+.nxc[data-surface="light"] .nxc-swatch{border-color:rgba(23,32,48,.2)}
+.nxc[data-surface="light"] .nxc-palettes span{color:#5a6675}
+.nxc-full[data-surface="light"] .nxc-full-inner{background:linear-gradient(180deg,#ffffff,#f7f9fc);border-color:rgba(23,32,48,.14);
+  box-shadow:0 40px 120px -60px rgba(16,24,40,.5),inset 0 1px 0 #fff}
+.nxc-full[data-surface="light"] .nxc-full-head{color:#1f2733}
+.nxc-full[data-surface="light"] .nxc-close{color:#243040;border-color:rgba(23,32,48,.16);background:rgba(23,32,48,.05)}
+.nxw-chart[data-surface="light"]{background:linear-gradient(180deg,#fdfefe,#f4f6f9)!important;color:#1f2733;
+  border-color:rgba(23,32,48,.14)!important;box-shadow:0 1px 2px rgba(16,24,40,.06)!important}
+.nxw-chart[data-surface="light"] b,.nxw-chart[data-surface="light"] .nxw-sub{color:#243040}
+.nxw-chart[data-surface="light"] .nxw-tag{color:#5a6675;border-color:rgba(23,32,48,.16);background:rgba(23,32,48,.05)}
+.nxw-chart[data-surface="light"] .nxw-btn{color:#243040;border-color:rgba(23,32,48,.18);background:rgba(255,255,255,.7)}
+.nxw-chart[data-surface="light"] .nxw-table th,.nxw-chart[data-surface="light"] .nxw-table td{color:#243040;border-color:rgba(23,32,48,.12)}
 body[data-theme="day"] .nxc,body[data-theme="day"] .nxc-full,.app.light .nxc,.app.light .nxc-full{--nxc-1:#0a7d95;--nxc-2:#0a7a64;--nxc-3:#3a5bd0;--nxc-4:#2f8f6f;--nxc-5:#6d4bd0;--nxc-6:#8a6100;--nxc-7:#b02f4a;--nxc-8:#2a6ea8;
   --nxc-glass:rgba(16,20,40,.22);--nxc-core:rgba(255,255,255,.72);--nxc-grid:rgba(20,26,50,.18);--nxc-ink:rgba(12,18,34,.92)}
 .nxw-chart{--nxc-accent:var(--nxc-1,#8f8bf6);border-color:var(--nxw-line,rgba(255,255,255,.14))!important;
@@ -123,6 +160,7 @@ body[data-theme="day"] .nxc-plot,.app.light .nxc-plot{background:linear-gradient
 .nxc-swatch[data-palette="ember"]{background:linear-gradient(140deg,#ffb27a,#f2798b);color:#ffb27a}
 .nxc-swatch[data-palette="tide"]{background:linear-gradient(140deg,#66d9ff,#7f9bff);color:#66d9ff}
 .nxc-swatch[data-palette="mono"]{background:linear-gradient(140deg,#e8ecf4,#aab4c6);color:#e8ecf4}
+.nxc-swatch[data-palette="institutional"]{background:linear-gradient(140deg,#4f8ad2,#35a08a);color:#4f8ad2}
 .nxc-hint{display:flex;align-items:center;gap:7px;margin:7px 2px 0;font-size:11px;letter-spacing:.02em;color:var(--nxw-fg2,rgba(232,236,244,.66))}
 .nxc-hint b{font-weight:560;color:color-mix(in srgb,var(--nxc-accent) 78%,var(--nxw-fg,#eef0f3))}
 .nxc-legend{display:flex;flex-wrap:wrap;gap:8px 16px;margin-top:10px;font-size:12.5px;color:var(--nxw-fg,#eef0f3);opacity:.86}
@@ -1505,6 +1543,7 @@ function openFull(spec, doc, origin) {
   const overlay = div(doc, "nxc-full");
   overlay.dataset.kind = normalizeKind(spec.kind);
   if (spec.palette) overlay.dataset.palette = normalizePalette(spec.palette);
+  if (normalizeSurface(spec.surface) === "light") overlay.dataset.surface = "light";
   const accent = paint(0);
   overlay.style.setProperty("--nxc-accent", accent);
   overlay.setAttribute("role", "dialog");
@@ -1627,6 +1666,7 @@ export function chartFigure(spec, options = {}) {
   const figure = div(doc, "nxc");
   figure.dataset.kind = kind;
   if (spec.palette) figure.dataset.palette = normalizePalette(spec.palette);
+  if (normalizeSurface(spec.surface) === "light") figure.dataset.surface = "light";
   if (isVersus(spec)) figure.dataset.versus = "true";
   figure.style.setProperty("--nxc-accent", paint(0));
 
