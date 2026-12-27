@@ -43,43 +43,95 @@ jobs:
           DL=$(curl -sS -L -A "$UA" -b cookies.txt -c cookies.txt -e "${LANDING_URL% *}" -o payload.bin -w "%{http_code} %{content_type} %{size_download} %{url_effective}" "$START")
           echo "download=$DL" | tee -a debug.txt
           file payload.bin | tee -a debug.txt || true
-          # Payload (interstitial) contexts
+          # Probe the web app's own download-link API (found in its JS
+          # chunks): GET /api/transfer/downloads/metadata and .../link
+          export LANDING_CLEAN="${LANDING_URL% *}"
           python3 - <<'PY' | tee -a debug.txt
-          import re, pathlib
-          h = pathlib.Path("payload.bin").read_text("utf-8", "ignore")
-          for pat in ["shareToken", "fileId", "orderId", "signed", "storage", "presign", "downloadUrl", "download-started"]:
-              hits = list(re.finditer(re.escape(pat), h))
-              print(f"PAYLOAD {pat} hits={len(hits)}")
-              for m in hits[:2]:
-                  print(h[max(0,m.start()-250):m.start()+350].replace("\n"," ")[:600])
-                  print("---")
-          PY
-          # Fetch page JS chunks and inspect the relevant ones
-          split -b 100000 payload.bin pagepart_ || true
-          for part in pagepart_*; do grep -oE 'src="https://assets[^"]+\.js[^"]*"' "$part" || true; done | sort -u | sed 's/src="//; s/"$//' > scripts.txt
-          mkdir -p chunks
-          i=0
-          while read -r u; do
-            i=$((i+1))
-            curl -sS -m 20 -A "$UA" -b cookies.txt -e "${LANDING_URL% *}" -o "chunks/$i.js" "$u" || true
-          done < scripts.txt
-          python3 - <<'PY' | tee -a debug.txt
-          import pathlib, re
-          for f in sorted(pathlib.Path("chunks").glob("*.js")):
-              h = f.read_text("utf-8", "ignore")
-              for pat in ["shareToken", "download-started", "presign", "signedUrl", "d/start"]:
-                  hits = list(re.finditer(re.escape(pat), h))
-                  if not hits:
-                      continue
-                  print(f"CHUNK {f.name} {pat} hits={len(hits)} size={len(h)}")
-                  m = hits[0]
-                  print(h[max(0,m.start()-1800):m.start()+1800].replace("\n"," ")[:3600])
-                  print("====")
+          import json, re, urllib.request, urllib.parse, pathlib, zipfile
+          start = pathlib.Path("debug.txt").read_text().split("start=")[-1].splitlines()[0].strip()
+          q = urllib.parse.parse_qs(urllib.parse.urlparse(start).query)
+          tid = q.get("utm_source", [""])[0]
+          fid = q.get("utm_term", [""])[0]
+          landing = __import__("os").environ.get("LANDING_CLEAN", "")
+          print("IDS", tid, fid)
+          cookies = []
+          for line in pathlib.Path("cookies.txt").read_text("ignore").splitlines():
+              if line.startswith("#") or not line.strip():
+                  continue
+              parts = line.split("\t")
+              if len(parts) >= 7:
+                  cookies.append(f"{parts[5]}={parts[6]}")
+          cookie_hdr = "; ".join(cookies)
+          UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Safari/537.36"
+          def get(url, referer, use_cookies=True):
+              req = urllib.request.Request(url, headers={
+                  "User-Agent": UA, "Referer": referer, "Accept": "application/json, text/plain, */*",
+                  **({"Cookie": cookie_hdr} if use_cookies and cookie_hdr else {}),
+              })
+              try:
+                  with urllib.request.urlopen(req, timeout=30) as r:
+                      return r.status, r.headers.get("Content-Type",""), r.read()
+              except urllib.error.HTTPError as e:
+                  return e.code, e.headers.get("Content-Type",""), e.read()
+              except Exception as e:
+                  return -1, "", str(e).encode()
+          def find_key(obj, key):
+              if isinstance(obj, dict):
+                  if key in obj and isinstance(obj[key], str) and obj[key]:
+                      return obj[key]
+                  for v in obj.values():
+                      found = find_key(v, key)
+                      if found: return found
+              elif isinstance(obj, list):
+                  for v in obj:
+                      found = find_key(v, key)
+                      if found: return found
+              return ""
+          meta_url = "https://www.transfernow.net/api/transfer/downloads/metadata?" + urllib.parse.urlencode({"transferId": tid})
+          st, ct, body = get(meta_url, landing)
+          print("META", st, ct, body[:1200])
+          meta = {}
+          try: meta = json.loads(body)
+          except Exception: pass
+          params = {"transferId": tid, "preview": "false", "fileId": fid}
+          share = find_key(meta, "shareToken")
+          order = find_key(meta, "orderId")
+          browser = find_key(meta, "browserCode")
+          print("METAKEYS share_order_browser:", bool(share), bool(order), bool(browser))
+          if share: params["shareToken"] = share
+          elif browser and order: params["browserCode"], params["orderId"] = browser, order
+          link_url = "https://www.transfernow.net/api/transfer/downloads/link?" + urllib.parse.urlencode(params)
+          st, ct, body = get(link_url, landing)
+          print("LINK", st, ct, body[:1200])
+          dl = ""
+          try:
+              obj = json.loads(body)
+              for k in ("url", "downloadUrl", "link", "signedUrl"):
+                  dl = find_key(obj, k)
+                  if dl: break
+          except Exception: pass
+          if not dl:
+              m = re.search(r"https?://[^\s\"']+", body.decode("utf-8","ignore").replace("\\/", "/"))
+              dl = m.group(0) if m else ""
+          print("DLURL", dl[:300])
+          if not dl:
+              raise SystemExit(1)
+          st, ct, data = get(dl, "https://www.transfernow.net/", use_cookies=False)
+          print("STORAGE", st, ct, len(data))
+          pathlib.Path("payload2.bin").write_bytes(data)
+          if not zipfile.is_zipfile("payload2.bin"):
+              print("NOT_A_ZIP", data[:300])
+              raise SystemExit(1)
+          out = pathlib.Path("transfer-retrieved"); out.mkdir(exist_ok=True)
+          with zipfile.ZipFile("payload2.bin") as z:
+              for info in z.infolist():
+                  print("ENTRY", info.filename, info.file_size)
+              z.extractall(out)
           PY
           # Try the zip itself
-          python3 - <<'PY' | tee -a debug.txt
+          python3 - <<'PY' | tee -a debug.txt || true
           import zipfile, pathlib
-          p = pathlib.Path("payload.bin")
+          p = pathlib.Path("payload2.bin") if pathlib.Path("payload2.bin").exists() else pathlib.Path("payload.bin")
           if not zipfile.is_zipfile(p):
               print("NOT_A_ZIP")
               raise SystemExit(1)
