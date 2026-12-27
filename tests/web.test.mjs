@@ -1,7 +1,7 @@
 import { zipSync } from "fflate";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { publicAddress, download, readable, search, sharingCandidates, loginProtectedPage, driveConfirmationCandidates, resolveSharedFile } from "../src/lib/web.mjs";
+import { publicAddress, download, readable, search, sharingCandidates, loginProtectedPage, driveConfirmationCandidates, resolveSharedFile, transfernowCandidates } from "../src/lib/web.mjs";
 test("private addresses and mixed DNS", async () => {
   for (const a of [
     "127.0.0.1",
@@ -123,4 +123,44 @@ test('incomplete ZIP never cached and successful entries evicted after three key
   await assert.rejects(resolveSharedFile(driveLink('bounded0'),fetchFile),/corrupt/);
   for(const i of [0,0,1,2,3,0]) await resolveSharedFile(driveLink('bounded'+i),fetchFile);
   assert.equal(count,6);
+});
+
+test("transfernow candidates prioritize download paths", () => {
+  const html = `<a href="https://www.transfernow.net/en/prices">Pricing</a><script>{"downloadUrl":"https://cdn.example.com/a.zip?sig=1","p":"/en/dl/2026abc/key7/site.zip"}</script>`;
+  const c = transfernowCandidates(html, "https://www.transfernow.net/dl/2026abc");
+  assert.equal(c[0], "https://www.transfernow.net/en/dl/2026abc/key7/site.zip");
+  assert.ok(c.includes("https://cdn.example.com/a.zip?sig=1"));
+});
+test("sharing resolver survives a dead candidate and finds the real file", async () => {
+  const good = Buffer.from(zipSync({ "readme.txt": Buffer.from("ok") }));
+  const html = `<script>window.__x={"/dl/junk-first/key":"x","/dl/abc123/key9/site.zip":"y"}</script>`;
+  const fetchFile = async (url) => {
+    if (url === "https://www.transfernow.net/dl/abc123")
+      return { url, type: "text/html", name: "", buffer: Buffer.from(html) };
+    if (url.includes("junk-first")) {
+      const e = Error("Shared file not found (HTTP 404).");
+      e.safe = true;
+      throw e;
+    }
+    if (url.endsWith("site.zip"))
+      return { url, type: "application/zip", name: "site.zip", buffer: good };
+    const e = Error("unexpected " + url);
+    e.safe = true;
+    throw e;
+  };
+  const file = await resolveSharedFile("https://www.transfernow.net/dl/abc123", fetchFile);
+  assert.equal(file.name, "site.zip");
+  assert.deepEqual(file.buffer, good);
+});
+test("transfernow not-found page yields a clear expired-link message", async () => {
+  const fetchFile = async (url) => ({
+    url,
+    type: "text/html",
+    name: "",
+    buffer: Buffer.from("<title>Transfer not found</title><h1>Transfer not found</h1>"),
+  });
+  await assert.rejects(
+    resolveSharedFile("https://www.transfernow.net/dl/expired123", fetchFile),
+    /expired \(free links last 7 days\)/,
+  );
 });
