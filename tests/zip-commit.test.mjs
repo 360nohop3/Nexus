@@ -121,7 +121,7 @@ test("intent routes ZIP-to-GitHub requests to the unpacking tool", () => {
   assert.equal(intent("push it to my repo"), "commit_to_github");
 });
 
-test("wiring: executor, auto-approve connector, resolver, SW v32", () => {
+test("wiring: executor, auto-approve connector, resolver, SW", () => {
   const src = fs.readFileSync("src/lib/connectors.mjs", "utf8");
   assert.match(src, /commit_zip_to_github: \(\{ args, files \}\)/);
   assert.match(src, /commit_zip_to_github: "github"/);
@@ -129,6 +129,6 @@ test("wiring: executor, auto-approve connector, resolver, SW v32", () => {
   assert.match(src, /toolName: "commit_zip_to_github"/);
   assert.match(
     fs.readFileSync("public/sw.js", "utf8"),
-    /nexus-shell-v32-zipcommit/,
+    /nexus-shell-v33-bigruns/,
   );
 });

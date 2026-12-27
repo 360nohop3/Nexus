@@ -9,6 +9,7 @@ import {
   nextRunEvents,
   pushRunEvent,
   runSnapshot,
+  waitForRun,
 } from "../src/lib/runs.mjs";
 import chat from "../src/pages/api/guest/chat.js";
 import snapshotRoute from "../src/pages/api/runs/[id].js";
@@ -160,13 +161,46 @@ test("events route replays a finished run as SSE snapshot + events", async () =>
   assert.equal(res.ended, true);
 });
 
-test("events route keeps the not-found stub for unknown runs", async () => {
+test("waitForRun finds a late-created run and times out cleanly", async () => {
+  const id = uid(60);
+  const waiting = waitForRun(id, { timeoutMs: 2000, pollMs: 10 });
+  setTimeout(() => {
+    const run = createRun(id);
+    pushRunEvent(run, { delta: "late" });
+  }, 30);
+  const run = await waiting;
+  assert.equal(run?.id, id);
+  assert.equal(
+    await waitForRun(uid(61), { timeoutMs: 30, pollMs: 10 }),
+    undefined,
+  );
+});
+
+test("events route: unknown run gets a retryable 404, never a terminal Failed SSE", async (t) => {
+  process.env.NEXUS_RUN_WAIT_MS = "20";
+  t.after(() => delete process.env.NEXUS_RUN_WAIT_MS);
   const res = fakeRes();
   await eventsRoute(fakeReq({ id: "missing-run" }), res);
+  assert.equal(res.statusCode, 404);
+  assert.equal(res.body.error, "Run not found");
+  assert.equal(res.written.join(""), "");
+});
+
+test("events route waits for a run created after subscribing (big-task race)", async (t) => {
+  process.env.NEXUS_RUN_WAIT_MS = "3000";
+  t.after(() => delete process.env.NEXUS_RUN_WAIT_MS);
+  const id = uid(62);
+  const res = fakeRes();
+  const pending = eventsRoute(fakeReq({ id }), res);
+  setTimeout(() => {
+    const run = createRun(id);
+    pushRunEvent(run, { delta: "arrived" });
+    pushRunEvent(run, { done: true, usage: { total_tokens: 1 } });
+  }, 40);
+  await pending;
   const out = res.written.join("");
-  assert.match(out, /retry: 15000/);
-  assert.match(out, /"Failed"/);
-  assert.match(out, /Run not found/);
+  assert.match(out, /"status":"Completed","text":"arrived"/);
+  assert.equal(res.ended, true);
 });
 
 test("a chat turn keeps completing after the client disconnects", async (t) => {
@@ -208,9 +242,17 @@ test("client wiring: runId, remote flip, resume poller, server cancel", () => {
   assert.match(nexus, /async function resumeActiveRun\(\)/);
   assert.match(nexus, /"\/api\/runs\/" \+ encodeURIComponent\(id\) \+ "\/cancel"/);
   assert.match(nexus, /snap\.awaitingApproval/);
+  // Live-run guard: the shell's background events subscription is
+  // answered locally while this page owns the run, so it can never
+  // lock a still-running big task into Failed.
+  assert.match(nexus, /localLiveRuns/);
+  assert.match(nexus, /trackLocalRun\(id\)/);
+  assert.match(nexus, /settleLocalRun\(id, liveOutcome\)/);
+  assert.match(nexus, /localRunEventsResponse/);
+  assert.match(nexus, /missingPolls >= 24/);
   const chatSrc = fs.readFileSync("src/pages/api/guest/chat.js", "utf8");
   assert.match(chatSrc, /pushRunEvent\(run, event\)/);
   assert.match(chatSrc, /if \(run\) return;/);
   const sw = fs.readFileSync("public/sw.js", "utf8");
-  assert.match(sw, /nexus-shell-v32-zipcommit/);
+  assert.match(sw, /nexus-shell-v33-bigruns/);
 });

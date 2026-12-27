@@ -4,25 +4,38 @@ import {
   getRun,
   runLabel,
   nextRunEvents,
+  waitForRun,
 } from "../../../../lib/runs.mjs";
 export const config = { api: { bodyParser: false }, maxDuration: 60 };
-// Unknown/expired runs keep the stub this route always answered with:
-// the shell treats it as a terminal Failed event and stops retrying.
-const NOT_FOUND =
-  'retry: 15000\n\ndata: {"status":"Failed","text":"Run not found. Retry this task."}\n\n';
+// Unknown runs are NOT terminal: the shell subscribes before the chat
+// POST has created the run (big tasks prepare attachments first), and
+// the run may also live on another warm instance (in-memory store).
+// Wait briefly for the run to appear, then answer a plain 404 so the
+// shell falls back to snapshot polling with its own grace window
+// instead of locking the run into a bogus Failed state.
+const runWaitMs = () => {
+  const parsed = Number(process.env.NEXUS_RUN_WAIT_MS);
+  return Number.isFinite(parsed)
+    ? Math.min(30000, Math.max(0, parsed))
+    : 15000;
+};
 export default async function handler(req, res) {
   if (!allowed(req, res)) return;
   if (invalid(req, res, "GET")) return;
   return handle(req, res, 0, () => streamRun(req, res));
 }
 async function streamRun(req, res) {
+  const startedAt = Date.now();
   const id = typeof req.query?.id === "string" ? req.query.id : "";
-  const run = getRun(id);
+  let run = getRun(id);
+  if (!run)
+    run = await waitForRun(id, {
+      timeoutMs: runWaitMs(),
+      shouldContinue: () => !req.aborted && !res.destroyed,
+    });
   if (!run) {
     if (req.aborted || res.destroyed) return;
-    res.setHeader("Content-Type", "text/event-stream; charset=utf-8");
-    res.end(NOT_FOUND);
-    return;
+    return res.status(404).json({ error: "Run not found" });
   }
   res.setHeader("Content-Type", "text/event-stream; charset=utf-8");
   res.setHeader("Cache-Control", "no-store");
@@ -44,7 +57,7 @@ async function streamRun(req, res) {
     ...(run.usage ? { usage: run.usage } : {}),
   });
   let afterSeq = run.seq;
-  const deadline = Date.now() + 50000; // shell reconnects and re-snapshots
+  const deadline = startedAt + 50000; // shell reconnects and re-snapshots
   while (
     !closed &&
     !res.destroyed &&

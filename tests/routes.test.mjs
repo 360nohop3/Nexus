@@ -142,11 +142,13 @@ test("access and Arena mapping", () => {
   failure(r, 500);
   assert.equal(r.statusCode, 502);
 });
-test("terminal SSE and metrics/session opt in", async () => {
+test("unknown-run SSE is a retryable 404 (never terminal Failed) and metrics/session opt in", async () => {
   const method = "GET";
+  process.env.NEXUS_RUN_WAIT_MS = "20";
   const r = await call(events, { method });
-  assert.match(r.data, /retry: 15000/);
-  assert.match(r.data, /"Failed"/);
+  delete process.env.NEXUS_RUN_WAIT_MS;
+  assert.equal(r.statusCode, 404);
+  assert.equal(r.data.error, "Run not found");
   process.env.NEXUS_METRICS = "1";
   assert.equal((await call(session, { method })).data.metrics, true);
   assert.equal((await call(metrics, { data: "{}" })).statusCode, 400);

@@ -138,6 +138,86 @@ function apiFetch(url, opts = {}) {
   }
   return fetch(url, { ...opts, credentials: "same-origin", headers });
 }
+/* Live-run guard: the shell subscribes to /api/runs/<id>/events the
+   moment a run is marked remote — before the chat POST has created
+   the server run (big attachments are prepared first) — and a
+   momentary "not found" there used to lock the run into a terminal
+   Failed state that later completion updates could not undo. While
+   this page itself owns the run (window.nexusChat below), answer the
+   events subscription locally with the direct stream's outcome, so
+   the background subscription can never kill or confuse a live run.
+   After a reload (no local owner) the real endpoint is used. */
+const localLiveRuns = new Map();
+function trackLocalRun(id) {
+  if (typeof id !== "string" || !id) return;
+  let resolve;
+  const done = new Promise((r) => {
+    resolve = r;
+  });
+  localLiveRuns.set(id, { done, resolve });
+  setTimeout(
+    () =>
+      settleLocalRun(id, {
+        status: "Failed",
+        text: "This run took too long and was marked timed out.",
+      }),
+    16 * 60 * 1000,
+  );
+}
+function settleLocalRun(id, outcome) {
+  const rec = localLiveRuns.get(id);
+  if (!rec) return;
+  localLiveRuns.delete(id);
+  rec.resolve(outcome || { status: "Failed", text: "Something went wrong." });
+}
+async function localRunEventsResponse(rec, signal) {
+  const aborted = () =>
+    signal?.reason || new DOMException("Aborted", "AbortError");
+  const outcome = await new Promise((resolve, reject) => {
+    if (signal?.aborted) return reject(aborted());
+    const onAbort = () => reject(aborted());
+    signal?.addEventListener?.("abort", onAbort, { once: true });
+    rec.done.then((v) => {
+      signal?.removeEventListener?.("abort", onAbort);
+      resolve(v);
+    });
+  });
+  // The direct caller applies its Completed patch as soon as
+  // nexusChat returns; give it a head start so this subscription
+  // never lands the terminal state first.
+  await new Promise((r) => setTimeout(r, 120));
+  if (signal?.aborted) throw aborted();
+  return new Response(
+    `data: ${JSON.stringify({
+      status: outcome.status || "Completed",
+      text: outcome.text || "",
+    })}\n\n`,
+    {
+      headers: {
+        "Content-Type": "text/event-stream; charset=utf-8",
+        "Cache-Control": "no-store",
+      },
+    },
+  );
+}
+const nativeFetch = window.fetch.bind(window);
+window.fetch = (input, init) => {
+  try {
+    const rawUrl = typeof input === "string" ? input : input?.url || "";
+    const url = new URL(rawUrl, window.location.href);
+    const method = String(
+      init?.method || input?.method || "GET",
+    ).toUpperCase();
+    const m =
+      url.origin === window.location.origin && method === "GET"
+        ? url.pathname.match(/^\/api\/runs\/([^/]+)\/events$/)
+        : null;
+    const rec = m ? localLiveRuns.get(decodeURIComponent(m[1])) : null;
+    if (rec)
+      return localRunEventsResponse(rec, init?.signal || input?.signal);
+  } catch {}
+  return nativeFetch(input, init);
+};
 let accessKeyPrompt = null;
 function promptAccessKey() {
   if (accessKeyPrompt) return accessKeyPrompt;
@@ -767,6 +847,7 @@ async function resumeActiveRun() {
     const panelNames = () =>
       new Set([...panel.querySelectorAll("a[download]")].map((a) => a.download));
     const deadline = Date.now() + 900000;
+    let missingPolls = 0;
     while (Date.now() < deadline) {
       let snap = null,
         status = 0;
@@ -783,9 +864,17 @@ async function resumeActiveRun() {
         if (r.ok) snap = await r.json();
       } catch {}
       if (status === 404) {
-        clearActiveRun(rec.id); // instance lost the run; shell marks it Failed itself
-        return;
+        // The run may live on another warm instance (the server store
+        // is in-memory); give the snapshot about a minute of retries
+        // before giving up on it.
+        if (++missingPolls >= 24) {
+          clearActiveRun(rec.id);
+          return;
+        }
+        await new Promise((r) => setTimeout(r, 2500));
+        continue;
       }
+      missingPolls = 0;
       if (!snap) {
         await new Promise((r) => setTimeout(r, 2500));
         continue;
@@ -868,6 +957,8 @@ window.nexusLocalZip = async (chat,files,get,prompt,hadZip) => {
 window.nexusChat = async (id, update, body) => {
   const controller = new AbortController();
   nexusRuns.set(id, controller);
+  trackLocalRun(id);
+  let liveOutcome = { status: "Failed", text: "Something went wrong." };
   const {localChat:chat,localFiles,hadZip}=body;
   delete body.localChat; delete body.localFiles; delete body.hadZip;
   const state=contexts.get(chat)||{chat,outputs:new Map()};
@@ -1077,6 +1168,7 @@ window.nexusChat = async (id, update, body) => {
     const finalText = await applyZipEdits(text, state, source);
     feed?.finish("Response ready.");
     if (finalText !== text) update(id, { text: finalText });
+    liveOutcome = { status: "Completed", text: finalText };
     remember(state);
     clearActiveRun(id);
     return { ...result, text: finalText };
@@ -1088,9 +1180,13 @@ window.nexusChat = async (id, update, body) => {
       error.name === "TimeoutError"
         ? "The model took too long to respond and the request timed out. Nothing after the last step above completed \u2014 please try again."
         : String(error.message || "Something went wrong.");
+    liveOutcome = stopped
+      ? { status: "Failed", text: "Stopped." }
+      : { status: "Failed", text: reason };
     feed?.endRun(stopped ? "stopped" : "failed", stopped ? "" : reason);
     throw stopped || error.name !== "TimeoutError" ? error : new Error(reason);
   } finally {
+    settleLocalRun(id, liveOutcome);
     if (statusRecord) {
       clearInterval(statusRecord.timer);
       statusRecord.timer = null;
