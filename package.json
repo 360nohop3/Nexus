@@ -16,7 +16,8 @@
     "postinstall": "node scripts/postinstall.mjs",
     "deliver": "node scripts/deliver.mjs",
     "sw:bump": "node scripts/sw-bump.mjs",
-    "sw:check": "node scripts/sw-bump.mjs --check"
+    "sw:check": "node scripts/sw-bump.mjs --check",
+    "eval:dry": "node evals/prompt-fixtures.mjs"
   },
   "dependencies": {
     "@cantoo/pdf-lib": "^2.11.1",
