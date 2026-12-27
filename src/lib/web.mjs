@@ -1,6 +1,6 @@
 import { lookup } from "node:dns/promises";
-import { get as https } from "node:https";
-import { get as http } from "node:http";
+import { get as httpsGet, request as httpsRequest } from "node:https";
+import { get as httpGet, request as httpRequest } from "node:http";
 import ipaddr from "ipaddr.js";
 import { load } from "cheerio";
 import { request, retry, tool, string } from "./core.mjs";
@@ -49,9 +49,18 @@ export function direct(raw) {
 export async function download(
   raw,
   resolve = lookup,
-  { maxBytes = MAX_FILE_BYTES, timeoutMs = 60000, transport } = {},
+  {
+    maxBytes = MAX_FILE_BYTES,
+    timeoutMs = 60000,
+    transport,
+    method = "GET",
+    headers = {},
+    body,
+  } = {},
 ) {
   const signal = AbortSignal.timeout(timeoutMs);
+  let verb = String(method || "GET").toUpperCase();
+  let payload = body;
   for (let n = 0; n < 5; n++) {
     let u;
     try {
@@ -79,18 +88,42 @@ export async function download(
     ]);
     if (!ips.length || ips.some((i) => !publicAddress(i.address)))
       fail("Blocked private address.");
+    const hdrs = { "Accept-Encoding": "identity", ...headers };
+    if (
+      payload != null &&
+      !Object.keys(hdrs).some((k) => k.toLowerCase() === "content-type")
+    )
+      hdrs["Content-Type"] = "application/json";
+    // TransferNow's storage hosts reject downloads without this Referer
+    // (its documented download flow sends the header explicitly).
+    if (
+      /(^|\.)transfernow\.(net|com)$/i.test(u.hostname) &&
+      !Object.keys(hdrs).some((k) => k.toLowerCase() === "referer")
+    )
+      hdrs.Referer = "https://www.transfernow.net/";
     const r = await retry(
       () =>
         new Promise((ok, bad) => {
-          const req = (transport || (u.protocol === "https:" ? https : http))(
+          const useRequest = verb !== "GET" || payload != null;
+          const send =
+            transport ||
+            (u.protocol === "https:"
+              ? useRequest
+                ? httpsRequest
+                : httpsGet
+              : useRequest
+                ? httpRequest
+                : httpGet);
+          const req = send(
             u,
             {
+              method: verb,
               signal,
               agent: false,
               family: 4,
               autoSelectFamily: false,
               lookup: (_, opts, cb) => cb(null, ips[0].address, 4),
-              headers: { "Accept-Encoding": "identity" },
+              headers: hdrs,
             },
             (res) => {
               if (res.statusCode >= 500 || res.statusCode === 429) {
@@ -100,10 +133,19 @@ export async function download(
             },
           );
           req.on("error", bad);
+          if (useRequest) {
+            try {
+              req.end?.(payload);
+            } catch {
+              /* streamed bodies are not expected here */
+            }
+          }
         }),
     );
     if (r.statusCode >= 300 && r.statusCode < 400 && r.headers.location) {
       r.destroy();
+      verb = "GET";
+      payload = undefined;
       raw = new URL(r.headers.location, u).href;
       continue;
     }
@@ -263,6 +305,256 @@ export function transfernowCandidates(html, baseUrl) {
     .sort((a, b) => rank(a) - rank(b))
     .slice(0, 12);
 }
+export function transfernowTransferId(raw) {
+  try {
+    const u = new URL(raw);
+    const fromPath = u.pathname.match(/\/dl\/([A-Za-z0-9]+)/)?.[1];
+    if (fromPath) return fromPath;
+    const utm = u.searchParams.get("utm_source");
+    if (utm && /^[A-Za-z0-9]+$/.test(utm)) return utm;
+  } catch {
+    /* fall through to raw-text scan */
+  }
+  return (
+    String(raw || "").match(/[?&]utm_source=([A-Za-z0-9]+)/)?.[1] || null
+  );
+}
+function transfernowJsonArrays(text, key) {
+  const out = [];
+  const needle = `"${key}"`;
+  let from = 0;
+  while (from < text.length) {
+    const i = text.indexOf(needle, from);
+    if (i < 0) break;
+    const j = text.indexOf("[", i + needle.length);
+    if (j < 0 || j - i > 48) {
+      from = i + needle.length;
+      continue;
+    }
+    let depth = 0;
+    let inStr = false;
+    let esc = false;
+    let k = j;
+    for (; k < text.length; k++) {
+      const ch = text[k];
+      if (esc) {
+        esc = false;
+        continue;
+      }
+      if (ch === "\\") {
+        esc = true;
+        continue;
+      }
+      if (ch === '"') {
+        inStr = !inStr;
+        continue;
+      }
+      if (inStr) continue;
+      if (ch === "[") depth++;
+      else if (ch === "]" && --depth === 0) {
+        k++;
+        break;
+      }
+    }
+    if (depth === 0) out.push(text.slice(j + 1, k - 1));
+    from = Math.max(k, i + needle.length);
+  }
+  return out;
+}
+function transfernowTopLevelObjects(body) {
+  const objs = [];
+  let depth = 0;
+  let inStr = false;
+  let esc = false;
+  let start = -1;
+  for (let k = 0; k < body.length; k++) {
+    const ch = body[k];
+    if (esc) {
+      esc = false;
+      continue;
+    }
+    if (ch === "\\") {
+      esc = true;
+      continue;
+    }
+    if (ch === '"') {
+      inStr = !inStr;
+      continue;
+    }
+    if (inStr) continue;
+    if (ch === "{") {
+      if (depth === 0) start = k;
+      depth++;
+    } else if (ch === "}") {
+      depth--;
+      if (depth === 0 && start >= 0) {
+        objs.push(body.slice(start, k + 1));
+        start = -1;
+      }
+    }
+  }
+  return objs;
+}
+export function transfernowFileIds(html, transferId = "") {
+  const decoded = String(html || "")
+    .replaceAll("\\/", "/")
+    .replaceAll("\\u0026", "&");
+  const found = [];
+  const seen = new Set();
+  const usable = (id) => /^[A-Za-z0-9_-]{5,64}$/.test(id);
+  const push = (id, zipBonus) => {
+    if (!id || id === transferId || seen.has(id)) return;
+    seen.add(id);
+    found.push({ id, zipBonus });
+  };
+  for (const key of ["files", "fileList", "file_list"]) {
+    for (const body of transfernowJsonArrays(decoded, key)) {
+      for (const obj of transfernowTopLevelObjects(body)) {
+        const id = obj.match(/"(?:id|fileId)"\s*:\s*"([^"]+)"/)?.[1];
+        if (!id || !usable(id)) continue;
+        const name =
+          obj.match(/"(?:name|fileName)"\s*:\s*"([^"]+)"/)?.[1] || "";
+        if (!name && !/"size"\s*:\s*\d+/.test(obj)) continue;
+        push(id, /\.zip(?:[?#]|$)/i.test(name));
+      }
+    }
+  }
+  for (const m of decoded.matchAll(/"fileId"\s*:\s*"([^"]+)"/g))
+    if (usable(m[1])) push(m[1], false);
+  if (!found.length) {
+    // Fallback: the id nearest a ".zip" file name in the flight data.
+    const ids = [
+      ...decoded.matchAll(/"(?:id|fileId)"\s*:\s*"([^"]+)"/g),
+    ].filter((m) => usable(m[1]));
+    for (const m of decoded.matchAll(
+      /"(?:name|fileName)"\s*:\s*"([^"]+\.zip)"/gi,
+    )) {
+      let best = null;
+      for (const im of ids) {
+        const d = Math.abs(im.index - m.index);
+        if (d < 600 && (!best || d < best.d)) best = { id: im[1], d };
+      }
+      if (best) push(best.id, true);
+    }
+  }
+  found.sort((a, b) => Number(b.zipBonus) - Number(a.zipBonus));
+  return found.slice(0, 4).map((f) => f.id);
+}
+function transfernowUrlFromJson(data, depth = 0) {
+  if (!data || typeof data !== "object" || depth > 3) return null;
+  for (const key of ["url", "downloadUrl", "fileUrl", "directUrl", "signedUrl"]) {
+    const v = data[key];
+    if (typeof v === "string" && /^https?:\/\/[^\s"']+/i.test(v)) return v;
+  }
+  if (depth > 0) {
+    for (const v of Object.values(data)) {
+      if (typeof v !== "object") continue;
+      const hit = transfernowUrlFromJson(v, depth + 1);
+      if (hit) return hit;
+    }
+    return null;
+  }
+  // Top level: only accept nested URLs that look like storage downloads,
+  // so page furniture (logos, avatars) in a transfer payload never wins.
+  for (const v of Object.values(data)) {
+    if (typeof v !== "object") continue;
+    const hit = transfernowUrlFromJson(v, depth + 1);
+    if (hit && /transfernow|storage|\.zip(?:[?#]|$)/i.test(hit)) return hit;
+  }
+  return null;
+}
+const zipLikeFile = (file) =>
+  !!file?.buffer?.length &&
+  ((file.buffer[0] === 0x50 && file.buffer[1] === 0x4b) ||
+    /zip|octet-stream/i.test(file.type || "") ||
+    /\.zip(?:[?#]|$)/i.test(file.name || file.url || ""));
+// The landing page only renders metadata; its Download button calls the
+// site's internal v2 API (same shape as the public v1 API) to mint a
+// signed storage URL. Probe the per-file mint, the transfer lookup, the
+// download-redirect route, and signer-style POSTs, in that order. A probe
+// that ends up holding the file bytes returns them directly.
+async function transfernowInitiate(fetchFile, origin, transferId, fileIds) {
+  const tried = new Set();
+  const probe = async (url, opts = {}) => {
+    const key = `${opts.method || "GET"} ${url}`;
+    if (tried.has(key)) return null;
+    tried.add(key);
+    let file;
+    try {
+      file = await fetchFile(url, {
+        timeoutMs: 15000,
+        maxBytes: 2_000_000,
+        ...opts,
+      });
+    } catch {
+      return null;
+    }
+    if (!file?.buffer?.length) return null;
+    if (zipLikeFile(file)) return { file };
+    let data = null;
+    try {
+      data = JSON.parse(file.buffer.toString("utf8"));
+    } catch {
+      return null;
+    }
+    const minted = transfernowUrlFromJson(data);
+    if (!minted) return { data };
+    try {
+      const stored = await fetchFile(minted, {
+        headers: { Referer: "https://www.transfernow.net/" },
+      });
+      if (zipLikeFile(stored)) return { file: stored };
+    } catch {
+      /* fall back to queueing the minted URL */
+    }
+    return { url: minted };
+  };
+  const enc = encodeURIComponent;
+  const ids = fileIds.slice(0, 2);
+  for (const fid of ids) {
+    const hit = await probe(
+      `${origin}/api/transfer/v2/transfers/${enc(transferId)}/files/${enc(fid)}`,
+    );
+    if (hit?.file || hit?.url) return hit;
+  }
+  const transferHit = await probe(
+    `${origin}/api/transfer/v2/transfers/${enc(transferId)}`,
+  );
+  if (transferHit?.file || transferHit?.url) return transferHit;
+  if (transferHit?.data) {
+    const extra = transfernowFileIds(
+      JSON.stringify(transferHit.data),
+      transferId,
+    ).filter((id) => !ids.includes(id));
+    for (const fid of extra.slice(0, 2)) {
+      const hit = await probe(
+        `${origin}/api/transfer/v2/transfers/${enc(transferId)}/files/${enc(fid)}`,
+      );
+      if (hit?.file || hit?.url) return hit;
+    }
+  }
+  for (const fid of ids) {
+    const hit = await probe(
+      `${origin}/api/transfer/v2/transfers/${enc(transferId)}/files/${enc(fid)}/download`,
+    );
+    if (hit?.file || hit?.url) return hit;
+  }
+  if (ids[0]) {
+    for (const path of [
+      `/api/transfer/v2/transfers/${enc(transferId)}/files/${enc(ids[0])}/download`,
+      `/signer/v2/transfers/${enc(transferId)}/files/${enc(ids[0])}/download`,
+      `/signer/v2/transfers/${enc(transferId)}/files/${enc(ids[0])}`,
+    ]) {
+      const hit = await probe(`${origin}${path}`, {
+        method: "POST",
+        body: "{}",
+        headers: { "Content-Type": "application/json" },
+      });
+      if (hit?.file || hit?.url) return hit;
+    }
+  }
+  return null;
+}
 export function loginProtectedPage(html) {
   const $ = load(html);
   const pageText = $("body").text().slice(0, 16000);
@@ -316,7 +608,10 @@ export function driveConfirmationCandidates(html, baseUrl) {
   });
   return [...new Set(output)].slice(0, 3);
 }
-export async function resolveSharedFile(raw, fetchFile = download) {
+export async function resolveSharedFile(
+  raw,
+  fetchFile = (url, opts) => download(url, lookup, opts),
+) {
   const start = new URL(direct(raw));
   const cacheKey = start.href;
   const cached = archiveCache.get(cacheKey);
@@ -325,6 +620,7 @@ export async function resolveSharedFile(raw, fetchFile = download) {
   const drive = isDrive(start.hostname);
   const queue = [start.href], visited = new Set();
   let lastError;
+  let sawTransferNowLanding = false;
   while (queue.length && visited.size < (drive ? 4 : 13)) {
     const url = queue.shift();
     if (visited.has(url)) continue;
@@ -359,13 +655,31 @@ export async function resolveSharedFile(raw, fetchFile = download) {
         return driveTarget(target) && target.searchParams.has("confirm");
       }));
     } else if (url === start.href) {
-      const extra = isTransferNow(start.hostname)
-        ? transfernowCandidates(html, base)
-        : [];
+      let extra = [];
+      if (isTransferNow(start.hostname)) {
+        sawTransferNowLanding = true;
+        extra = transfernowCandidates(html, base);
+        const transferId =
+          transfernowTransferId(base) || transfernowTransferId(start.href);
+        if (transferId) {
+          const hit = await transfernowInitiate(
+            fetchFile,
+            new URL(base).origin,
+            transferId,
+            transfernowFileIds(html, transferId),
+          );
+          if (hit?.file) return rememberDownload(cacheKey, hit.file);
+          if (hit?.url) queue.push(hit.url);
+        }
+      }
       queue.push(...extra, ...sharingCandidates(html, base));
     }
   }
   if (drive) throw zipFailure(lastError);
+  if (sawTransferNowLanding)
+    fail(
+      "TransferNow's download button needs an interactive browser session, so the file bytes could not be fetched from this link alone. Open the link in your browser, download the ZIP, and upload it here instead — then it can be unpacked, edited, and committed.",
+    );
   fail("Could not resolve this sharing page to a direct public file URL. Provide a direct download link or upload the file.");
 }
 

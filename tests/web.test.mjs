@@ -1,7 +1,7 @@
 import { zipSync } from "fflate";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { publicAddress, download, readable, search, sharingCandidates, loginProtectedPage, driveConfirmationCandidates, resolveSharedFile, transfernowCandidates } from "../src/lib/web.mjs";
+import { publicAddress, download, readable, search, sharingCandidates, loginProtectedPage, driveConfirmationCandidates, resolveSharedFile, transfernowCandidates, transfernowTransferId, transfernowFileIds } from "../src/lib/web.mjs";
 test("private addresses and mixed DNS", async () => {
   for (const a of [
     "127.0.0.1",
@@ -163,4 +163,82 @@ test("transfernow not-found page yields a clear expired-link message", async () 
     resolveSharedFile("https://www.transfernow.net/dl/expired123", fetchFile),
     /expired \(free links last 7 days\)/,
   );
+});
+test("transfernow transfer id comes from /dl/ path or utm_source", () => {
+  assert.equal(transfernowTransferId("https://www.transfernow.net/dl/20261227Q8GqTIbq"), "20261227Q8GqTIbq");
+  assert.equal(transfernowTransferId("https://www.transfernow.net/en/c1d?utm_source=20261227Q8GqTIbq"), "20261227Q8GqTIbq");
+  assert.equal(transfernowTransferId("https://www.transfernow.net/en"), null);
+});
+test("transfernow file ids are read from landing flight data, zip first", () => {
+  const html = `<script id="__NEXT_DATA__" type="application/json">{"props":{"pageProps":{"transfer":{"id":"20261227Q8GqTIbq","files":[{"id":"note1111x","name":"notes.txt","size":42},{"multipartUpload":{"uploadId":"2~abc"},"size":12400000,"name":"Nexus-arena.zip","id":"zip22222x"}]}}}}</script>`;
+  assert.deepEqual(transfernowFileIds(html, "20261227Q8GqTIbq"), ["zip22222x", "note1111x"]);
+});
+test("transfernow resolver mints a storage URL via the internal API and sends Referer", async () => {
+  const good = Buffer.from(zipSync({ "readme.txt": Buffer.from("ok") }));
+  const tid = "20261227Q8GqTIbq";
+  const landing = `<script type="application/json">{"props":{"pageProps":{"files":[{"id":"zip22222x","name":"Nexus-arena.zip","size":12400000}]}}}</script><h1>File is ready</h1>`;
+  const storage = "https://storage-prod-eu-west-1-a.transfernow.net/files/2026-12-27%2Fhash%2F20261227Q8GqTIbq%2Fzip22222x%2FNexus-arena.zip?bucketName=tnow-prod-eu-west-1-1&singleFile=true";
+  const seen = [];
+  const fetchFile = async (url, opts) => {
+    seen.push({ url, opts });
+    if (url === `https://www.transfernow.net/dl/${tid}`)
+      return { url, type: "text/html", name: "", buffer: Buffer.from(landing) };
+    if (url === `https://www.transfernow.net/api/transfer/v2/transfers/${tid}/files/zip22222x`)
+      return { url, type: "application/json", name: "", buffer: Buffer.from(JSON.stringify({ url: storage })) };
+    if (url === storage)
+      return { url, type: "application/zip", name: "Nexus-arena.zip", buffer: good };
+    const e = Error("unexpected " + url); e.safe = true; throw e;
+  };
+  const file = await resolveSharedFile(`https://www.transfernow.net/dl/${tid}`, fetchFile);
+  assert.deepEqual(file.buffer, good);
+  const storedCall = seen.find((s) => s.url === storage);
+  assert.equal(storedCall?.opts?.headers?.Referer, "https://www.transfernow.net/");
+});
+test("transfernow resolver accepts file bytes returned directly by a download route", async () => {
+  const good = Buffer.from(zipSync({ "a.txt": Buffer.from("hi") }));
+  const tid = "20261227Q8GqTIbqX";
+  const landing = `{"files":[{"id":"zip22222x","name":"x.zip","size":10}]}`;
+  const fetchFile = async (url) => {
+    if (url === `https://www.transfernow.net/dl/${tid}`)
+      return { url, type: "text/html", name: "", buffer: Buffer.from(landing) };
+    if (url.includes(`/files/zip22222x/download`))
+      return { url, type: "application/zip", name: "x.zip", buffer: good };
+    const e = Error("nope " + url); e.safe = true; throw e;
+  };
+  const file = await resolveSharedFile(`https://www.transfernow.net/dl/${tid}`, fetchFile);
+  assert.deepEqual(file.buffer, good);
+});
+test("transfernow resolver explains the upload fallback when minting is unreachable", async () => {
+  const tid = "20261227Q8GqTIbqY";
+  const landing = `{"files":[{"id":"zip22222x","name":"x.zip","size":10}]}`;
+  const seen = [];
+  const fetchFile = async (url) => {
+    seen.push(url);
+    if (url === `https://www.transfernow.net/dl/${tid}`)
+      return { url, type: "text/html", name: "", buffer: Buffer.from(landing) };
+    const e = Error("Shared file not found (HTTP 404)."); e.safe = true; throw e;
+  };
+  await assert.rejects(
+    resolveSharedFile(`https://www.transfernow.net/dl/${tid}`, fetchFile),
+    /interactive browser session.*upload it here instead/i,
+  );
+  assert.ok(seen.some((u) => u.includes("/api/transfer/v2/transfers/")));
+});
+test("download sends method, body and TransferNow Referer through the transport", async () => {
+  const calls = [];
+  const transport = (url, opts, receive) => {
+    const res = Readable.from([Buffer.from('{"url":"https://storage-prod-x.transfernow.net/f.zip"}')]);
+    res.statusCode = 200;
+    res.headers = { "content-type": "application/json" };
+    receive(res);
+    return { on() {}, end(body) { calls.push({ url: url.href, method: opts.method, headers: opts.headers, sentBody: body }); } };
+  };
+  const resolve = async () => [{ address: "8.8.8.8" }];
+  const out = await download("https://www.transfernow.net/api/transfer/v2/transfers/T1/files/F1/download", resolve, { transport, method: "POST", body: "{}" });
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].method, "POST");
+  assert.equal(calls[0].sentBody, "{}");
+  assert.equal(calls[0].headers["Content-Type"], "application/json");
+  assert.equal(calls[0].headers.Referer, "https://www.transfernow.net/");
+  assert.match(out.buffer.toString(), /storage-prod-x/);
 });
