@@ -61,6 +61,7 @@ export async function download(
   const signal = AbortSignal.timeout(timeoutMs);
   let verb = String(method || "GET").toUpperCase();
   let payload = body;
+  let prevHost = "";
   for (let n = 0; n < 5; n++) {
     let u;
     try {
@@ -101,6 +102,10 @@ export async function download(
       !Object.keys(hdrs).some((k) => k.toLowerCase() === "referer")
     )
       hdrs.Referer = "https://www.transfernow.net/";
+    if (prevHost && u.hostname !== prevHost)
+      for (const k of Object.keys(hdrs))
+        if (/^(cookie|authorization)$/i.test(k)) delete hdrs[k];
+    prevHost = u.hostname;
     const r = await retry(
       () =>
         new Promise((ok, bad) => {
@@ -185,6 +190,7 @@ export async function download(
     return {
       url: u.href,
       type: r.headers["content-type"] || "",
+      headers: r.headers,
       name:
         r.headers["content-disposition"]?.match(
           /filename\*?=(?:UTF-8''|"?)([^";]+)/i,
@@ -276,12 +282,23 @@ export function transfernowCandidates(html, baseUrl) {
       /* malformed untrusted candidate */
     }
   };
+  const $tn = load(html);
+  $tn("[href], [data-download-url], [data-href]").each((_, node) => {
+    for (const attr of ["href", "data-download-url", "data-href"]) {
+      const v = $tn(node).attr(attr);
+      if (v) add(v);
+    }
+  });
   const decoded = String(html)
     .replaceAll("\\/", "/")
     .replaceAll("\\u0026", "&");
   for (const m of decoded.matchAll(/https?:\/\/[^"'<>\s\\]+/gi)) add(m[0]);
   for (const m of decoded.matchAll(
     /["'](\/(?:[a-z]{2}\/)?dl\/[^"'<>\s\\]+)["']/gi,
+  ))
+    add(m[1]);
+  for (const m of decoded.matchAll(
+    /["'](\/(?:[a-z]{2}\/)?d\/start(?:\?[^"'<>\s\\]*)?)["']/gi,
   ))
     add(m[1]);
   for (const m of decoded.matchAll(
@@ -292,7 +309,7 @@ export function transfernowCandidates(html, baseUrl) {
     /(?:download(?:Url|URL|_url|_link|Now)|direct(?:Url|URL|_url)|file(?:Url|URL|_url)|signedUrl)\s*["']?\s*[:=]\s*["']([^"']{4,2048})["']/gi;
   for (const m of decoded.matchAll(fieldPattern)) add(m[1]);
   const rank = (u) =>
-    /(\/dl\/|\/download\/|download)/i.test(u)
+    /(\/dl\/|\/download\/|\/d\/start(?=[?#]|$)|download)/i.test(u)
       ? 0
       : /\.(zip|pdf|docx?|xlsx?|csv|txt|png|jpe?g|webp|mp4|mov|webm)([?#]|$)/i.test(
             u,
@@ -608,6 +625,16 @@ export function driveConfirmationCandidates(html, baseUrl) {
   });
   return [...new Set(output)].slice(0, 3);
 }
+const cookieHeader = (headers) => {
+  const raw = headers?.["set-cookie"];
+  if (!raw) return "";
+  const list = Array.isArray(raw) ? raw : [raw];
+  return list
+    .map((c) => String(c).split(";", 1)[0].trim())
+    .filter(Boolean)
+    .join("; ")
+    .slice(0, 2048);
+};
 export async function resolveSharedFile(
   raw,
   fetchFile = (url, opts) => download(url, lookup, opts),
@@ -642,10 +669,16 @@ export async function resolveSharedFile(
     const base = file.url || url;
     if (loginProtectedPage(html) || new URL(base).hostname === "accounts.google.com")
       fail("This sharing link requires a login or password. Upload the file or share a public link instead.");
-    if (isTransferNow(start.hostname) && /transfer not found/i.test(html))
-      fail(
-        "This TransferNow link shows 'Transfer not found' - it may be expired (free links last 7 days) or copied incompletely. Paste the full link exactly as shown in the address bar, or upload the ZIP file instead.",
-      );
+    if (isTransferNow(start.hostname) && /transfer not found/i.test(html)) {
+      // Only the start URL itself being "not found" is fatal. A candidate
+      // that redirects to that page (stale nav/app link) is just dead.
+      if (url === start.href)
+        fail(
+          "This TransferNow link shows 'Transfer not found' - it may be expired (free links last 7 days) or copied incompletely. Paste the full link exactly as shown in the address bar, or upload the ZIP file instead.",
+        );
+      lastError = Object.assign(Error("Transfer not found"), { safe: true });
+      continue;
+    }
     if (drive) {
       const text = load(html)("body").text();
       if (/too many users|download quota|quota exceeded/i.test(text)) throw zipFailure({status:429});
@@ -659,6 +692,32 @@ export async function resolveSharedFile(
       if (isTransferNow(start.hostname)) {
         sawTransferNowLanding = true;
         extra = transfernowCandidates(html, base);
+        const startLink = extra.find((u) => /\/d\/start(?:[?#]|$)/i.test(u));
+        if (startLink) {
+          // The landing's own Download button is session-bound (a bare
+          // stateless fetch of it lands on "Transfer not found"), so
+          // replay it like a browser: landing Referer + landing cookies.
+          const cookie = cookieHeader(file.headers);
+          try {
+            const dl = await fetchFile(startLink, {
+              headers: {
+                Referer: base,
+                ...(cookie ? { Cookie: cookie } : {}),
+              },
+            });
+            if (dl && !/^(text\/html|application\/xhtml\+xml)/i.test(dl.type || ""))
+              return rememberDownload(cacheKey, dl);
+            if (dl?.buffer) {
+              const dlHtml = dl.buffer.toString("utf8");
+              extra.push(
+                ...transfernowCandidates(dlHtml, dl.url || startLink),
+                ...sharingCandidates(dlHtml, dl.url || startLink),
+              );
+            }
+          } catch {
+            /* fall through to minting probes + queued candidates */
+          }
+        }
         const transferId =
           transfernowTransferId(base) || transfernowTransferId(start.href);
         if (transferId) {
