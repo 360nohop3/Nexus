@@ -90,7 +90,10 @@ test("the widget protocol offers the same two choices", () => {
   const text = widgetPrompt();
   assert.match(text, /institutional/);
   assert.match(text, /surface: dark \(default/);
-  assert.match(text, /no dashboard, flowchart, architecture, sortable-table, calculator or simulation widget/);
+  assert.match(text, /no dashboard, flowchart, architecture, reactive-calculator or simulation widget/);
+  // the tables are sortable now, so the protocol must not deny it
+  assert.ok(!/sortable-table/.test(text), "sheet and compare sort for real; do not call them static");
+  assert.match(text, /kind "hbar"/, "the horizontal bar is offered to the model");
   // the cheat-sheet is generated from the catalogue, so it cannot go stale
   assert.match(text, /palette: premium \(default/);
 });

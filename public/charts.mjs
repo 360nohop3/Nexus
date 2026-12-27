@@ -11,7 +11,7 @@
 export const CHART_KINDS = [
   "line", "bar", "pie", "histogram", "scatter", "box", "area", "donut",
   "bubble", "heatmap", "radar", "waterfall", "funnel", "gantt", "treemap",
-  "sunburst", "pareto", "candlestick", "stackedBar", "violin",
+  "sunburst", "pareto", "candlestick", "stackedBar", "violin", "hbar",
 ];
 
 export const KIND_LABEL = {
@@ -19,13 +19,15 @@ export const KIND_LABEL = {
   box: "Box plot", area: "Area", donut: "Donut", bubble: "Bubble", heatmap: "Heatmap",
   radar: "Radar", waterfall: "Waterfall", funnel: "Funnel", gantt: "Gantt",
   treemap: "Treemap", sunburst: "Sunburst", pareto: "Pareto", candlestick: "Candlestick",
-  stackedBar: "Stacked bar", violin: "Violin",
+  stackedBar: "Stacked bar", violin: "Violin", hbar: "Horizontal bar",
 };
 
 // Everything a model is likely to write, folded onto the canonical kind.
 const ALIASES = {
   line: "line", lines: "line", spline: "line", linechart: "line", curve: "line", graph: "line",
   bar: "bar", bars: "bar", column: "bar", columns: "bar", barchart: "bar", columnchart: "bar",
+  hbar: "hbar", barh: "hbar", horizontalbar: "hbar", horizontalbars: "hbar", horizontalbarchart: "hbar",
+  ranks: "hbar", ranking: "hbar", topranked: "hbar", leaderboard: "hbar",
   stackedbar: "stackedBar", stacked: "stackedBar", stack: "stackedBar", stackedcolumn: "stackedBar",
   stackedcolumns: "stackedBar", stackedbarchart: "stackedBar",
   pie: "pie", piechart: "pie", doughnutpie: "pie",
@@ -682,6 +684,81 @@ function drawBar(ctx, { stacked = false } = {}) {
   });
 }
 
+/* Horizontal bars: the shape for long category names (companies, pages, people,
+   error messages) and for a ranking, where the eye wants the list read top-down
+   at its real width. Rows are sorted longest first so the ranking is the
+   picture, the label is trimmed to the gutter with the whole string in the
+   tooltip, and several series become a stacked bar per row. */
+function drawHBar(ctx) {
+  const series = ctx.series;
+  const k = ctx.k || 1;
+  const rows = ctx.cats.map((name, i) => ({
+    name: String(name == null ? i + 1 : name),
+    i,
+    values: series.map((item) => (Number.isFinite(item.values[i]) ? item.values[i] : 0)),
+  }));
+  const total = (row) => row.values.reduce((sum, v) => sum + v, 0);
+  const stacked = series.length > 1;
+  rows.sort((a, b) => (stacked ? total(b) - total(a) : b.values[0] - a.values[0]) || a.i - b.i);
+  const longest = rows.reduce((n, row) => Math.max(n, row.name.length), 0);
+  const gutter = clamp(Math.round(longest * 5.7 * k), Math.round(64 * k), Math.round(ctx.width * 0.44));
+  const fr = frame(ctx, { left: gutter, right: Math.round(30 * k), top: 12, bottom: 28 });
+  const max = Math.max(1, ...rows.map((row) => (stacked ? total(row) : row.values[0])));
+  const min = Math.min(0, ...rows.flatMap((row) => (stacked ? [0] : row.values)));
+  const span = max - min || 1;
+  for (const t of ticks(min, max, 4)) {
+    const x = fr.pad.l + ((t - min) / span) * fr.plotW;
+    ctx.plot.append(svg(ctx.doc, "line", {
+      x1: r(x), y1: fr.pad.t, x2: r(x), y2: fr.floor,
+      style: `stroke:var(--nxc-grid,rgba(255,255,255,.17));stroke-width:1;stroke-dasharray:3 6`,
+    }));
+    ctx.plot.append(label(ctx, x, ctx.height - 9, fmt(t), { size: 10.5 }));
+  }
+  const rowH = fr.plotH / Math.max(1, rows.length);
+  const barH = Math.max(3, Math.min(rowH * (stacked ? 0.6 : 0.56), 22 * k));
+  const zeroX = fr.pad.l + ((0 - min) / span) * fr.plotW;
+  const chars = Math.max(4, Math.floor((gutter - 10) / (5.7 * k)));
+  rows.forEach((row, pos) => {
+    const y = fr.pad.t + rowH * (pos + 0.5);
+    ctx.plot.append(label(ctx, fr.pad.l - 8, y + 3.6, short(row.name, chars), { anchor: "end", size: 10.5 }));
+    if (stacked) {
+      let acc = 0;
+      row.values.forEach((value, si) => {
+        if (!value) return;
+        const x0 = fr.pad.l + ((acc - min) / span) * fr.plotW;
+        const x1 = fr.pad.l + ((acc + value - min) / span) * fr.plotW;
+        const colour = ctx.color(si);
+        const bar = svg(ctx.doc, "rect", {
+          x: r(Math.min(x0, x1)), y: r(y - barH / 2), width: r(Math.max(1, Math.abs(x1 - x0))),
+          height: r(barH), rx: 2.5, class: "nxc-bar",
+          style: `fill:${colour};fill-opacity:.9;stroke:var(--nxc-glass);stroke-width:.8;animation-delay:${pos * 26 + si * 34}ms`,
+        });
+        ctx.plot.append(tip(ctx, bar, `${row.name} · ${series[si].name}: ${fmt(value)}`));
+        acc += value;
+      });
+      const endX = fr.pad.l + ((acc - min) / span) * fr.plotW;
+      if (gutter + fr.plotW - endX > 30 * k) {
+        ctx.plot.append(label(ctx, endX + 6, y + 3.6, fmt(acc), { size: 9.6, weight: 620, cls: "nxc-val", delay: `${pos * 26 + 120}ms` }));
+      }
+      return;
+    }
+    const value = row.values[0];
+    const x = fr.pad.l + ((value - min) / span) * fr.plotW;
+    const left = Math.min(zeroX, x);
+    const bar = svg(ctx.doc, "rect", {
+      x: r(left), y: r(y - barH / 2), width: r(Math.max(1.5, Math.abs(x - zeroX))),
+      height: r(barH), rx: 2.5, class: "nxc-bar",
+      style: `fill:${ctx.color(0)};fill-opacity:.9;stroke:var(--nxc-glass);stroke-width:.8;animation-delay:${pos * 26}ms`,
+    });
+    ctx.plot.append(tip(ctx, bar, `${row.name} · ${series[0].name}: ${fmt(value)}`));
+    if (Math.abs(x - zeroX) > 34 * k) {
+      ctx.plot.append(label(ctx, value >= 0 ? x + 6 : x - 6, y + 3.6, fmt(value), {
+        anchor: value >= 0 ? "start" : "end", size: 9.8, weight: 620, cls: "nxc-val", delay: `${pos * 26 + 120}ms`,
+      }));
+    }
+  });
+}
+
 function drawPie(ctx, { donut = false } = {}) {
   const item = ctx.series[0];
   const values = item.values.slice(0, 12);
@@ -1269,6 +1346,7 @@ const RENDERERS = {
   line: (ctx) => drawLine(ctx),
   area: (ctx) => drawLine(ctx, { area: true }),
   bar: (ctx) => drawBar(ctx),
+  hbar: (ctx) => drawHBar(ctx),
   stackedBar: (ctx) => drawBar(ctx, { stacked: true }),
   pie: (ctx) => drawPie(ctx),
   donut: (ctx) => drawPie(ctx, { donut: true }),

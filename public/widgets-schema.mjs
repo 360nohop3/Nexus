@@ -82,17 +82,17 @@ export const WIDGET_TYPES = {
   },
   chart: {
     send: false,
-    purpose: `Interactive chart. Twenty kinds: ${CHART_KINDS.map((kind) => KIND_LABEL[kind].toLowerCase()).join(", ")}. Tap expands to full screen.`,
+    purpose: `Interactive chart. ${CHART_KINDS.length} kinds: ${CHART_KINDS.map((kind) => KIND_LABEL[kind].toLowerCase()).join(", ")}. Tap expands to full screen.`,
     fields: ["title", "kind", "series", "categories", "points", "candles", "tasks", "tree", "xLabel", "yLabel", "palette", "surface", "versus", "note"],
   },
   compare: {
     send: false,
-    purpose: "Comparison table of options against criteria, with a pick action.",
+    purpose: "Comparison table of options against criteria, with a pick action. Column headers sort; cells that differ from the first column are marked.",
     fields: ["title", "columns", "rows", "note"],
   },
   sheet: {
     send: true,
-    purpose: "Mini spreadsheet: editable cells, totals, and 'send to Nexus'.",
+    purpose: "Mini spreadsheet: editable cells, sortable columns, a row filter, totals over the visible rows, and 'send to Nexus'.",
     fields: ["title", "columns", "rows", "note"],
   },
   map: {

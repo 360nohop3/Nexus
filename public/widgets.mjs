@@ -129,6 +129,18 @@ body[data-theme="day"] .nxw,.app.light .nxw{--nxw-bg:rgba(255,255,255,.6);--nxw-
 .nxw-table th{font-weight:540;color:var(--nxw-fg2);font-size:11.5px;letter-spacing:.02em}
 .nxw-table td.nxw-num{text-align:right;font-variant-numeric:tabular-nums}
 .nxw-scroll{overflow:auto;max-height:340px}
+.nxw-th-btn{font:inherit;font-size:11.5px;color:inherit;letter-spacing:.02em;background:none;border:0;padding:0;cursor:pointer;
+  display:inline-flex;align-items:center;gap:5px}
+.nxw-th-btn:hover{color:var(--nxw-fg)}
+.nxw-th-btn::after{content:"";width:0;height:0;border-left:3.5px solid transparent;border-right:3.5px solid transparent;
+  border-bottom:5px solid currentColor;opacity:0;transition:opacity .15s ease,transform .15s ease}
+.nxw-table th[data-dir] .nxw-th-btn{color:var(--nxw-fg)}
+.nxw-table th[data-dir] .nxw-th-btn::after{opacity:.7}
+.nxw-table th[data-dir="2"] .nxw-th-btn::after{transform:rotate(180deg)}
+.nxw-changed{box-shadow:inset 0 -2px 0 0 rgba(255,189,74,.5)}
+.nxw-filter{flex:1;min-width:110px;font:inherit;font-size:12px;border:1px solid var(--nxw-line);border-radius:9px;
+  padding:6px 9px;background:transparent;color:inherit}
+.nxw-empty{font-size:11.5px;color:var(--nxw-fg2);padding:8px 2px;margin:0}
 .nxw-tl{position:relative;padding-left:20px}
 .nxw-tl::before{content:"";position:absolute;left:5px;top:4px;bottom:4px;width:1px;background:var(--nxw-line)}
 .nxw-tl-item{position:relative;padding:0 0 14px}
@@ -818,83 +830,216 @@ R.chart = (spec) => {
   return card;
 };
 
+/* compare: the same table logic in read-only form. A column header sorts rows
+   (ascending → descending → as given), and any cell whose value differs from
+   the first column's value is underlined, so a two- or six-column comparison
+   shows where it actually differs instead of making the reader hunt. */
 R.compare = (spec) => {
-  const table = h("table", { class: "nxw-table" },
-    h("thead", {}, h("tr", {}, h("th", { text: "" }), spec.columns.map((column) => h("th", { text: column.name })))),
-    h("tbody", {}, spec.rows.map((row) =>
-      h("tr", {}, h("td", { text: row.label }), row.values.map((value) => h("td", { text: value }))),
-    )),
-  );
+  const columns = spec.columns;
+  const tbody = h("tbody");
+  const sort = { col: -1, dir: 0 };
+  const headRow = h("tr", {}, h("th", { text: "" }));
+  const headCells = [];
+  const number = (value) => {
+    const text = String(value ?? "").trim();
+    if (!text) return null;
+    const cleaned = text.replace(/[^0-9.eE+-]/g, "").trim();
+    if (!cleaned) return null;
+    const n = Number(cleaned);
+    return Number.isFinite(n) ? n : null;
+  };
+  const paint = () => {
+    const order = spec.rows.map((row, i) => ({ row, i }));
+    if (sort.dir) {
+      const key = sort.col;
+      order.sort((a, b) => {
+        const av = key < 0 ? a.row.label : a.row.values[key];
+        const bv = key < 0 ? b.row.label : b.row.values[key];
+        const an = number(av), bn = number(bv);
+        const cmp = an !== null && bn !== null
+          ? an - bn
+          : String(av ?? "").localeCompare(String(bv ?? ""), undefined, { numeric: true, sensitivity: "base" });
+        return (cmp || a.i - b.i) * (sort.dir === 2 ? -1 : 1);
+      });
+    }
+    headCells.forEach((th, index) => {
+      if (sort.dir && sort.col === index) th.dataset.dir = String(sort.dir);
+      else delete th.dataset.dir;
+    });
+    tbody.replaceChildren(...order.map(({ row }) => {
+      const first = String(row.values[0] ?? "").trim();
+      return h("tr", {},
+        h("td", { text: row.label }),
+        row.values.map((value) => {
+          const text = String(value ?? "");
+          const differs = text.trim() !== first;
+          return h("td", differs ? { class: "nxw-changed", text } : { text });
+        }),
+      );
+    }));
+  };
+  columns.forEach((column, index) => {
+    const button = h("button", { type: "button", class: "nxw-th-btn", text: column.name });
+    button.onclick = () => {
+      const next = sort.col === index ? (sort.dir + 1) % 3 : 1;
+      sort.dir = next;
+      sort.col = next === 0 ? -1 : index;
+      paint();
+    };
+    const th = h("th", {}, button);
+    headCells.push(th);
+    headRow.append(th);
+  });
+  paint();
   const buttons = h("div", { class: "nxw-row", style: { marginTop: "10px" } },
-    spec.columns.map((column) =>
+    columns.map((column) =>
       h("button", {
         type: "button", class: "nxw-btn", text: column.name,
         onclick: () => send(`Chose “${column.name}”${spec.title ? ` in ${spec.title}` : ""}`),
       }),
     ),
   );
-  return shell(spec, h("div", {}, h("div", { class: "nxw-scroll" }, table), buttons));
+  return shell(spec, h("div", {},
+    h("div", { class: "nxw-scroll" }, h("table", { class: "nxw-table" }, h("thead", {}, headRow), tbody)),
+    buttons,
+  ));
 };
 
 R.sheet = (spec) => {
+  const columns = spec.columns;
   const table = h("table", { class: "nxw-table" });
-  table.append(h("thead", {}, h("tr", {}, spec.columns.map((c, i) => h("th", { text: c })))));
   const tbody = h("tbody");
-  const inputs = [];
-  spec.rows.forEach((row) => {
-    const tr = h("tr");
-    spec.columns.forEach((_, colIndex) => {
-      const input = h("input", {
-        value: row[colIndex] == null ? "" : row[colIndex],
-        style: { width: "100%", border: "0", background: "transparent", color: "inherit", font: "inherit", fontSize: "12.5px" },
-      });
-      inputs.push({ input, colIndex });
-      tr.append(h("td", {}, input));
-    });
-    tbody.append(tr);
-  });
-  table.append(tbody);
-  const addRow = h("button", { type: "button", class: "nxw-btn", text: "+ Row" });
-  addRow.onclick = () => {
-    const tr = h("tr");
-    spec.columns.forEach((_, colIndex) => {
-      const input = h("input", { style: { width: "100%", border: "0", background: "transparent", color: "inherit", font: "inherit", fontSize: "12.5px" } });
-      inputs.push({ input, colIndex });
-      tr.append(h("td", {}, input));
-    });
-    tbody.append(tr);
+  const sort = { col: -1, dir: 0 };
+  const cell = (tr, col) => tr.children[col]?.querySelector("input")?.value ?? "";
+  const numeric = (value) => {
+    const text = String(value ?? "").trim();
+    if (!text) return null;
+    const cleaned = text.replace(/[^0-9.eE+-]/g, "").trim();
+    if (!cleaned) return null;               // a word is not a zero
+    const n = Number(cleaned);
+    return Number.isFinite(n) ? n : null;
   };
+  const rows = () => [...tbody.children];
+  const visible = () => rows().filter((tr) => !tr.classList.contains("nxw-hidden"));
+
   const sum = h("span", { class: "nxw-sub" });
+  const empty = h("p", { class: "nxw-empty nxw-hidden", text: "" });
+  const filter = h("input", { class: "nxw-filter", type: "search", placeholder: "Filter rows", "aria-label": "Filter rows" });
+
   const recalc = () => {
-    const totals = spec.columns.map((_, colIndex) =>
-      inputs.filter((cell) => cell.colIndex === colIndex).reduce((total, cell) => {
-        const value = Number(String(cell.input.value).replace(/[^0-9.-]/g, ""));
-        return Number.isFinite(value) ? total + value : total;
+    const shown = visible();
+    const totals = columns.map((_, col) =>
+      shown.reduce((total, tr) => {
+        const value = numeric(cell(tr, col));
+        return value === null ? total : total + value;
       }, 0),
     );
-    sum.textContent = totals.some((t) => t) ? totals.map((t, i) => `${spec.columns[i]}: ${Math.round(t * 100) / 100}`).join(" · ") : "";
+    const counts = filter.value.trim() ? `${shown.length} of ${rows().length} rows` : "";
+    // only columns that actually hold numbers get a total, so a text column
+    // never reports a meaningless "Item: 0"
+    const numericColumns = columns.filter((_, col) => shown.some((tr) => numeric(cell(tr, col)) !== null));
+    const parts = numericColumns.map((name, i) => `${name}: ${Math.round(totals[columns.indexOf(name)] * 100) / 100}`).join(" · ");
+    sum.textContent = [counts, parts].filter(Boolean).join(" · ");
   };
-  for (const cell of inputs) cell.input.addEventListener("input", recalc);
+
+  const applyFilter = () => {
+    const query = filter.value.trim().toLowerCase();
+    for (const tr of rows()) {
+      const hit = !query || [...tr.querySelectorAll("input")].some((input) => input.value.toLowerCase().includes(query));
+      tr.classList.toggle("nxw-hidden", !hit);
+    }
+    const none = query && !visible().length;
+    empty.textContent = none ? `No rows match “${filter.value.trim()}”.` : "";
+    empty.classList.toggle("nxw-hidden", !none);
+    recalc();
+  };
+
+  const headCells = [];
+  const paintHead = () => {
+    headCells.forEach((th, index) => {
+      if (sort.dir && sort.col === index) th.dataset.dir = String(sort.dir);
+      else delete th.dataset.dir;
+    });
+  };
+  const entered = (tr) => Number(tr.dataset.i || 0);
+  const applyOrder = () => {
+    const list = rows().map((tr) => ({ tr }));
+    if (sort.dir && sort.col >= 0) {
+      const col = sort.col;
+      list.sort((a, b) => {
+        const av = cell(a.tr, col), bv = cell(b.tr, col);
+        const an = numeric(av), bn = numeric(bv);
+        const cmp = an !== null && bn !== null
+          ? an - bn
+          : String(av).localeCompare(String(bv), undefined, { numeric: true, sensitivity: "base" });
+        return (cmp || entered(a.tr) - entered(b.tr)) * (sort.dir === 2 ? -1 : 1);
+      });
+    } else {
+      // sorting off means the rows go back to the order they were entered in
+      list.sort((a, b) => entered(a.tr) - entered(b.tr));
+    }
+    for (const { tr } of list) tbody.append(tr); // moving a node keeps its values
+    paintHead();
+    applyFilter();
+  };
+
+  let seq = 0;
+  const addRowNode = (row = []) => {
+    const tr = h("tr");
+    tr.dataset.i = String(seq++);
+    columns.forEach((_, col) => {
+      const input = h("input", {
+        value: row[col] == null ? "" : row[col],
+        "aria-label": `${columns[col]} row ${tbody.children.length + 1}`,
+        style: { width: "100%", border: "0", background: "transparent", color: "inherit", font: "inherit", fontSize: "12.5px" },
+      });
+      input.addEventListener("input", () => {
+        if (sort.dir || filter.value.trim()) applyOrder();
+        else recalc();
+      });
+      tr.append(h("td", {}, input));
+    });
+    tbody.append(tr);
+  };
+
+  const headRow = h("tr");
+  columns.forEach((name, col) => {
+    const button = h("button", { type: "button", class: "nxw-th-btn", text: name });
+    button.onclick = () => {
+      const next = sort.col === col ? (sort.dir + 1) % 3 : 1;
+      sort.dir = next;
+      sort.col = next === 0 ? -1 : col;
+      applyOrder();
+    };
+    const th = h("th", {}, button);
+    headCells.push(th);
+    headRow.append(th);
+  });
+  table.append(h("thead", {}, headRow), tbody);
+
+  spec.rows.forEach((row) => addRowNode(row));
+
+  const addRow = h("button", { type: "button", class: "nxw-btn", text: "+ Row" });
+  addRow.onclick = () => { addRowNode([]); applyOrder(); };
+
+  filter.addEventListener("input", applyFilter);
   recalc();
+
   return shell(spec, h("div", {},
     h("div", { class: "nxw-scroll" }, table),
+    empty,
     h("div", { class: "nxw-row", style: { marginTop: "9px" } },
       addRow,
+      filter,
       sum,
       h("span", { style: { flex: "1" } }),
       sendButton("Send sheet", () => {
-        const rows = [];
-        const byRow = new Map();
-        for (const cell of inputs) {
-          const key = Math.floor(inputs.indexOf(cell) / spec.columns.length);
-          if (!byRow.has(key)) byRow.set(key, []);
-          byRow.get(key)[cell.colIndex] = cell.input.value;
+        const lines = [columns.join(",")];
+        for (const tr of visible()) {
+          const values = columns.map((_, col) => cell(tr, col));
+          if (values.some((v) => String(v || "").trim())) lines.push(values.map((v) => String(v ?? "").replaceAll(",", " ")).join(","));
         }
-        rows.push(spec.columns.join(","));
-        for (const row of [...byRow.values()]) {
-          if (row.some((v) => String(v || "").trim())) rows.push(row.map((v) => String(v ?? "").replaceAll(",", " ")).join(","));
-        }
-        return `Sheet${spec.title ? ` (${spec.title})` : ""}:\n${rows.join("\n")}`;
+        return `Sheet${spec.title ? ` (${spec.title})` : ""}:\n${lines.join("\n")}`;
       }),
     ),
   ));

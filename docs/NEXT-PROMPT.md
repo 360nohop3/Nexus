@@ -129,7 +129,7 @@ doctrine sentence, and `docs/MAP.md` §4.5 updated. Plain marks only.
   arrowheads, cycle handling that does not stack nodes. Caps: 40 nodes, 80 edges.
   Acceptance: 2-node and 40-node graphs both lay out inside the card; a cycle
   still renders; edges never cross a node box (assert by bounding-box maths).
-- **B3. Sortable + filterable table.** (M) Extend `R.sheet` rather than adding a
+- [x] **B3. Sortable + filterable table.** (M) — shipped: sort moves `<tr>` nodes (no lost edits), filter + visible totals + CSV parity + empty state. Extend `R.sheet` rather than adding a
   new type: click a header to sort (asc → desc → off, stable, numeric-aware),
   a filter box per table, thousands-safe rendering, CSV export keeps the current
   view order. Keep the existing editable cells and totals. Acceptance: sorting a
@@ -140,7 +140,7 @@ doctrine sentence, and `docs/MAP.md` §4.5 updated. Plain marks only.
   Caps: 12 inputs, 8 outputs, 1 chart. Acceptance: changing an input moves a
   displayed output and the chart with no `send()`; formula evaluation is a closed
   expression parser, never `eval`/`new Function`.
-- **B5. Horizontal bar chart kind.** (S) `hbar` in `CHART_KINDS`
+- [x] **B5. Horizontal bar chart kind.** (S) — shipped: 21 kinds, ranked rows, trimmed labels with full tooltips, stacked series. `hbar` in `CHART_KINDS`
   (`public/charts.mjs`), long category labels on the left with ellipsis and a
   title tooltip, sorted-descending default, same palette/surface handling.
   Acceptance: 12 long labels stay legible; palette and `surface:"light"` parity
@@ -150,7 +150,7 @@ doctrine sentence, and `docs/MAP.md` §4.5 updated. Plain marks only.
   label collision thinning at low zoom. No basemap tiles (no network dependency,
   no tile licence problem) — keep the schematic ground. Acceptance: drag and
   zoom change the viewBox only; labels thin out; reset restores exactly.
-- **B7. `R.compare` parity.** (S) `compare` is static while `sheet` is editable;
+- [x] **B7. `R.compare` parity.** (S) — shipped: column sort + difference underline. `compare` is static while `sheet` is editable;
   give it sortable rows and a diff-highlight for cells that differ between
   columns. Acceptance: sort + highlight, no layout break at 2 or 6 columns.
 

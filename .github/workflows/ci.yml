@@ -1,0 +1,47 @@
+name: CI
+
+# The four gates that decide whether a change is shippable. They ran only on a
+# developer's machine until now, which is how a red main could exist at all.
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  gates:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      # postinstall fetches the offline wheels; it is allowed to fail there
+      # without failing the job, because the suite skips those cases.
+      - name: Install
+        run: npm ci
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Typecheck
+        run: npx tsc --noEmit
+
+      - name: Tests
+        run: npm test
+
+      - name: Service-worker token agrees with its pinned tests
+        run: npm run sw:check
+
+      - name: Build
+        run: npm run build
+        env:
+          # a build must not need secrets; these are deliberately absent
+          NEXT_TELEMETRY_DISABLED: "1"
