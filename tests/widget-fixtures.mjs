@@ -50,6 +50,23 @@ export const FIXTURES = {
     ],
     breakdown: [{ label: "Payroll", formula: "burn*0.6" }, { label: "Infra", formula: "burn*0.15" }],
   },
+  flowchart: {
+    type: "flowchart",
+    title: "Deploy path",
+    nodes: [
+      { id: "c", label: "Commit to main" },
+      { id: "t", label: "Tests pass?", shape: "decision" },
+      { id: "b", label: "Build image" },
+      { id: "s", label: "Staging" },
+      { id: "p", label: "Production", shape: "cylinder", detail: "eu-west" },
+      { id: "x", label: "Rollback", shape: "rect" },
+    ],
+    edges: [
+      { from: "c", to: "t" }, { from: "t", to: "b", label: "yes" }, { from: "b", to: "s" },
+      { from: "s", to: "p", label: "promote" }, { from: "t", to: "x", label: "no" },
+      { from: "x", to: "c", label: "retry" }, { from: "p", to: "b", label: "hotfix" },
+    ],
+  },
   dashboard: {
     type: "dashboard",
     title: "This week",

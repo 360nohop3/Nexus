@@ -38,11 +38,11 @@ Doctrine shipped (`src/lib/visual-doctrine.mjs`, palette `institutional`, paper
 surface). Missing natives, currently routed to a `miniapp` canvas:
 
 - [x] **dashboard** widget — KPI cards + trend + table in one card, no iframe
-- [ ] **flowchart / architecture** widget — nodes, directional connectors, decision labels
+- [x] **flowchart / architecture** widget — flowchart shipped: shaped nodes, layered layout, labelled routed edges, cycles drawn back; architecture sketches still go to a canvas
 - [x] **sortable, filterable table** — `sheet` sorts, filters and totals what is visible; `compare` sorts and marks differences
 - [x] **reactive calculator** — inputs recompute outputs and bars in place, no model turn
 - [x] **horizontal bar** chart kind (21 kinds now)
-- [ ] map interactivity (pan/zoom) — today a fixed projected SVG
+- [x] map interactivity (pan/zoom) — drag, wheel and pinch, clamped 1×–7×, reset, screen-space label thinning
 
 ## C. Security hardening — [ME] / [DECIDE]
 
@@ -157,7 +157,7 @@ one schema/prompt contract (`public/widgets-schema.mjs`, `src/lib/widget-prompt.
 - [x] **Ask**: poll, mcq, chips, pick, form, rating, onboarding, checkin.
 - [x] **Study**: flashcards, quiz, quiz-from-file, tutor, timeline, concept map.
 - [x] **Data**: chart (a real engine, below), compare, sheet
-      (editable, totals, CSV out), map (schematic + OSM links), schedule, diff.
+      (editable, totals, CSV out), map (schematic ground, pan/zoom, OSM links), schedule, diff.
 - [x] **Charts**: `public/charts.mjs`, twenty kinds — line, area, bar, stacked bar,
       pie, donut, histogram, scatter, bubble, box, violin, heatmap, radar,
       waterfall, funnel, Gantt, treemap, sunburst, Pareto, candlestick. Smooth

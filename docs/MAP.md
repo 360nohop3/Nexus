@@ -194,6 +194,18 @@ canvas. It is one shot per mount, `aria-hidden`, skipped entirely under
 still says "Perfect — every answer correct." so the result never depends on the
 animation. Any wrong answer gets the recap and no confetti.
 
+**`flowchart`** is the diagram native: nodes carry a shape (rounded, rect,
+decision diamond, cylinder) and edges are directed and labelled. Layout is
+longest-path layering with cycles detected first, so a loop is drawn back along
+a bottom channel instead of hanging the layout; edges leave and enter through
+the gutters between columns and never cross a box. Caps: 40 nodes, 80 edges.
+Every shape carries `data-x/y/w/h`, so geometry is checkable without parsing
+paths. **`map`** is no longer a fixed picture: pointer drag pans, wheel and
+pinch zoom from 1× to 7× with clamps, a reset control returns to the exact
+opening frame, and labels are placed greedily in screen space so a dense map
+thins instead of smearing. Panning and zooming move the `viewBox` only — no
+CSS transforms, no basemap tiles, no network.
+
 Two more natives joined the set, both of which the doctrine used to route to a
 miniapp. **`calculator`** takes up to twelve inputs (number, slider, select,
 toggle) and recomputes up to eight outputs plus a bar breakdown on every change,
@@ -203,7 +215,7 @@ never `eval`/`new Function`, so a formula cannot smuggle code, and anything it
 cannot parse renders "—" instead of a wrong number. **`dashboard`** puts up to six
 KPI cards, one trend line and a compact table in a single card; a delta is only
 shown against a stated baseline, and without one the card reads "— no baseline
-given" rather than implying a comparison. 36 widget types now.
+given" rather than implying a comparison. 37 widget types now.
 
 Two tables grew a spine. `sheet` sorts by column (ascending → descending → as
 entered, numeric-aware and stable) by moving the existing `<tr>` nodes, so a

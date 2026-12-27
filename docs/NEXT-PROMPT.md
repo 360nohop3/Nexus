@@ -123,12 +123,16 @@ doctrine sentence, and `docs/MAP.md` §4.5 updated. Plain marks only.
   compact table. No iframe. Caps: 6 KPIs, 4 series, 60 points, 8 table rows.
   Acceptance: renders with 0 and with max data; deltas never invent a baseline
   (the field is required or shown as "no baseline").
-- **B2. `flowchart` / `architecture` widget.** (L) Nodes with shape (rect,
+- [x] **B2. `flowchart` / `architecture` widget.** (L) — shipped as `flowchart` (architecture sketches still go to a canvas). Nodes with shape (rect,
   rounded, decision diamond, cylinder), directional edges with labels, layered
   auto-layout (tallest-path layering, no library), orthogonal connectors with
   arrowheads, cycle handling that does not stack nodes. Caps: 40 nodes, 80 edges.
   Acceptance: 2-node and 40-node graphs both lay out inside the card; a cycle
   still renders; edges never cross a node box (assert by bounding-box maths).
+  Done: layers are longest-path with back edges found first, so a cycle is drawn
+  back along a bottom channel; every edge runs through the gutters between
+  columns. The crossing test walks all 7 fixture edges × 6 boxes and the 40-node
+  graph's boxes for overlap — a bypass that clips a box fails it.
 - [x] **B3. Sortable + filterable table.** (M) — shipped: sort moves `<tr>` nodes (no lost edits), filter + visible totals + CSV parity + empty state. Extend `R.sheet` rather than adding a
   new type: click a header to sort (asc → desc → off, stable, numeric-aware),
   a filter box per table, thousands-safe rendering, CSV export keeps the current
@@ -145,11 +149,15 @@ doctrine sentence, and `docs/MAP.md` §4.5 updated. Plain marks only.
   title tooltip, sorted-descending default, same palette/surface handling.
   Acceptance: 12 long labels stay legible; palette and `surface:"light"` parity
   with `bar`.
-- **B6. Map pan/zoom.** (M) Today `R.map` is a fixed projected SVG with OSM links.
+- [x] **B6. Map pan/zoom.** (M) — shipped. Today `R.map` is a fixed projected SVG with OSM links.
   Add pointer drag, wheel/pinch zoom with a sane clamp, a reset control, and
   label collision thinning at low zoom. No basemap tiles (no network dependency,
   no tile licence problem) — keep the schematic ground. Acceptance: drag and
   zoom change the viewBox only; labels thin out; reset restores exactly.
+  Done: drag, wheel and two-pointer pinch move the `viewBox` (no transforms),
+  clamped to 1×–7× and a little overscan; reset returns to `0.0 0.0 420.0 210.0`
+  exactly; labels are placed greedily in screen space (8 clustered points show 5
+  at full view, all 8 zoomed in). Still no tiles.
 - [x] **B7. `R.compare` parity.** (S) — shipped: column sort + difference underline. `compare` is static while `sheet` is editable;
   give it sortable rows and a diff-highlight for cells that differ between
   columns. Acceptance: sort + highlight, no layout break at 2 or 6 columns.
