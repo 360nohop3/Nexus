@@ -46,6 +46,26 @@ jobs:
           echo "download=$DL" | tee -a debug.txt
           file payload.bin | tee -a debug.txt || true
           python3 - <<'PY' | tee -a debug.txt
+          import re, pathlib
+          h = pathlib.Path("payload.bin").read_text("utf-8", "ignore")
+          print("META_REFRESH", re.findall(r'http-equiv="refresh"[^>]*', h)[:3])
+          print("START_CONTEXTS")
+          for m in re.finditer(r"d/start", h):
+              print(h[max(0,m.start()-100):m.start()+160].replace("\n"," ")[:260])
+              print("---")
+          print("API_PATHS", sorted(set(re.findall(r"/(?:api|signer)/[^\s\"'<>]+", h)))[:40])
+          urls = sorted(set(re.findall(r"https?://[^\s\"'<>]+", h.replace("\\/", "/"))))
+          interesting = [u for u in urls if any(k in u for k in ("transfernow", "storage", "sign", "download", "upload")) and "assets.transfernow.net/next-public" not in u]
+          print("INTERESTING_URLS")
+          for u in interesting[:60]:
+              print(u)
+          print("SCRIPT_SRCS")
+          for src in re.findall(r'src="([^"]+\.js[^"]*)"', h)[:40]:
+              print(src)
+          print("TITLE", (re.search(r"<title>([^<]*)</title>", h) or [None,""])[1])
+          print("BODY_HINT", re.sub(r"<[^>]+>", " ", h)[:1500])
+          PY
+          python3 - <<'PY' | tee -a debug.txt
           import zipfile, pathlib
           p = pathlib.Path("payload.bin")
           if not zipfile.is_zipfile(p):
