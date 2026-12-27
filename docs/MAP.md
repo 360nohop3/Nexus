@@ -161,10 +161,13 @@ line · area · bar · stacked bar · pie · donut · histogram · scatter · bu
 box · violin · heatmap · radar · waterfall · funnel · Gantt · treemap · sunburst ·
 Pareto · candlestick.
 
-Pure SVG, no dependency, offline. Glass gradient fills and hairline outlines, a
-glow tinted by the chart's own colour, smooth draw-in. Gradient/filter ids carry a
-per-load token, and width/height are written as real pixels beside the viewBox, so
-stored markup can never borrow another chart's defs or collapse without CSS. Five curated palettes
+Pure SVG, no dependency, offline. Plain fills in the palette colours — no glow
+filters, no accent halo on the card, no moving sheen: the surface is neutral
+glass and the marks are flat, so the numbers lead. Hairline glass outlines and a
+smooth draw-in stay. Gradient ids (the few shapes that still need a soft fill)
+carry a per-load token, and width/height are written as real pixels beside the
+viewBox, so stored markup can never borrow another chart's defs or collapse
+without CSS. Five curated palettes
 (premium, aurora, ember, tide, mono) — a picker on the card, never arbitrary
 hexes. Two compared series become a versus chart with paired colours. Tap the
 plot to fill the screen; Escape, the backdrop or ✕ closes it; the numbers stay

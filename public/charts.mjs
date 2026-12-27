@@ -86,54 +86,38 @@ const CSS = `
 .nxc[data-palette="mono"],.nxc-full[data-palette="mono"],.nxw-chart[data-palette="mono"]{--nxc-1:#e8ecf4;--nxc-2:#aab4c6;--nxc-3:#cfd6e4;--nxc-4:#8c96a8;--nxc-5:#f2f5fa;--nxc-6:#b8c2d4;--nxc-7:#dbe2ee;--nxc-8:#9aa4b8}
 body[data-theme="day"] .nxc,body[data-theme="day"] .nxc-full,.app.light .nxc,.app.light .nxc-full{--nxc-1:#0a7d95;--nxc-2:#0a7a64;--nxc-3:#3a5bd0;--nxc-4:#2f8f6f;--nxc-5:#6d4bd0;--nxc-6:#8a6100;--nxc-7:#b02f4a;--nxc-8:#2a6ea8;
   --nxc-glass:rgba(16,20,40,.22);--nxc-core:rgba(255,255,255,.72);--nxc-grid:rgba(20,26,50,.18);--nxc-ink:rgba(12,18,34,.92)}
-.nxw-chart{--nxc-accent:var(--nxc-1,#8f8bf6);border-color:color-mix(in srgb,var(--nxc-accent) 26%,var(--nxw-line,rgba(255,255,255,.14)))!important;
-  box-shadow:0 0 0 1px color-mix(in srgb,var(--nxc-accent) 14%,transparent),
-    0 30px 80px -62px color-mix(in srgb,var(--nxc-accent) 88%,transparent),inset 0 1px 0 rgba(255,255,255,.07);
+.nxw-chart{--nxc-accent:var(--nxc-1,#8f8bf6);border-color:var(--nxw-line,rgba(255,255,255,.14))!important;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.06);
   transition:box-shadow .5s var(--nxc-sp),border-color .5s var(--nxc-sp)}
-body[data-theme="day"] .nxw-chart,.app.light .nxw-chart{--nxc-accent:#0a7d95;border-color:color-mix(in srgb,#0a7d95 22%,rgba(20,26,50,.16))!important;
-  box-shadow:0 0 0 1px rgba(10,125,149,.12),0 24px 60px -54px rgba(10,125,149,.7),inset 0 1px 0 rgba(255,255,255,.7)}
+body[data-theme="day"] .nxw-chart,.app.light .nxw-chart{--nxc-accent:#0a7d95;border-color:rgba(20,26,50,.16)!important;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.7)}
 .nxc-plot{position:relative;border-radius:16px;padding:7px 5px 3px;isolation:isolate;overflow:hidden;cursor:zoom-in;
-  background:
-    radial-gradient(130% 110% at 8% -14%,color-mix(in srgb,var(--nxc-accent) 22%,transparent),transparent 64%),
-    radial-gradient(90% 90% at 102% 112%,color-mix(in srgb,var(--nxc-2) 15%,transparent),transparent 62%),
-    linear-gradient(180deg,rgba(255,255,255,.055),rgba(255,255,255,.012));
-  border:1px solid color-mix(in srgb,var(--nxc-accent) 32%,var(--nxw-line,rgba(255,255,255,.14)));
-  box-shadow:0 0 0 1px color-mix(in srgb,var(--nxc-accent) 16%,transparent),
-    0 28px 70px -44px color-mix(in srgb,var(--nxc-accent) 92%,transparent),
-    inset 0 1px 0 rgba(255,255,255,.16);
+  background:linear-gradient(180deg,rgba(255,255,255,.05),rgba(255,255,255,.014));
+  border:1px solid var(--nxw-line,rgba(255,255,255,.14));
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.09);
   transition:box-shadow .55s var(--nxc-sp),border-color .55s var(--nxc-sp),background .55s var(--nxc-sp)}
 .nxc-plot:hover,.nxc-plot:focus-within{
-  border-color:color-mix(in srgb,var(--nxc-accent) 52%,transparent);
-  box-shadow:0 0 0 1px color-mix(in srgb,var(--nxc-accent) 30%,transparent),
-    0 34px 86px -40px color-mix(in srgb,var(--nxc-accent) 100%,transparent),
-    inset 0 1px 0 rgba(255,255,255,.22)}
-body[data-theme="day"] .nxc-plot,.app.light .nxc-plot{background:
-    radial-gradient(130% 110% at 8% -14%,color-mix(in srgb,var(--nxc-accent) 14%,transparent),transparent 64%),
-    radial-gradient(90% 90% at 102% 112%,color-mix(in srgb,var(--nxc-2) 10%,transparent),transparent 62%),
-    linear-gradient(180deg,rgba(255,255,255,.86),rgba(255,255,255,.62));
-  box-shadow:0 0 0 1px color-mix(in srgb,var(--nxc-accent) 22%,transparent),
-    0 26px 58px -44px color-mix(in srgb,var(--nxc-accent) 100%,transparent),
-    inset 0 1px 0 rgba(255,255,255,.9)}
-.nxc-plot::before{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;z-index:0;
-  background:linear-gradient(112deg,transparent 18%,color-mix(in srgb,var(--nxc-accent) 18%,transparent) 46%,transparent 72%);
-  opacity:.55;mix-blend-mode:screen;animation:nxcSheen 11s ease-in-out infinite}
-body[data-theme="day"] .nxc-plot::before,.app.light .nxc-plot::before{opacity:.32;mix-blend-mode:soft-light}
+  border-color:rgba(255,255,255,.24);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.14)}
+body[data-theme="day"] .nxc-plot,.app.light .nxc-plot{background:linear-gradient(180deg,rgba(255,255,255,.86),rgba(255,255,255,.64));
+  border-color:rgba(20,26,50,.14);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.9)}
 .nxc-svg{display:block;width:100%;height:auto;position:relative;z-index:1;overflow:visible}
 .nxc-expand{position:absolute;top:7px;right:7px;z-index:3;width:27px;height:27px;display:grid;place-items:center;
   font:inherit;font-size:12px;line-height:1;border-radius:9px;cursor:pointer;color:var(--nxw-fg,#eef0f3);
-  border:1px solid color-mix(in srgb,var(--nxc-accent) 38%,transparent);
-  background:color-mix(in srgb,var(--nxc-accent) 16%,rgba(255,255,255,.06));
-  box-shadow:inset 0 1px 0 rgba(255,255,255,.2),0 6px 18px -12px var(--nxc-accent);
+  border:1px solid var(--nxw-line,rgba(255,255,255,.16));
+  background:rgba(255,255,255,.07);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.16);
   opacity:.62;transition:opacity .3s var(--nxc-sp),transform .3s var(--nxc-sp)}
 .nxc-plot:hover .nxc-expand,.nxc-expand:focus-visible{opacity:1;transform:translateY(-1px)}
 .nxc-palettes{display:flex;align-items:center;gap:6px;margin-top:9px}
 .nxc-palettes span{font-size:10px;letter-spacing:.09em;text-transform:uppercase;color:var(--nxw-fg2,rgba(232,236,244,.66));margin-right:2px}
 .nxc-swatch{width:17px;height:17px;padding:0;border-radius:50%;cursor:pointer;flex:none;
-  border:1px solid color-mix(in srgb,var(--nxc-accent) 30%,transparent);opacity:.5;
-  box-shadow:inset 0 0 0 1.5px rgba(0,0,0,.28),0 0 10px -3px currentColor;
+  border:1px solid rgba(255,255,255,.16);opacity:.5;
+  box-shadow:inset 0 0 0 1.5px rgba(0,0,0,.28);
   transition:opacity .28s var(--nxc-sp),transform .28s var(--nxc-sp),box-shadow .28s var(--nxc-sp)}
 .nxc-swatch:hover{opacity:.85;transform:translateY(-1px)}
-.nxc-swatch[aria-pressed="true"]{opacity:1;box-shadow:0 0 0 1.5px color-mix(in srgb,var(--nxc-accent) 74%,transparent),inset 0 0 0 1.5px rgba(0,0,0,.3),0 0 16px -2px currentColor}
+.nxc-swatch[aria-pressed="true"]{opacity:1;box-shadow:0 0 0 1.5px rgba(255,255,255,.5),inset 0 0 0 1.5px rgba(0,0,0,.3)}
 .nxc-swatch[data-palette="premium"]{background:linear-gradient(140deg,#4fe3ff,#2bdfb4);color:#4fe3ff}
 .nxc-swatch[data-palette="aurora"]{background:linear-gradient(140deg,#6ee7c8,#7aa8ff);color:#6ee7c8}
 .nxc-swatch[data-palette="ember"]{background:linear-gradient(140deg,#ffb27a,#f2798b);color:#ffb27a}
@@ -143,7 +127,7 @@ body[data-theme="day"] .nxc-plot::before,.app.light .nxc-plot::before{opacity:.3
 .nxc-hint b{font-weight:560;color:color-mix(in srgb,var(--nxc-accent) 78%,var(--nxw-fg,#eef0f3))}
 .nxc-legend{display:flex;flex-wrap:wrap;gap:8px 16px;margin-top:10px;font-size:12.5px;color:var(--nxw-fg,#eef0f3);opacity:.86}
 .nxc-key{display:inline-flex;align-items:center;gap:6px}
-.nxc-key i{width:10px;height:10px;border-radius:3px;box-shadow:0 0 12px 0 currentColor,inset 0 0 0 1px rgba(255,255,255,.4)}
+.nxc-key i{width:10px;height:10px;border-radius:3px;box-shadow:inset 0 0 0 1px rgba(255,255,255,.28)}
 .nxc-full{position:fixed;inset:0;z-index:2147483000;display:grid;place-items:center;padding:12px;
   background:radial-gradient(130% 110% at 50% -10%,rgba(12,14,22,.72),rgba(5,6,9,.94));
   backdrop-filter:blur(24px) saturate(150%);-webkit-backdrop-filter:blur(24px) saturate(150%);
@@ -151,12 +135,12 @@ body[data-theme="day"] .nxc-plot::before,.app.light .nxc-plot::before{opacity:.3
 body[data-theme="day"] .nxc-full,.app.light .nxc-full{background:radial-gradient(130% 110% at 50% -10%,rgba(240,243,250,.72),rgba(226,230,240,.95))}
 .nxc-full-inner{width:min(1180px,100%);max-height:calc(100dvh - 24px);overflow:auto;
   border-radius:22px;padding:15px 17px 17px;
-  border:1px solid color-mix(in srgb,var(--nxc-accent) 42%,rgba(255,255,255,.14));
-  background:linear-gradient(180deg,color-mix(in srgb,var(--nxc-accent) 11%,rgba(17,19,26,.9)),rgba(10,12,16,.94));
+  border:1px solid rgba(255,255,255,.16);
+  background:linear-gradient(180deg,rgba(20,23,31,.93),rgba(11,13,18,.95));
   box-shadow:0 50px 140px -60px #000,0 0 0 1px rgba(255,255,255,.06),inset 0 1px 0 rgba(255,255,255,.16);
   animation:nxcLift .42s var(--nxc-sp) both}
-body[data-theme="day"] .nxc-full-inner,.app.light .nxc-full-inner{background:linear-gradient(180deg,color-mix(in srgb,var(--nxc-accent) 9%,rgba(255,255,255,.94)),rgba(250,251,255,.96));
-  border-color:color-mix(in srgb,var(--nxc-accent) 40%,rgba(20,26,50,.16))}
+body[data-theme="day"] .nxc-full-inner,.app.light .nxc-full-inner{background:linear-gradient(180deg,rgba(255,255,255,.95),rgba(250,251,255,.97));
+  border-color:rgba(20,26,50,.16)}
 .nxc-full-head{display:flex;align-items:center;gap:10px;margin:0 0 10px}
 .nxc-full-head b{flex:1;min-width:0;font-size:15.5px;line-height:1.24;font-weight:600;letter-spacing:-.01em;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
 .nxc-full-head span{font-size:10.5px;letter-spacing:.1em;text-transform:uppercase;color:var(--nxw-fg2,rgba(232,236,244,.8));white-space:nowrap}
@@ -172,11 +156,11 @@ body[data-theme="day"] .nxc-full-inner,.app.light .nxc-full-inner{background:lin
   background:transparent;animation:nxcGhostOut .34s var(--nxc-sp) forwards}
 .nxc-ghost .nxc-full-inner{box-shadow:0 40px 120px -50px #000}
 .nxc-ripple{position:fixed;z-index:2147482999;border-radius:50%;pointer-events:none;
-  background:radial-gradient(closest-side,color-mix(in srgb,var(--nxc-accent) 42%,transparent),transparent 72%);
+  background:radial-gradient(closest-side,rgba(255,255,255,.3),transparent 72%);
   animation:nxcRipple .9s var(--nxc-sp) forwards}
 .nxc-sweep{position:absolute;inset:0;border-radius:inherit;overflow:hidden;pointer-events:none;z-index:2}
 .nxc-sweep::before{content:"";position:absolute;top:-30%;bottom:-30%;width:52%;left:-60%;
-  background:linear-gradient(100deg,transparent,color-mix(in srgb,var(--nxc-accent) 26%,transparent) 42%,rgba(255,255,255,.14) 52%,transparent 78%);
+  background:linear-gradient(100deg,transparent,rgba(255,255,255,.18) 44%,rgba(255,255,255,.1) 54%,transparent 78%);
   filter:blur(2px);transform:skewX(-9deg);animation:nxcSweep .95s var(--nxc-sp) .1s both}
 .nxc-anim .nxc-val{animation:nxcFadeUp .5s var(--nxc-sp) both}
 @keyframes nxcRipple{from{transform:scale(.16);opacity:.85}to{transform:scale(2.4);opacity:0}}
@@ -195,7 +179,6 @@ body[data-theme="day"] .nxc-full-inner,.app.light .nxc-full-inner{background:lin
 @keyframes nxcSlide{from{transform:scaleX(.02);opacity:.3}to{transform:scaleX(1);opacity:1}}
 @keyframes nxcPop{from{transform:scale(.84);opacity:0}to{transform:scale(1);opacity:1}}
 @keyframes nxcDot{from{transform:scale(.35);opacity:0}to{transform:scale(1);opacity:1}}
-@keyframes nxcSheen{0%,100%{transform:translateX(-34%)}50%{transform:translateX(34%)}}
 @keyframes nxcFade{from{opacity:0}to{opacity:1}}
 @keyframes nxcLift{from{opacity:0;transform:translateY(14px) scale(.985)}to{opacity:1;transform:none}}
 @media (prefers-reduced-motion:reduce){.nxc-anim *{animation:none!important}.nxc-plot::before{animation:none!important}.nxc-full,.nxc-full-inner,.nxc-ripple,.nxc-sweep::before,.nxc-ghost{animation:none!important}}
@@ -399,16 +382,13 @@ function gradient(ctx, color, { from = 0.9, to = 0.05, mid = null } = {}) {
   return `url(#${id})`;
 }
 
-function glow(ctx, color, std = 3, opacity = 0.6) {
-  const id = `${ctx.uid}-f${(ctx.gid += 1)}`;
-  const filter = svg(ctx.doc, "filter", { id, x: "-40%", y: "-40%", width: "180%", height: "180%" });
-  filter.append(svg(ctx.doc, "feDropShadow", {
-    dx: "0", dy: "0", stdDeviation: String(std),
-    style: `flood-color:${color};flood-opacity:${opacity}`,
-  }));
-  ctx.defs.append(filter);
-  return `url(#${id})`;
+/* charts are plain: a soft drop shadow behind every mark read as neon bloom on
+   a dark surface, so no filter is emitted at all. Kept as a function because the
+   call sites ask for it by name, and "none" is the honest answer. */
+function glow() {
+  return "none";
 }
+
 
 function label(ctx, x, y, text, opts = {}) {
   const { anchor = "middle", size = 11, fill = "var(--nxc-ink,rgba(240,246,255,.9))", weight = 540, delay = null, cls = null } = opts;
@@ -581,7 +561,7 @@ function drawLine(ctx, { area = false } = {}) {
       const d = `${smoothPath(pts)} L ${r(pts[pts.length - 1][0])} ${r(base)} L ${r(pts[0][0])} ${r(base)} Z`;
       ctx.plot.append(svg(ctx.doc, "path", {
         d, class: "nxc-area",
-        style: `fill:${gradient(ctx, color, { from: 0.52, mid: 0.18, to: 0.02 })};stroke:none`,
+        style: `fill:${gradient(ctx, color, { from: 0.3, to: 0.02 })};stroke:none`,
       }));
     }
     ctx.plot.append(svg(ctx.doc, "path", {
@@ -627,7 +607,7 @@ function drawBar(ctx, { stacked = false } = {}) {
           x: r(fr.bandX(i, n) - groupW / 2), y: r(Math.min(y0, y1)),
           width: r(groupW), height: r(Math.abs(y0 - y1)),
           rx: 3, class: "nxc-bar",
-          style: `fill:${gradient(ctx, color, { from: 1, to: 0.72 })};stroke:var(--nxc-glass);stroke-width:.9;animation-delay:${i * 30 + si * 40}ms`,
+          style: `fill:${color};fill-opacity:.9;stroke:var(--nxc-glass);stroke-width:.9;animation-delay:${i * 30 + si * 40}ms`,
         });
         ctx.plot.append(tip(ctx, bar, `${cats[i]} · ${item.name}: ${fmt(value)}`));
         acc += value;
@@ -651,7 +631,7 @@ function drawBar(ctx, { stacked = false } = {}) {
         x: r(x), y: r(Math.min(zero, top)), width: r(Math.max(2, barW * 0.84)),
         height: r(Math.max(1, Math.abs(zero - top))), rx: Math.min(4, barW * 0.28),
         class: "nxc-bar",
-        style: `fill:${gradient(ctx, color, { from: 1, to: 0.7 })};stroke:var(--nxc-glass);stroke-width:.9;animation-delay:${i * 26 + si * 40}ms`,
+        style: `fill:${color};fill-opacity:.9;stroke:var(--nxc-glass);stroke-width:.9;animation-delay:${i * 26 + si * 40}ms`,
       });
       ctx.plot.append(tip(ctx, bar, `${cats[i]} · ${item.name}: ${fmt(value)}`));
       const showValue = barW * 0.84 >= 14 && n * series.length <= 30;
@@ -1040,7 +1020,7 @@ function drawGantt(ctx) {
     const color = ctx.color(i % 8);
     const bar = svg(ctx.doc, "rect", {
       x: r(x0), y: r(y - 6), width: r(Math.max(4, x1 - x0)), height: 12, rx: 6, class: "nxc-side",
-      style: `fill:${gradient(ctx, color, { from: 0.92, to: 0.4 })};stroke:var(--nxc-glass);stroke-width:.8;filter:${glow(ctx, color, 4, 0.3)};animation-delay:${i * 45}ms`,
+      style: `fill:${gradient(ctx, color, { from: 1, to: 0.9 })};stroke:var(--nxc-glass);stroke-width:.8;animation-delay:${i * 45}ms`,
     });
     ctx.plot.append(tip(ctx, bar, `${task.name}: ${fmt(task.start)} → ${fmt(task.end)}`));
     ctx.plot.append(label(ctx, fr.pad.l - 8, y + 3, short(task.name, 13), { anchor: "end", size: 9 }));

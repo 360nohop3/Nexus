@@ -61,8 +61,10 @@ test("a spec that is too big to store still renders", () => {
   assert.equal(node.getAttribute("data-nxw-spec"), null);
 });
 
+// an area chart fills through the gradient helper, so it carries real ids —
+// bars and slices are flat fills now and correctly emit none
 test("chart ids are unique per module load and self-contained", () => {
-  const spec = FIXTURES.chart;
+  const spec = { ...FIXTURES.chart, kind: "area" };
   const one = drawChart(spec, { doc: document, width: 340, height: 197, animate: true });
   const two = drawChart(spec, { doc: document, width: 340, height: 197, animate: true });
   const ids = (svg) => [...svg.querySelectorAll("[id]")].map((n) => n.id);
@@ -84,7 +86,7 @@ test("chart ids are unique per module load and self-contained", () => {
 });
 
 test("restored markup gets its own id space, so copies cannot collide", () => {
-  const chart = drawChart(FIXTURES.chart, { doc: document, width: 340, height: 197, animate: true }).outerHTML;
+  const chart = drawChart({ ...FIXTURES.chart, kind: "area" }, { doc: document, width: 340, height: 197, animate: true }).outerHTML;
   const html = `<div class="msg">${chart}</div><div class="msg">${chart}</div>`;
   const out = freshChartIds(html);
   const ids = [...out.matchAll(/\sid="([^"]+)"/g)].map((m) => m[1]);
