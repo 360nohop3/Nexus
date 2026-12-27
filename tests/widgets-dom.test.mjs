@@ -449,6 +449,167 @@ test("a dashboard survives having only one of its three parts", () => {
 
 test("both new widgets are in the catalogue the prompt is generated from", async () => {
   const { WIDGET_NAMES } = await import("../public/widgets-schema.mjs");
-  assert.equal(WIDGET_NAMES.length, 36);
-  for (const name of ["calculator", "dashboard"]) assert.ok(WIDGET_NAMES.includes(name), `${name} missing`);
+  assert.equal(WIDGET_NAMES.length, 37);
+  for (const name of ["calculator", "dashboard", "flowchart"]) assert.ok(WIDGET_NAMES.includes(name), `${name} missing`);
+});
+
+/* ── flowchart: real geometry, not a claim ────────────────────────────── */
+
+const boxesOf = (node) =>
+  [...node.querySelectorAll(".nxw-fc-node")].map((el) => ({
+    id: el.getAttribute("data-id"),
+    x: Number(el.getAttribute("data-x")),
+    y: Number(el.getAttribute("data-y")),
+    w: Number(el.getAttribute("data-w")),
+    h: Number(el.getAttribute("data-h")),
+  }));
+
+const segmentsOf = (node) =>
+  [...node.querySelectorAll(".nxw-fc-edge")].map((path) => {
+    const nums = path.getAttribute("d").match(/-?\d+(\.\d+)?/g).map(Number);
+    const points = [];
+    for (let i = 0; i < nums.length; i += 2) points.push({ x: nums[i], y: nums[i + 1] });
+    return { from: path.getAttribute("data-from"), to: path.getAttribute("data-to"), points };
+  });
+
+test("a flowchart draws every node and every edge, inside its own frame", () => {
+  const node = renderWidget(FIXTURES.flowchart, { send() {} });
+  assert.equal(boxesOf(node).length, 6);
+  assert.equal(segmentsOf(node).length, 7);
+  const [, , w, h] = node.querySelector("svg").getAttribute("viewBox").split(" ").map(Number);
+  for (const box of boxesOf(node)) {
+    assert.ok(box.w > 60 && box.h >= 40, "boxes have real size");
+    assert.ok(box.x >= 0 && box.y >= 0 && box.x + box.w <= w + 0.5 && box.y + box.h <= h + 0.5, `${box.id} sits inside the frame`);
+  }
+  for (const seg of segmentsOf(node)) {
+    for (const point of seg.points) {
+      assert.ok(point.x >= 0 && point.y >= 0 && point.x <= w + 0.5 && point.y <= h + 0.5, `${seg.from}->${seg.to} leaves the frame`);
+    }
+  }
+});
+
+test("flowchart edges never cross a node box they do not belong to", () => {
+  const node = renderWidget(FIXTURES.flowchart, { send() {} });
+  const boxes = boxesOf(node);
+  for (const seg of segmentsOf(node)) {
+    for (let i = 1; i < seg.points.length; i += 1) {
+      const a = seg.points[i - 1];
+      const b = seg.points[i];
+      for (const box of boxes) {
+        if (box.id === seg.from || box.id === seg.to) continue;
+        const overlap = Math.min(a.x, b.x) < box.x + box.w && Math.max(a.x, b.x) > box.x
+          && Math.min(a.y, b.y) < box.y + box.h && Math.max(a.y, b.y) > box.y;
+        assert.ok(!overlap, `${seg.from}->${seg.to} runs through ${box.id}`);
+      }
+    }
+  }
+});
+
+test("a cycle is drawn back along a channel instead of breaking the layout", () => {
+  const node = renderWidget(
+    {
+      type: "flowchart",
+      nodes: [{ id: "a", label: "Ask" }, { id: "b", label: "Answer" }, { id: "c", label: "Revise" }],
+      edges: [{ from: "a", to: "b" }, { from: "b", to: "c" }, { from: "c", to: "a", label: "again" }],
+    },
+    { send() {} },
+  );
+  const [cycle] = segmentsOf(node).filter((seg) => seg.from === "c" && seg.to === "a");
+  assert.ok(cycle, "the back edge exists");
+  const boxes = boxesOf(node);
+  const maxBottom = Math.max(...boxes.map((box) => box.y + box.h));
+  assert.ok(Math.max(...cycle.points.map((p) => p.y)) > maxBottom, "the back edge routes below the boxes");
+  assert.equal(node.querySelectorAll(".nxw-fc-edge-label").length, 1);
+});
+
+test("a forty-node graph still lays out without stacking boxes on each other", () => {
+  const nodes = Array.from({ length: 40 }, (_, i) => ({ id: `n${i}`, label: `Step ${i}`, shape: ["rect", "rounded", "decision", "cylinder"][i % 4] }));
+  const edges = Array.from({ length: 80 }, (_, i) => ({ from: `n${i % 40}`, to: `n${(i * 7 + 3) % 40}` }));
+  const node = renderWidget({ type: "flowchart", title: "Big", nodes, edges }, { send() {} });
+  const boxes = boxesOf(node).slice().sort((a, b) => (a.x - b.x) || (a.y - b.y));
+  assert.equal(boxes.length, 40);
+  for (let i = 1; i < boxes.length; i += 1) {
+    const a = boxes[i - 1];
+    const b = boxes[i];
+    const sameColumn = Math.abs(a.x - b.x) < 1;
+    if (!sameColumn) continue;
+    assert.ok(b.y >= a.y + a.h - 0.5, `${a.id} and ${b.id} overlap in one column`);
+  }
+});
+
+/* ── map: pan, zoom, thin labels, come back ───────────────────────────── */
+
+const pointerEvent = (type, props) => {
+  const event = new window.Event(type, { bubbles: true });
+  for (const [key, value] of Object.entries(props)) Object.defineProperty(event, key, { value });
+  return event;
+};
+
+const mapFixture = {
+  type: "map",
+  title: "Tight cluster",
+  points: [
+    { name: "Andheri", lat: 19.12, lng: 72.85 }, { name: "Bandra", lat: 19.06, lng: 72.83 },
+    { name: "Colaba", lat: 18.96, lng: 72.81 }, { name: "Dadar", lat: 19.02, lng: 72.85 },
+    { name: "Powai", lat: 19.12, lng: 72.91 }, { name: "Thane", lat: 19.22, lng: 72.98 },
+    { name: "Pune", lat: 18.52, lng: 73.86 }, { name: "Nashik", lat: 19.99, lng: 73.79 },
+  ],
+};
+
+test("dragging the map moves the viewBox and nothing else", () => {
+  const node = renderWidget(mapFixture, { send() {} });
+  const svg = node.querySelector("svg");
+  assert.equal(svg.getAttribute("viewBox"), "0.0 0.0 420.0 210.0");
+  const marks = svg.querySelectorAll(".nxw-map-dot").length;
+  svg.dispatchEvent(pointerEvent("pointerdown", { clientX: 100, clientY: 100, pointerId: 1, button: 0 }));
+  svg.dispatchEvent(pointerEvent("pointermove", { clientX: 60, clientY: 90, pointerId: 1 }));
+  svg.dispatchEvent(pointerEvent("pointerup", { clientX: 60, clientY: 90, pointerId: 1 }));
+  const [x, y, w, h] = svg.getAttribute("viewBox").split(" ").map(Number);
+  assert.equal(w, 420, "a drag does not zoom");
+  assert.equal(h, 210);
+  assert.ok(Math.abs(x - 40) < 0.2, `dragging left 40px moved the view right (x=${x})`);
+  assert.ok(Math.abs(y - 10) < 0.2, `dragging up 10px moved the view down (y=${y})`);
+  assert.equal(svg.querySelectorAll(".nxw-map-dot").length, marks, "no dot is lost to a pan");
+});
+
+test("zooming clamps, thins the labels and reset restores the frame exactly", () => {
+  const node = renderWidget(mapFixture, { send() {} });
+  const svg = node.querySelector("svg");
+  const full = svg.dataset.labels;
+  assert.ok(Number(full) < mapFixture.points.length, "some labels are withheld at full view");
+  for (let i = 0; i < 40; i += 1) svg.dispatchEvent(pointerEvent("wheel", { deltaY: -900, clientX: 210, clientY: 105 }));
+  const [, , w] = svg.getAttribute("viewBox").split(" ").map(Number);
+  assert.ok(Math.abs(w - 60) < 0.2, `zoom stops at seven times (w=${w})`);
+  assert.equal(svg.dataset.labels, String(mapFixture.points.length), "every label fits once zoomed in");
+  for (let i = 0; i < 60; i += 1) svg.dispatchEvent(pointerEvent("wheel", { deltaY: 900, clientX: 210, clientY: 105 }));
+  assert.equal(svg.getAttribute("viewBox"), "0.0 0.0 420.0 210.0", "zooming out stops at the full frame");
+  assert.equal(svg.dataset.labels, full, "thinning is a function of the view, not of history");
+  [...node.querySelectorAll("button")].find((b) => b.textContent === "Reset view")
+    .dispatchEvent(new window.Event("click", { bubbles: true }));
+  assert.equal(svg.getAttribute("viewBox"), "0.0 0.0 420.0 210.0");
+  assert.equal(svg.dataset.zoom, "1.00");
+});
+
+test("a pinch zooms and pointer capture is released on the way out", () => {
+  const node = renderWidget(mapFixture, { send() {} });
+  const svg = node.querySelector("svg");
+  svg.dispatchEvent(pointerEvent("pointerdown", { clientX: 180, clientY: 100, pointerId: 1, button: 0 }));
+  svg.dispatchEvent(pointerEvent("pointerdown", { clientX: 240, clientY: 100, pointerId: 2, button: 0 }));
+  assert.match(svg.getAttribute("class"), /is-dragging/);
+  svg.dispatchEvent(pointerEvent("pointermove", { clientX: 300, clientY: 100, pointerId: 2 }));
+  const [, , w] = svg.getAttribute("viewBox").split(" ").map(Number);
+  assert.ok(w < 420, `fingers apart zoomed in (w=${w})`);
+  svg.dispatchEvent(pointerEvent("pointerup", { clientX: 300, clientY: 100, pointerId: 2 }));
+  svg.dispatchEvent(pointerEvent("pointerup", { clientX: 180, clientY: 100, pointerId: 1 }));
+  assert.ok(!/is-dragging/.test(svg.getAttribute("class")), "the grabbing state ends");
+});
+
+test("svg attributes keep their real names", () => {
+  // `view-box` is not `viewBox`: a generic camelCase pass once broke every svg
+  const node = renderWidget(FIXTURES.dashboard, { send() {} });
+  const svg = node.querySelector(".nxw-spark-svg");
+  assert.ok(svg.getAttribute("viewBox"), "the sparkline has a viewBox");
+  assert.equal(svg.getAttribute("view-box"), null);
+  const map = renderWidget(mapFixture, { send() {} }).querySelector("svg");
+  assert.equal(map.getAttribute("view-box"), null);
 });

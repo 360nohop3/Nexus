@@ -37,11 +37,21 @@ function h(tag, attrs = {}, ...kids) {
   return node;
 }
 
+// SVG attribute names are case-sensitive (viewBox, refX, markerWidth...), so
+// a generic camelCase→kebab pass silently produces view-box and breaks scaling.
+const SVG_EXACT = new Set([
+  "viewBox", "preserveAspectRatio", "refX", "refY", "markerWidth", "markerHeight",
+  "markerUnits", "gradientUnits", "patternUnits", "textAnchor", "fontSize",
+  "fontWeight", "strokeWidth", "strokeDasharray", "strokeLinecap", "strokeLinejoin",
+  "vectorEffect", "clipPath", "clipRule", "fillOpacity", "stopColor", "stopOpacity",
+]);
+
 function s(tag, attrs = {}, ...kids) {
   const node = document.createElementNS(SVG_NS, tag);
   for (const [key, value] of Object.entries(attrs || {})) {
     if (value == null || value === false) continue;
     if (key === "text") node.textContent = value;
+    else if (SVG_EXACT.has(key)) node.setAttribute(key, String(value));
     else node.setAttribute(key.split(/(?=[A-Z])/).join("-").toLowerCase(), String(value));
   }
   for (const kid of kids.flat(3)) {
@@ -140,6 +150,19 @@ body[data-theme="day"] .nxw,.app.light .nxw{--nxw-bg:rgba(255,255,255,.6);--nxw-
 .nxw-changed{box-shadow:inset 0 -2px 0 0 rgba(255,189,74,.5)}
 .nxw-filter{flex:1;min-width:110px;font:inherit;font-size:12px;border:1px solid var(--nxw-line);border-radius:9px;
   padding:6px 9px;background:transparent;color:inherit}
+.nxw-fc-wrap .nxw-scroll{overflow-x:auto}
+.nxw-fc{display:block;width:100%;height:auto;min-width:340px}
+.nxw-fc-edge{fill:none;stroke:var(--nxw-line);stroke-width:1.15}
+.nxw-fc-edge-label{fill:var(--nxw-fg2);font-size:10px;font-family:var(--nxw-mono)}
+.nxw-fc-node{stroke-linejoin:round}
+.nxw-fc-node-label{fill:var(--nxw-fg);font-size:11px;letter-spacing:-.005em}
+.nxw-fc-node-detail{fill:var(--nxw-fg2);font-size:9px;font-family:var(--nxw-mono)}
+.nxw-map{cursor:grab;touch-action:none}
+.nxw-map.is-dragging{cursor:grabbing}
+.nxw-map-label{fill:var(--nxw-fg);pointer-events:none}
+.nxw-map-bar{display:flex;align-items:center;gap:6px;margin-top:9px}
+.nxw-map-bar .nxw-btn{min-width:34px;justify-content:center}
+.nxw-map-bar .nxw-sub{margin:0}
 .nxw-empty{font-size:11.5px;color:var(--nxw-fg2);padding:8px 2px;margin:0}
 .nxw-calc-grid{display:grid;gap:10px;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));margin-bottom:12px}
 .nxw-calc-field{display:flex;flex-direction:column;gap:5px;min-width:0}
@@ -241,6 +264,7 @@ const TAGS = {
   storybook: "Story", audio: "Audio", miniapp: "Mini app", playground: "Playground",
   booking: "Booking", products: "Products", recipe: "Recipe", itinerary: "Itinerary",
   board: "Board", recap: "Recap", onboarding: "Setup", checkin: "Check-in", goal: "Goals",
+  calculator: "Calculator", dashboard: "Dashboard", flowchart: "Diagram",
 };
 
 function shell(spec, body, { tag, header = true } = {}) {
@@ -1333,6 +1357,245 @@ R.sheet = (spec) => {
   ));
 };
 
+/* ───────────── flowchart: layered layout, orthogonal edges, no library ───────────── */
+
+let FC_SEQ = 0;
+
+// Longest-path layering. Cycles are found first and their back edges ignored
+// while layering, so a loop still renders instead of hanging the layout.
+function fcLayers(nodes, edges) {
+  const at = new Map(nodes.map((node, i) => [node.id, i]));
+  const out = nodes.map(() => []);
+  for (const edge of edges) out[at.get(edge.from)].push(at.get(edge.to));
+  const state = nodes.map(() => 0);
+  const back = new Set();
+  for (let start = 0; start < nodes.length; start += 1) {
+    if (state[start] !== 0) continue;
+    state[start] = 1;
+    const stack = [[start, 0]];
+    while (stack.length) {
+      const frame = stack[stack.length - 1];
+      if (frame[1] >= out[frame[0]].length) {
+        state[frame[0]] = 2;
+        stack.pop();
+        continue;
+      }
+      const next = out[frame[0]][frame[1]];
+      frame[1] += 1;
+      if (state[next] === 1) back.add(`${frame[0]}>${next}`);
+      else if (state[next] === 0) {
+        state[next] = 1;
+        stack.push([next, 0]);
+      }
+    }
+  }
+  const forward = edges.filter((edge) => !back.has(`${at.get(edge.from)}>${at.get(edge.to)}`));
+  const indegree = nodes.map(() => 0);
+  for (const edge of forward) indegree[at.get(edge.to)] += 1;
+  const layer = nodes.map(() => 0);
+  const queue = nodes.map((_, i) => i).filter((i) => indegree[i] === 0);
+  while (queue.length) {
+    const from = queue.shift();
+    for (const edge of forward) {
+      if (at.get(edge.from) !== from) continue;
+      const to = at.get(edge.to);
+      if (layer[from] + 1 > layer[to]) layer[to] = layer[from] + 1;
+      indegree[to] -= 1;
+      if (indegree[to] === 0) queue.push(to);
+    }
+  }
+  return { layer, at };
+}
+
+function fcWrap(text, max = 20) {
+  const lines = [];
+  let line = "";
+  for (const word of String(text).split(/\s+/)) {
+    const next = line ? `${line} ${word}` : word;
+    if (next.length > max && line) {
+      lines.push(line);
+      line = word;
+    } else line = next;
+  }
+  if (line) lines.push(line);
+  return lines.slice(0, 2).map((l) => (l.length > max + 2 ? `${l.slice(0, max + 1)}…` : l));
+}
+
+R.flowchart = (spec) => {
+  const { layer, at } = fcLayers(spec.nodes, spec.edges);
+  const PAD_X = 44;
+  const PAD_Y = 34;
+  const GAP_X = 58;
+  const GAP_Y = 20;
+  const boxes = spec.nodes.map((node) => {
+    const lines = fcWrap(node.label);
+    const width = Math.min(210, Math.max(104, Math.max(...lines.map((l) => l.length)) * 6.9 + 26));
+    const height = (node.shape === "decision" ? 56 : 46) + (lines.length > 1 ? 9 : 0) + (node.detail ? 10 : 0);
+    return { node, lines, width, height, layer: layer[at.get(node.id)] };
+  });
+  const count = Math.max(...boxes.map((box) => box.layer)) + 1;
+  const columns = Array.from({ length: count }, () => []);
+  for (const box of boxes) columns[box.layer].push(box);
+  const colWidth = columns.map((col) => Math.max(...col.map((box) => box.width)));
+  const colX = [];
+  let cursorX = PAD_X;
+  for (let i = 0; i < count; i += 1) {
+    colX[i] = cursorX;
+    cursorX += colWidth[i] + GAP_X;
+  }
+  const colHeight = columns.map((col) => col.reduce((sum, box) => sum + box.height, 0) + GAP_Y * (col.length - 1));
+  const stackHeight = Math.max(...colHeight);
+  for (const box of boxes) {
+    let y = PAD_Y + (stackHeight - colHeight[box.layer]) / 2;
+    for (const other of columns[box.layer]) {
+      if (other === box) break;
+      y += other.height + GAP_Y;
+    }
+    box.x = colX[box.layer] + (colWidth[box.layer] - box.width) / 2;
+    box.y = y;
+  }
+  const width = Math.round(colX[count - 1] + colWidth[count - 1] + PAD_X + 10);
+  const gutterRight = (l) => colX[l] + colWidth[l] + GAP_X / 2;
+  const gutterLeft = (l) => (l === 0 ? PAD_X - GAP_X / 2 : gutterRight(l - 1));
+  const topChannel = PAD_Y - 18;
+  const bottomChannel = PAD_Y + stackHeight + 24;
+  const height = Math.round(bottomChannel + 24);
+  const boxById = new Map(boxes.map((box) => [box.node.id, box]));
+
+  FC_SEQ += 1;
+  const arrow = `nxw-fc-arrow-${FC_SEQ}`;
+  const svg = s("svg", {
+    viewBox: `0 0 ${width} ${height}`,
+    width: "100%",
+    height: "auto",
+    role: "img",
+    "aria-label": spec.title ? `Diagram: ${spec.title}` : "Diagram",
+    class: "nxw-fc",
+  });
+  const defs = s("defs", {});
+  const marker = s("marker", {
+    id: arrow, viewBox: "0 0 8 8", refX: 7, refY: 4, markerWidth: 7, markerHeight: 7, orient: "auto-start-reverse",
+  });
+  marker.append(s("path", { d: "M0 1 L7 4 L0 7 z", fill: "var(--nxw-fg2)" }));
+  defs.append(marker);
+  svg.append(defs);
+
+  const edgeLayer = s("g", { class: "nxw-fc-edges" });
+  const nodeLayer = s("g", { class: "nxw-fc-nodes" });
+  svg.append(edgeLayer, nodeLayer);
+
+  const route = (from, to, edge) => {
+    const start = { x: from.x + from.width, y: from.y + from.height / 2 };
+    const end = { x: to.x, y: to.y + to.height / 2 };
+    const points = [start];
+    if (to.layer === from.layer + 1) {
+      const gutter = gutterRight(from.layer);
+      points.push({ x: gutter, y: start.y }, { x: gutter, y: end.y });
+    } else {
+      const channel = to.layer > from.layer ? topChannel : bottomChannel;
+      points.push(
+        { x: gutterRight(from.layer), y: start.y },
+        { x: gutterRight(from.layer), y: channel },
+        { x: gutterLeft(to.layer), y: channel },
+        { x: gutterLeft(to.layer), y: end.y },
+      );
+    }
+    points.push(end);
+    const clean = points.filter((point, i) => i === 0 || point.x !== points[i - 1].x || point.y !== points[i - 1].y);
+    const d = clean.map((point, i) => `${i === 0 ? "M" : "L"}${point.x.toFixed(1)} ${point.y.toFixed(1)}`).join(" ");
+    edgeLayer.append(s("path", {
+      d,
+      class: "nxw-fc-edge",
+      "marker-end": `url(#${arrow})`,
+      "data-from": edge.from,
+      "data-to": edge.to,
+    }));
+    if (edge.label) {
+      let best = null;
+      for (let i = 1; i < clean.length; i += 1) {
+        const a = clean[i - 1];
+        const b = clean[i];
+        const len = Math.abs(b.x - a.x) + Math.abs(b.y - a.y);
+        if (!best || len > best.len) best = { len, a, b };
+      }
+      if (best) {
+        edgeLayer.append(s("text", {
+          x: ((best.a.x + best.b.x) / 2).toFixed(1),
+          y: ((best.a.y + best.b.y) / 2 - 4).toFixed(1),
+          class: "nxw-fc-edge-label",
+          "text-anchor": "middle",
+          text: edge.label,
+        }));
+      }
+    }
+  };
+  for (const edge of spec.edges) {
+    const from = boxById.get(edge.from);
+    const to = boxById.get(edge.to);
+    if (from && to) route(from, to, edge);
+  }
+
+  for (const box of boxes) {
+    const { node } = box;
+    const cx = box.x + box.width / 2;
+    const cy = box.y + box.height / 2;
+    // the box travels with the shape, so anything downstream (tests, hit
+    // testing, a future exporter) can reason about geometry without parsing paths
+    const common = {
+      fill: "var(--nxw-soft)", stroke: "var(--nxw-line)", "stroke-width": 1.1,
+      "data-id": node.id,
+      "data-x": box.x.toFixed(1), "data-y": box.y.toFixed(1),
+      "data-w": box.width.toFixed(1), "data-h": box.height.toFixed(1),
+    };
+    if (node.shape === "decision") {
+      nodeLayer.append(s("polygon", {
+        ...common,
+        points: `${cx.toFixed(1)},${box.y.toFixed(1)} ${(box.x + box.width).toFixed(1)},${cy.toFixed(1)} ${cx.toFixed(1)},${(box.y + box.height).toFixed(1)} ${box.x.toFixed(1)},${cy.toFixed(1)}`,
+        class: "nxw-fc-node",
+      }));
+    } else if (node.shape === "cylinder") {
+      const r = Math.min(9, box.width / 5);
+      nodeLayer.append(s("path", {
+        ...common,
+        class: "nxw-fc-node",
+        d: `M${box.x.toFixed(1)} ${(box.y + r).toFixed(1)} A ${(box.width / 2).toFixed(1)} ${r.toFixed(1)} 0 0 1 ${(box.x + box.width).toFixed(1)} ${(box.y + r).toFixed(1)} L ${(box.x + box.width).toFixed(1)} ${(box.y + box.height - r).toFixed(1)} A ${(box.width / 2).toFixed(1)} ${r.toFixed(1)} 0 0 1 ${box.x.toFixed(1)} ${(box.y + box.height - r).toFixed(1)} Z`,
+      }));
+    } else {
+      nodeLayer.append(s("rect", {
+        ...common,
+        class: "nxw-fc-node",
+        x: box.x.toFixed(1),
+        y: box.y.toFixed(1),
+        width: box.width.toFixed(1),
+        height: box.height.toFixed(1),
+        rx: node.shape === "rect" ? 2 : 11,
+      }));
+    }
+    const textY = cy - ((box.lines.length > 1 ? 7 : 0) + (node.detail ? 5 : 0)) + 3;
+    box.lines.forEach((line, i) => {
+      nodeLayer.append(s("text", {
+        x: cx.toFixed(1),
+        y: (textY + i * 12).toFixed(1),
+        class: "nxw-fc-node-label",
+        "text-anchor": "middle",
+        text: line,
+      }));
+    });
+    if (node.detail) {
+      nodeLayer.append(s("text", {
+        x: cx.toFixed(1),
+        y: (cy + box.lines.length * 12 - 2).toFixed(1),
+        class: "nxw-fc-node-detail",
+        "text-anchor": "middle",
+        text: node.detail.length > 30 ? `${node.detail.slice(0, 29)}…` : node.detail,
+      }));
+    }
+  }
+
+  return shell(spec, h("div", { class: "nxw-fc-wrap" }, h("div", { class: "nxw-scroll" }, svg),
+    h("p", { class: "nxw-sub", text: "Layered layout, routed edges — schematic, not a drawing tool." })));
+};
+
 R.map = (spec) => {
   const lats = spec.points.map((p) => p.lat);
   const lngs = spec.points.map((p) => p.lng);
@@ -1342,20 +1605,188 @@ R.map = (spec) => {
   const maxLng = Math.max(...lngs);
   const W = 420;
   const H = 210;
-  const pad = 22;
+  const pad = 26;
   const project = (lat, lng) => ({
     x: pad + ((lng - minLng) / (maxLng - minLng || 1)) * (W - pad * 2),
     y: pad + ((maxLat - lat) / (maxLat - minLat || 1)) * (H - pad * 2),
   });
-  const svg = s("svg", { viewBox: `0 0 ${W} ${H}`, width: "100%", height: "auto", role: "img", "aria-label": spec.title || "map" });
-  for (let i = 0; i <= 6; i += 1) {
-    svg.append(s("line", { x1: (W / 6) * i, y1: 0, x2: (W / 6) * i, y2: H, stroke: "var(--nxw-line)", "stroke-width": 0.4, opacity: 0.6 }));
-    svg.append(s("line", { x1: 0, y1: (H / 6) * i, x2: W, y2: (H / 6) * i, stroke: "var(--nxw-line)", "stroke-width": 0.4, opacity: 0.6 }));
+  // One world, one window onto it. Panning and zooming move the viewBox and
+  // nothing else — no CSS transforms, so text stays crisp and the coordinates
+  // in the point list still mean what they say.
+  const FULL = { x: 0, y: 0, w: W, h: H };
+  const view = { ...FULL };
+  const MIN_W = W / 7;
+  const OVERSCAN = W * 0.4;
+  const fit = (value, lo, hi) => Math.min(hi, Math.max(lo, value));
+
+  const svg = s("svg", {
+    viewBox: `0 0 ${W} ${H}`, width: "100%", height: "auto", role: "img",
+    "aria-label": spec.title || "map", class: "nxw-map",
+  });
+  svg.style.touchAction = "none";
+  const ground = s("g", { class: "nxw-map-ground" });
+  // the ground is drawn well past the frame so a pan never reveals an edge
+  for (let i = -6; i <= 12; i += 1) {
+    ground.append(s("line", { x1: (W / 6) * i, y1: -H, x2: (W / 6) * i, y2: H * 2, stroke: "var(--nxw-line)", "stroke-width": 0.4, opacity: 0.6 }));
+    ground.append(s("line", { x1: -W, y1: (H / 6) * i, x2: W * 2, y2: (H / 6) * i, stroke: "var(--nxw-line)", "stroke-width": 0.4, opacity: 0.6 }));
   }
-  const list = h("div", { class: "nxw-opts", style: { marginTop: "9px" } });
-  spec.points.forEach((point) => {
+  const dots = s("g", { class: "nxw-map-dots" });
+  const labels = s("g", { class: "nxw-map-labels" });
+  const shots = spec.points.map((point) => {
     const { x, y } = project(point.lat, point.lng);
-    svg.append(s("circle", { cx: x, cy: y, r: 4.5, fill: "var(--nxw-fg)" }));
+    return { point, x, y };
+  });
+  for (const shot of shots) {
+    const dot = s("circle", {
+      cx: shot.x.toFixed(1), cy: shot.y.toFixed(1), r: 4.5, fill: "var(--nxw-fg)", class: "nxw-map-dot",
+    });
+    dot.append(s("title", { text: `${shot.point.name} — ${shot.point.detail || `${shot.point.lat.toFixed(3)}, ${shot.point.lng.toFixed(3)}`}` }));
+    shot.dot = dot;
+    dots.append(dot);
+  }
+  svg.append(ground, dots, labels);
+
+  const zoomLabel = h("span", { class: "nxw-sub", text: "1.0×" });
+  const zoomBy = (factor) => {
+    const box = rectOf();
+    zoomAt(factor, box.left + (box.width || W) / 2, box.top + (box.height || H) / 2);
+  };
+  const zoomOut = h("button", { type: "button", class: "nxw-btn", text: "−", "aria-label": "Zoom out" });
+  const zoomIn = h("button", { type: "button", class: "nxw-btn", text: "+", "aria-label": "Zoom in" });
+  const reset = h("button", { type: "button", class: "nxw-btn", text: "Reset view" });
+  zoomOut.onclick = () => zoomBy(1.6);
+  zoomIn.onclick = () => zoomBy(1 / 1.6);
+  reset.onclick = () => {
+    view.x = FULL.x;
+    view.y = FULL.y;
+    view.w = FULL.w;
+    view.h = FULL.h;
+    applyView();
+  };
+
+  function rectOf() {
+    try {
+      const box = svg.getBoundingClientRect?.();
+      if (box && box.width > 0) return box;
+    } catch {
+      /* no layout in this host */
+    }
+    return { left: 0, top: 0, width: W, height: H };
+  }
+
+  function applyView() {
+    svg.setAttribute("viewBox", `${view.x.toFixed(1)} ${view.y.toFixed(1)} ${view.w.toFixed(1)} ${view.h.toFixed(1)}`);
+    const k = view.w / W;
+    const radius = Math.max(0.4, 4.5 * k);
+    for (const shot of shots) shot.dot.setAttribute("r", radius.toFixed(2));
+    // Labels are placed greedily in screen terms, so as the view widens the
+    // ones that would collide drop out and the map thins instead of smearing.
+    labels.replaceChildren();
+    const size = Math.max(4, 10.5 * k);
+    const placed = [];
+    let shown = 0;
+    for (const shot of shots) {
+      const name = shot.point.name;
+      const boxW = name.length * 5.6 * k;
+      const boxH = 13 * k;
+      let x = shot.x + 7 * k;
+      if (x + boxW > view.x + view.w - 4 * k) x = shot.x - 7 * k - boxW;
+      const box = { x, y: shot.y - 12 * k, w: boxW, h: boxH };
+      const collides = placed.some((other) => !(
+        box.x > other.x + other.w || box.x + box.w < other.x || box.y > other.y + other.h || box.y + box.h < other.y
+      ));
+      if (collides) continue;
+      placed.push(box);
+      labels.append(s("text", {
+        x: box.x.toFixed(1), y: (box.y + boxH - 3 * k).toFixed(1), class: "nxw-map-label",
+        "font-size": size.toFixed(1), text: name,
+      }));
+      shown += 1;
+    }
+    svg.dataset.labels = String(shown);
+    svg.dataset.zoom = (W / view.w).toFixed(2);
+    zoomLabel.textContent = `${(W / view.w).toFixed(1)}×`;
+  }
+
+  function clampView() {
+    view.w = fit(view.w, MIN_W, FULL.w);
+    view.h = view.w * (H / W);
+    view.x = fit(view.x, -OVERSCAN, FULL.w + OVERSCAN - view.w);
+    view.y = fit(view.y, -OVERSCAN, FULL.h + OVERSCAN - view.h);
+    // a viewBox of "-0.0" is technically fine and visually silly
+    for (const key of ["x", "y", "w", "h"]) if (Math.abs(view[key]) < 0.05) view[key] = 0;
+  }
+
+  function zoomAt(factor, clientX, clientY) {
+    const box = rectOf();
+    const scale = view.w / (box.width || W);
+    const wx = view.x + (clientX - box.left) * scale;
+    const wy = view.y + (clientY - box.top) * scale;
+    const nextW = fit(view.w * factor, MIN_W, FULL.w);
+    if (Math.abs(nextW - view.w) < 0.01) return;
+    const ratio = nextW / view.w;
+    view.x = wx - (wx - view.x) * ratio;
+    view.y = wy - (wy - view.y) * ratio;
+    view.w = nextW;
+    clampView();
+    applyView();
+  }
+
+  const pointers = new Map();
+  let drag = null;
+  let pinch = null;
+  svg.addEventListener("pointerdown", (event) => {
+    if (event.button != null && event.button !== 0) return;
+    const id = event.pointerId ?? 1;
+    pointers.set(id, { x: event.clientX, y: event.clientY });
+    if (pointers.size === 1) drag = { x: event.clientX, y: event.clientY, view: { ...view } };
+    else if (pointers.size === 2) {
+      const [a, b] = [...pointers.values()];
+      pinch = { dist: Math.hypot(a.x - b.x, a.y - b.y) || 1, view: { ...view } };
+      drag = null;
+    }
+    svg.setPointerCapture?.(id);
+    svg.classList.add("is-dragging");
+  });
+  svg.addEventListener("pointermove", (event) => {
+    const id = event.pointerId ?? 1;
+    if (!pointers.has(id)) return;
+    pointers.set(id, { x: event.clientX, y: event.clientY });
+    if (pointers.size >= 2 && pinch) {
+      const [a, b] = [...pointers.values()];
+      const dist = Math.hypot(a.x - b.x, a.y - b.y) || 1;
+      view.x = pinch.view.x;
+      view.y = pinch.view.y;
+      view.w = pinch.view.w;
+      view.h = pinch.view.h;
+      zoomAt(pinch.dist / dist, (a.x + b.x) / 2, (a.y + b.y) / 2);
+      return;
+    }
+    if (!drag) return;
+    const box = rectOf();
+    const scale = view.w / (box.width || W);
+    view.x = drag.view.x - (event.clientX - drag.x) * scale;
+    view.y = drag.view.y - (event.clientY - drag.y) * scale;
+    clampView();
+    applyView();
+  });
+  const release = (event) => {
+    pointers.delete(event.pointerId ?? 1);
+    if (pointers.size < 2) pinch = null;
+    if (pointers.size === 0) {
+      drag = null;
+      svg.classList.remove("is-dragging");
+    }
+  };
+  svg.addEventListener("pointerup", release);
+  svg.addEventListener("pointercancel", release);
+  svg.addEventListener("wheel", (event) => {
+    event.preventDefault?.();
+    zoomAt(Math.exp((event.deltaY || 0) * 0.0018), event.clientX ?? 0, event.clientY ?? 0);
+  }, { passive: false });
+
+  const list = h("div", { class: "nxw-opts", style: { marginTop: "9px" } });
+  for (const point of spec.points) {
     list.append(
       h("div", { class: "nxw-opt", style: { cursor: "default" } },
         h("span", { class: "nxw-k", text: "•" }),
@@ -1366,8 +1797,14 @@ R.map = (spec) => {
         }),
       ),
     );
-  });
-  return shell(spec, h("div", {}, svg, h("p", { class: "nxw-sub", text: "Schematic positions — open a point for the real map." }), list));
+  }
+  applyView();
+  return shell(spec, h("div", {},
+    svg,
+    h("div", { class: "nxw-map-bar" }, zoomOut, zoomIn, zoomLabel, reset),
+    h("p", { class: "nxw-sub", text: "Schematic ground — drag to pan, scroll or pinch to zoom. Open a point for the real map." }),
+    list,
+  ));
 };
 
 R.schedule = (spec) => {

@@ -185,6 +185,11 @@ export const WIDGET_TYPES = {
     purpose: "KPI dashboard in one card: up to six metric cards with a labelled delta only when a baseline is given, a trend line, and a small table.",
     fields: ["title", "kpis", "trend", "table", "note"],
   },
+  flowchart: {
+    send: false,
+    purpose: "Process or architecture diagram: shaped nodes on layered rows, labelled directional edges, orthogonal routing that never crosses a box, cycles drawn back along the bottom.",
+    fields: ["title", "nodes", "edges", "note"],
+  },
   onboarding: {
     send: true,
     purpose: "Sequential onboarding questions to personalise the workspace.",
@@ -858,6 +863,46 @@ export function normalizeWidget(raw) {
       const table = columns.length && rows.length ? { columns, rows } : null;
       if (!kpis.length && !trend && !table) return null;
       return { ...base, kpis, ...(trend ? { trend } : {}), ...(table ? { table } : {}) };
+    }
+    case "flowchart": {
+      const shapes = new Set(["rect", "rounded", "decision", "cylinder"]);
+      const seen = new Set();
+      const nodes = arr(raw.nodes, 40)
+        .map((n, i) => {
+          if (!n || typeof n !== "object") return null;
+          const label = str(n.label ?? n.name ?? n.id, 120);
+          if (!label) return null;
+          let id = str(n.id ?? n.key, 40).replace(/[^A-Za-z0-9_.-]/g, "");
+          if (!id || seen.has(id)) id = `n${i + 1}`;
+          while (seen.has(id)) id = `${id}_`;
+          seen.add(id);
+          const shape = str(n.shape, 20).toLowerCase();
+          const detail = str(n.detail ?? n.description, 160);
+          return {
+            id,
+            label,
+            shape: shapes.has(shape) ? shape : "rounded",
+            ...(detail ? { detail } : {}),
+          };
+        })
+        .filter(Boolean);
+      if (nodes.length < 2) return null;
+      const ids = new Set(nodes.map((n) => n.id));
+      const edges = arr(raw.edges, 80)
+        .map((e) => {
+          if (Array.isArray(e)) return e.length >= 2 && ids.has(String(e[0])) && ids.has(String(e[1]))
+            ? { from: String(e[0]), to: String(e[1]), label: str(e[2], 60) }
+            : null;
+          if (e && typeof e === "object") {
+            const from = str(e.from ?? e.source, 40);
+            const to = str(e.to ?? e.target, 40);
+            return ids.has(from) && ids.has(to) ? { from, to, label: str(e.label, 60) } : null;
+          }
+          return null;
+        })
+        .filter(Boolean);
+      if (!edges.length) return null;
+      return { ...base, nodes, edges };
     }
     default:
       return null;

@@ -96,9 +96,9 @@ test("the widget protocol offers the same two choices", () => {
   const text = widgetPrompt();
   assert.match(text, /institutional/);
   assert.match(text, /surface: dark \(default/);
-  assert.match(text, /no flowchart, architecture or simulation widget/);
-  // these four are native now, so the protocol must offer them
-  for (const native of ["calculator", "dashboard", "sheet", "compare"]) assert.ok(text.includes(native), `${native} missing from the widget protocol`);
+  assert.match(text, /no architecture or simulation widget/);
+  // these five are native now, so the protocol must offer them
+  for (const native of ["calculator", "dashboard", "flowchart", "sheet", "compare"]) assert.ok(text.includes(native), `${native} missing from the widget protocol`);
   // the tables are sortable now, so the protocol must not deny it
   assert.ok(!/sortable-table/.test(text), "sheet and compare sort for real; do not call them static");
   assert.match(text, /kind "hbar"/, "the horizontal bar is offered to the model");
