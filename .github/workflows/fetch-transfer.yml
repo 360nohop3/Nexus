@@ -46,7 +46,7 @@ jobs:
           # Probe the web app's own download-link API (found in its JS
           # chunks): GET /api/transfer/downloads/metadata and .../link
           export LANDING_CLEAN="${LANDING_URL% *}"
-          python3 - <<'PY' | tee -a debug.txt
+          python3 - <<'PY' 2>&1 | tee -a debug.txt
           import json, re, urllib.request, urllib.parse, pathlib, zipfile
           start = pathlib.Path("debug.txt").read_text().split("start=")[-1].splitlines()[0].strip()
           q = urllib.parse.parse_qs(urllib.parse.urlparse(start).query)
@@ -55,7 +55,7 @@ jobs:
           landing = __import__("os").environ.get("LANDING_CLEAN", "")
           print("IDS", tid, fid)
           cookies = []
-          for line in pathlib.Path("cookies.txt").read_text("ignore").splitlines():
+          for line in pathlib.Path("cookies.txt").read_text("utf-8", "ignore").splitlines():
               if line.startswith("#") or not line.strip():
                   continue
               parts = line.split("\t")
