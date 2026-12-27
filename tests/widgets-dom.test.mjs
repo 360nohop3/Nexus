@@ -1,0 +1,300 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { parseHTML } from "linkedom";
+import { FIXTURES, FIXTURE_NAMES } from "./widget-fixtures.mjs";
+
+// A real DOM (linkedom) so renderers, handlers and DOM writes are exercised
+// for every widget type, not just imported.
+const { document, window } = parseHTML("<!doctype html><html><head></head><body></body></html>");
+globalThis.document = document;
+globalThis.Node = window.Node;
+globalThis.HTMLElement = window.HTMLElement;
+globalThis.HTMLTextAreaElement = window.HTMLTextAreaElement;
+globalThis.Event = window.Event;
+globalThis.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} });
+
+const { renderWidget, mountReply, RENDERERS, ensureWidgetStyles } = await import("../public/widgets.mjs");
+const { WIDGET_NAMES } = await import("../public/widgets-schema.mjs");
+
+const click = (node) => node.dispatchEvent(new window.Event("click", { bubbles: true }));
+const byText = (root, text, selector = "button") =>
+  [...root.querySelectorAll(selector)].find((node) => node.textContent.includes(text));
+
+test("every widget type renders a real node", () => {
+  ensureWidgetStyles();
+  assert.ok(document.querySelector("#nxw-styles"), "styles injected once");
+  for (const type of WIDGET_NAMES) {
+    const node = renderWidget(FIXTURES[type], { send() {} });
+    assert.ok(node, `${type} failed to render`);
+    assert.equal(node.getAttribute("data-nxw"), type);
+    assert.ok(node.textContent.trim().length > 0, `${type} rendered empty`);
+  }
+  assert.equal(Object.keys(RENDERERS).length, WIDGET_NAMES.length);
+});
+
+test("invalid or unknown specs render nothing", () => {
+  assert.equal(renderWidget({ type: "nope" }), null);
+  assert.equal(renderWidget(null), null);
+  assert.equal(renderWidget({ type: "poll", options: ["solo"] }), null);
+});
+
+test("poll counts votes and sends them", () => {
+  const sent = [];
+  const node = renderWidget(FIXTURES.poll, { send: (text) => sent.push(text) });
+  click(node.querySelectorAll(".nxw-opt")[1]);
+  assert.match(node.textContent, /100%/, "vote shows a tally");
+  click(byText(node, "Send vote"));
+  assert.deepEqual(sent, ["Voted: No — poll: Ship on Friday?"]);
+});
+
+test("poll keeps one answer unless multi is set", () => {
+  const node = renderWidget({ type: "poll", options: ["A", "B", "C"], multi: false }, { send() {} });
+  const opts = node.querySelectorAll(".nxw-opt");
+  click(opts[0]);
+  click(opts[1]);
+  const pressed = [...node.querySelectorAll(".nxw-opt")].filter((o) => o.getAttribute("aria-pressed") === "true");
+  assert.equal(pressed.length, 1);
+});
+
+test("mcq marks right and wrong and explains", () => {
+  const sent = [];
+  const node = renderWidget(FIXTURES.mcq, { send: (text) => sent.push(text) });
+  click(node.querySelectorAll(".nxw-opt")[1]);
+  assert.ok(node.querySelector(".nxw-bad"), "wrong choice flagged");
+  assert.match(node.textContent, /It streams tokens/);
+  click(byText(node, "Send answer"));
+  assert.match(sent[0], /My answer to “Which is a stream\?”: Postgres/);
+});
+
+test("quiz runs to a score", () => {
+  const sent = [];
+  const node = renderWidget(FIXTURES.quiz, { send: (text) => sent.push(text) });
+  click(node.querySelectorAll(".nxw-opt")[1]);
+  click(byText(node, "Finish quiz"));
+  assert.match(node.textContent, /Score 1 \/ 1/);
+  click(byText(node, "Send my score"));
+  assert.match(sent[0], /1\/1/);
+});
+
+test("chips send their label", () => {
+  const sent = [];
+  const node = renderWidget(FIXTURES.chips, { send: (text) => sent.push(text) });
+  click(node.querySelectorAll(".nxw-chip")[0]);
+  assert.deepEqual(sent, ["Go deeper"]);
+});
+
+test("form blocks on required fields then sends every value", () => {
+  const sent = [];
+  const node = renderWidget(FIXTURES.form, { send: (text) => sent.push(text) });
+  const submit = byText(node, "Build it");
+  click(submit);
+  assert.equal(sent.length, 0, "required field blocks submit");
+  assert.match(node.textContent, /Audience is required/);
+  const inputs = node.querySelectorAll("input, select");
+  assert.equal(inputs.length, 2);
+  assert.equal(inputs[1].tagName, "SELECT");
+  assert.equal(inputs[1].querySelectorAll("option").length, 2, "select renders its options");
+  inputs[0].value = "founders";
+  click(submit);
+  assert.match(sent[0], /Audience: founders/);
+});
+
+test("rating sends stars plus a note", () => {
+  const sent = [];
+  const node = renderWidget(FIXTURES.rating, { send: (text) => sent.push(text) });
+  click(node.querySelectorAll(".nxw-star")[3]);
+  node.querySelector("input[type=text]").value = "quick";
+  click(byText(node, "Send rating"));
+  assert.equal(sent[0], "Rating 4/5 — quick (How was it?)");
+});
+
+test("flashcards flip and move", () => {
+  const node = renderWidget({ type: "flashcards", cards: [{ front: "Q1", back: "A1" }, { front: "Q2", back: "A2" }] }, { send() {} });
+  const flip = node.querySelector(".nxw-flip");
+  assert.match(flip.textContent, /Q1/);
+  click(flip);
+  assert.match(node.querySelector(".nxw-flip").textContent, /A1/);
+  click(byText(node, "Next"));
+  assert.match(node.querySelector(".nxw-flip").textContent, /Q2/);
+  assert.match(node.textContent, /2 \/ 2/);
+});
+
+test("tutor reveals one hint at a time and keeps the answer last", () => {
+  const node = renderWidget(FIXTURES.tutor, { send() {} });
+  assert.doesNotMatch(node.textContent, /Retry on 503/);
+  click(byText(node, "Reveal hint"));
+  assert.match(node.textContent, /Hint 1/);
+  assert.doesNotMatch(node.textContent, /Hint 2/);
+  click(byText(node, "Reveal hint"));
+  assert.match(node.textContent, /Hint 2/);
+  assert.match(node.textContent, /Retry on 503/, "answer appears once hints are done");
+});
+
+test("chart draws series and toggles a table", () => {
+  const node = renderWidget(FIXTURES.chart, { send() {} });
+  assert.ok(node.querySelector("svg"));
+  assert.equal(node.querySelectorAll("svg rect").length, 2, "one bar per value");
+  const tableWrap = node.querySelectorAll(".nxw-scroll")[0];
+  assert.ok(tableWrap.classList.contains("nxw-hidden"));
+  click(byText(node, "Table"));
+  assert.ok(!node.querySelectorAll(".nxw-scroll")[0].classList.contains("nxw-hidden"));
+  assert.equal(node.querySelectorAll(".nxw-scroll")[0].querySelectorAll("tr").length, 3, "header + 2 rows");
+  assert.match(node.textContent, /Signups/);
+});
+
+test("diff counts additions and removals", () => {
+  const node = renderWidget(FIXTURES.diff, { send() {} });
+  assert.match(node.textContent, /\+2/);
+  assert.match(node.textContent, /−2/);
+  const lines = node.querySelectorAll(".nxw-diff div");
+  assert.equal([...lines].filter((l) => l.className === "add").length, 2);
+  assert.equal([...lines].filter((l) => l.className === "del").length, 2);
+});
+
+test("schedule picks a slot and confirms it", () => {
+  const sent = [];
+  const node = renderWidget(FIXTURES.schedule, { send: (text) => sent.push(text) });
+  const slots = node.querySelectorAll(".nxw-slot");
+  assert.equal(slots.length, 2);
+  click(slots[1]);
+  assert.match(node.textContent, /Picked Tue 10:00/);
+  click(byText(node, "Confirm slot"));
+  assert.equal(sent[0], "Booked Tue 10:00 for Kickoff");
+});
+
+test("sheet recalculates and sends CSV", () => {
+  const sent = [];
+  const node = renderWidget(FIXTURES.sheet, { send: (text) => sent.push(text) });
+  const inputs = node.querySelectorAll("input");
+  assert.equal(inputs.length, 4);
+  inputs[3].value = "30";
+  inputs[3].dispatchEvent(new window.Event("input", { bubbles: true }));
+  assert.match(node.textContent, /Cost: 42/);
+  click(byText(node, "Send sheet"));
+  assert.match(sent[0], /Item,Cost/);
+  assert.match(sent[0], /Domain,12/);
+  assert.match(sent[0], /Hosting,30/);
+});
+
+test("goal tracker adjusts progress and reports", () => {
+  const sent = [];
+  const node = renderWidget(FIXTURES.goal, { send: (text) => sent.push(text) });
+  click(byText(node, "+"));
+  assert.match(node.textContent, /3\/5/);
+  click(byText(node, "Send progress"));
+  assert.match(sent[0], /Ship v1: 3\/5 steps/);
+});
+
+test("board moves cards between columns and sends the plan", () => {
+  const sent = [];
+  const node = renderWidget(FIXTURES.board, { send: (text) => sent.push(text) });
+  const cardRow = node.querySelectorAll(".nxw-row")[0];
+  const arrows = cardRow.querySelectorAll("button");
+  assert.equal(arrows.length, 2);
+  click(arrows[1]);
+  click(byText(node, "Send board"));
+  assert.match(sent[0], /Todo: B/);
+  assert.match(sent[0], /Doing: A/);
+});
+
+test("onboarding collects answers then sends them", () => {
+  const sent = [];
+  const node = renderWidget(FIXTURES.onboarding, { send: (text) => sent.push(text) });
+  click(node.querySelector(".nxw-chip"));
+  click(byText(node, "Apply these answers"));
+  assert.match(sent[0], /What do you build\?: Sites/);
+});
+
+test("checkin requires a choice before sending", () => {
+  const sent = [];
+  const node = renderWidget(FIXTURES.checkin, { send: (text) => sent.push(text) });
+  click(byText(node, "Send check-in"));
+  assert.equal(sent.length, 0);
+  click(byText(node, "4"));
+  click(byText(node, "Send check-in"));
+  assert.match(sent[0], /Energy today\? — 4/);
+});
+
+test("slides and storybook navigate", () => {
+  const slides = renderWidget(FIXTURES.slides, { send() {} });
+  assert.match(slides.textContent, /Intro/);
+  click(byText(slides, "→"));
+  assert.match(slides.textContent, /2 \/ 2/);
+  assert.match(slides.textContent, /Next/);
+  assert.doesNotMatch(slides.textContent, /null/);
+  const story = renderWidget(FIXTURES.storybook, { send() {} });
+  assert.match(story.textContent, /Once upon a time/);
+});
+
+test("miniapp and playground frames stay sandboxed", () => {
+  const app = renderWidget(FIXTURES.miniapp, { send() {} });
+  const frame = app.querySelector("iframe");
+  assert.match(frame.getAttribute("sandbox"), /allow-scripts/);
+  assert.doesNotMatch(frame.getAttribute("sandbox"), /allow-same-origin/);
+  assert.match(frame.getAttribute("srcdoc"), /onclick/);
+
+  const play = renderWidget(FIXTURES.playground, { send() {} });
+  const textarea = play.querySelector("textarea");
+  textarea.value = "return 2 + 2;";
+  click(byText(play, "Run"));
+  const out = play.querySelector("iframe");
+  assert.ok(!out.classList.contains("nxw-hidden"));
+  assert.match(out.getAttribute("srcdoc"), /2 \+ 2/);
+});
+
+test("miniapp offers the canvas when the host supports it", () => {
+  const opened = [];
+  const app = renderWidget(FIXTURES.miniapp, { send() {}, openCanvas: (payload) => opened.push(payload) });
+  click(byText(app, "Open in canvas"));
+  assert.equal(opened.length, 1);
+  assert.match(opened[0].source, /onclick/);
+  assert.match(opened[0].name, /\.html$/);
+});
+
+test("labels are escaped, never injected as markup", () => {
+  const evil = '<img src=x onerror="alert(1)">';
+  const poll = renderWidget({ type: "poll", options: [evil, "safe"] }, { send() {} });
+  assert.equal(poll.querySelectorAll("img").length, 0, "no markup from option labels");
+  assert.match(poll.textContent, /onerror/);
+  const slides = renderWidget({ type: "slides", slides: [{ title: evil, bullets: [evil] }] }, { send() {} });
+  assert.equal(slides.querySelectorAll("img").length, 0);
+});
+
+test("concept map nodes are clickable and report connections", () => {
+  const node = renderWidget(FIXTURES.conceptmap, { send() {} });
+  const groups = node.querySelectorAll(".nxw-node");
+  assert.equal(groups.length, 2);
+  click(groups[0]);
+  assert.match(node.textContent, /1 connection/);
+});
+
+test("mountReply mounts widgets in order and skips broken blocks", () => {
+  const host = document.createElement("div");
+  const text = [
+    "Some prose.",
+    "```nexus-widget",
+    '{"type":"chips","options":["a"]}',
+    "```",
+    "```nexus-widget",
+    "{broken json}",
+    "```",
+    "```nexus-widget",
+    '{"type":"rating","scale":5}',
+    "```",
+  ].join("\n");
+  const count = mountReply(host, text, { send() {} });
+  assert.equal(count, 2);
+  assert.equal(host.querySelectorAll("[data-nxw]").length, 2);
+  assert.equal(host.querySelectorAll("[data-nxw]")[0].getAttribute("data-nxw"), "chips");
+});
+
+test("two widgets on one page keep their own send context", () => {
+  const a = [];
+  const b = [];
+  const first = renderWidget({ type: "chips", options: ["one"] }, { send: (text) => a.push(text) });
+  const second = renderWidget({ type: "chips", options: ["two"] }, { send: (text) => b.push(text) });
+  click(second.querySelector(".nxw-chip"));
+  click(first.querySelector(".nxw-chip"));
+  assert.deepEqual(a, ["one"]);
+  assert.deepEqual(b, ["two"]);
+});

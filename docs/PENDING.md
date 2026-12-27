@@ -133,6 +133,27 @@ Started at 25 tools (18 connector + 7 core). **Target reached: 50 tools** (43 co
 - [x] **Batch 4 — Core & misc (+4 → 50)**: `neon_list_tables`,
   `sentry_get_issue`, `cloudflare_list_zones`, `regex_test`.
 
+## K. Interactive widgets — [ME] (built, shipped)
+
+34 widget types, one shared renderer for both UIs (`public/widgets.mjs`),
+one schema/prompt contract (`public/widgets-schema.mjs`, `src/lib/widget-prompt.mjs`).
+
+- [x] **Protocol**: the model ends a reply with a ```` ```nexus-widget ```` block;
+      fences are filtered out of the prose (streaming-safe, so JSON never flashes)
+      and the real widget mounts under the answer. A click becomes the user's next
+      message. Max 6 per reply, every field validated and capped before render.
+- [x] **Ask**: poll, mcq, chips, pick, form, rating, onboarding, checkin.
+- [x] **Study**: flashcards, quiz, quiz-from-file, tutor, timeline, concept map.
+- [x] **Data**: chart (line/bar/area/scatter/pie + table toggle), compare, sheet
+      (editable, totals, CSV out), map (schematic + OSM links), schedule, diff.
+- [x] **Creative**: slides, storybook, audio, stylepicker, image variants,
+      mini-app and code playground (both sandboxed, no same-origin).
+- [x] **Work**: booking, products, recipe, itinerary, board, recap, goal tracker.
+- [x] **Gallery**: `/widgets.html` renders every type with the real renderer, so
+      the set can be inspected without spending model turns.
+- [ ] Persisting widgets across reload is deliberately out of scope: the widget
+      lives for the session, the transcript keeps the prose and your answers.
+
 ## J. Claude-style capabilities — [ME]
 
 - [x] **Artifact canvas** (side panel): live sandboxed preview, Preview/Code

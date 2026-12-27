@@ -343,6 +343,52 @@ test("connector skills stay docs-only until their tools are enabled", () => {
   assert.match(skills, /Connector playbooks/);
 });
 
+test("interactive widgets are wired into both UIs and the system prompt", () => {
+  const schema = fs.readFileSync("public/widgets-schema.mjs", "utf8");
+  const widgets = fs.readFileSync("public/widgets.mjs", "utf8");
+  const prompt = fs.readFileSync("src/lib/widget-prompt.mjs", "utf8");
+  const core = fs.readFileSync("src/lib/core.mjs", "utf8");
+
+  // protocol + all renderers exist in the shared module
+  assert.match(schema, /export const WIDGET_TYPES/);
+  assert.match(schema, /export function normalizeWidget/);
+  assert.match(schema, /export function createWidgetStream/);
+  assert.match(schema, /export function stripWidgets/);
+  assert.match(widgets, /export function renderWidget/);
+  assert.match(widgets, /export function mountReply/);
+  assert.match(widgets, /data-nxw/);
+  // miniapps/playgrounds stay sandboxed without same-origin access
+  const sandbox = widgets.match(/const SANDBOX = "([^"]+)"/);
+  assert.ok(sandbox, "sandbox string present");
+  assert.doesNotMatch(sandbox[1], /allow-same-origin/);
+
+  // prompt tells the model how to emit a widget, and core injects it
+  assert.match(prompt, /nexus-widget/);
+  assert.match(prompt, /widgetPrompt/);
+  assert.match(core, /widgetPrompt\(\)/);
+
+  // premium page: filter fences out of the stream, mount after the turn
+  const html = fs.readFileSync("public/liquid-glass.html", "utf8");
+  assert.match(html, /pgWidgetStream/);
+  assert.match(html, /pgMountWidgets/);
+  assert.match(html, /pgStripWidgets/);
+  assert.match(html, /\/widgets\.mjs/);
+  assert.match(html, /pgWidgetSend/);
+
+  // workspace: same protocol through nexus.js
+  const js = fs.readFileSync("public/nexus.js", "utf8");
+  assert.match(js, /createWidgetStream/);
+  assert.match(js, /mountReplyWidgets/);
+  assert.match(js, /nexus-widgets/);
+  assert.match(js, /nexusWidgetSend/);
+  assert.ok(fs.existsSync("public/widgets.mjs"));
+  assert.ok(fs.existsSync("public/widgets-schema.mjs"));
+  const gallery = fs.readFileSync("public/widgets.html", "utf8");
+  assert.match(gallery, /from "\/widgets\.mjs"/, "gallery uses the real renderer");
+  assert.match(gallery, /renderWidget\(spec, \{ send \}\)/);
+  assert.match(fs.readFileSync("public/nexus.css", "utf8"), /\.app \.nexus-widgets \{/);
+});
+
 test("MCP bridge grew tools/call and resources/read behind the same guards", () => {
   const bridge = fs.readFileSync("src/lib/tool-bridge.mjs", "utf8");
   assert.match(bridge, /export async function callMcp/);

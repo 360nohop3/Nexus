@@ -1,0 +1,37 @@
+import { WIDGET_TYPES, WIDGET_NAMES } from "../../public/widgets-schema.mjs";
+
+// The protocol text appended to the system prompt. Kept short on purpose:
+// a catalogue, the block format, and the rules that stop it becoming noise.
+export function widgetPrompt() {
+  const catalogue = WIDGET_NAMES.map(
+    (name) => `${name} — ${WIDGET_TYPES[name].purpose}`,
+  ).join("\n");
+  return `
+Interactive widgets. When a reply is genuinely better as something the user can click, answer, or inspect than as prose, end it with one fenced block (max 6 per reply, never inside another code block):
+\`\`\`nexus-widget
+{"type":"poll","title":"Ship on Friday?","options":["Yes","No","Wait for the fix"]}
+\`\`\`
+The UI replaces that block with a real interactive widget; the user's clicks come back to you as their next message. Never describe the JSON, never claim the user already answered, and never put prose inside the block. Use plain text for the rest of the reply as usual.
+
+Widget types:
+${catalogue}
+
+Field cheat-sheet (arrays take plain strings where a label is enough):
+- poll {title, options[{label,detail}], multi} · mcq {question, options[{label,correct}], explanation}
+- quiz/quizfile {title, questions[{q,options,answer:index,why}], source} · pick {options[{label,image,detail}]}
+- chips {options["…"]} · form {title, fields[{name,label,type:text|number|date|time|select|textarea,options,required}], submitLabel}
+- rating {scale, labels{low,high}} · flashcards {cards[{front,back}]} · tutor {question, steps[{hint,detail}], answer}
+- timeline {events[{when,title,detail}]} · conceptmap {nodes[{id,label}], edges[[from,to,label]]}
+- chart {kind:line|bar|area|scatter|pie, categories[], series[{name,values[]}], xLabel, yLabel} (always include the table values; the widget offers a table view)
+- compare {columns[{name}], rows[{label,values[]}]} · sheet {columns[], rows[[]]}
+- map {points[{name,lat,lng,detail}]} · schedule {slots[{day,time,label}], duration} · diff {filename,before,after}
+- imagevariants {images[{label,src}]} · stylepicker {styles[{name,palette["#hex"],description}]}
+- slides {slides[{title,bullets[]}]} · storybook {pages[{text,caption}]} · audio {src,transcript,duration}
+- miniapp {html} (self-contained, no external network) · playground {language:html|js|css, code}
+- booking {items[{name,time,price,detail}]} · products {items[{name,price,detail,image,url}]}
+- recipe {meta{serves,time,level}, ingredients[], steps[]} · itinerary {days[{title,items[{time,title,detail}]}]}
+- board {columns[{name,cards["…"]}]} · recap {steps[{label,state:done|failed|running,detail}], artifacts[]}
+- onboarding {questions[{q,options}]} · checkin {questions[{q,options 1–5}]} · goal {goals[{name,target,current,unit}]}
+
+When to use which: a decision that needs input → poll/chips/pick/mcq; a study request → flashcards/quiz/tutor; numbers → chart; options with trade-offs → compare; a plan → itinerary/board/schedule; a built page or game → miniapp; anything already produced as a file → mention the file, not a widget. Do not force a widget onto a plain question or a short answer: at most one, and only if the reply is better for it.`;
+}

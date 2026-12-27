@@ -2064,6 +2064,9 @@ converse=async function(text,kind,opts={}){
   const toolsLive=pgToolsLive(box);
   const streamLive=pgStreamLive(box);
   let fullText='', firstEvent=false, streamErr='';
+  /* widgets: fences are filtered out of the visible prose and mounted after */
+  const widgetSpecs=[];
+  const widgetStream=(typeof pgWidgetStream==='function')?pgWidgetStream(spec=>widgetSpecs.push(spec)):null;
   const markFirst=()=>{
     if(firstEvent) return; firstEvent=true;
     clearTimeout(slowTimer);
@@ -2091,7 +2094,11 @@ converse=async function(text,kind,opts={}){
     if(!e||typeof e!=='object') return;
     if(e.error){ streamErr=String(e.error); return; }
     if(e.done) return true;
-    if(typeof e.delta==='string'&&e.delta){ markFirst(); fullText+=e.delta; streamLive.push(e.delta); }
+    if(typeof e.delta==='string'&&e.delta){
+      markFirst(); fullText+=e.delta;
+      const shown=widgetStream?widgetStream.push(e.delta):e.delta;
+      if(shown) streamLive.push(shown);
+    }
     if(e.step){ markFirst(); toolsLive.start(pgToolLabel(e.step)); }
     if(e.progress){
       markFirst();
@@ -2159,8 +2166,14 @@ converse=async function(text,kind,opts={}){
     fxState.until=performance.now()+500;
     toolsLive.finishAll();
     if(fullText.trim()){
-      streamLive.finish(fullText);
-      pgMsgs.push({role:'assistant',content:fullText});
+      const tail=widgetStream?widgetStream.end():'';
+      if(tail) streamLive.push(tail);
+      const prose=(typeof pgStripWidgets==='function')?pgStripWidgets(fullText):fullText;
+      streamLive.finish(prose);
+      if(widgetSpecs.length&&typeof pgMountWidgets==='function'){
+        pgMountWidgets(box,widgetSpecs,{send:pgWidgetSend});
+      }
+      pgMsgs.push({role:'assistant',content:prose});
       pgSaveConvo(text);
       actions(box);
     }else{
@@ -2698,6 +2711,104 @@ pgLoadAccount();
     }catch{}
   };
 })();
+</script>
+
+<script>
+/* ───────── interactive widgets in replies ─────────
+   The model ends a reply with a ```nexus-widget``` block; the stream filter
+   keeps that block out of the visible prose and this layer mounts the real
+   widget in its place. A widget's click becomes the user's next message, so
+   an answer flows straight back into the conversation. */
+let pgWidgetMod=null;
+const pgWidgetLoad=import('/widgets.mjs').then(m=>{ pgWidgetMod=m; return m; }).catch(()=>null);
+const pgWidgetSchemaLoad=import('/widgets-schema.mjs').then(m=>m).catch(()=>null);
+
+function pgWidgetStream(onWidget){
+  let buffer='', inFence=false, emitted=0, seen=0;
+  const starts=['```nexus-widget','```widget'];
+  return {
+    push(delta){
+      const chunk=String(delta||'');
+      if(!chunk) return '';
+      buffer+=chunk;
+      let out='';
+      for(;;){
+        if(!inFence){
+          let at=-1;
+          for(const marker of starts){
+            const found=buffer.indexOf(marker,Math.max(0,emitted-3));
+            if(found>=0&&(at<0||found<at)) at=found;
+          }
+          if(at<0){
+            const safeEnd=Math.max(emitted,buffer.length-16);
+            if(buffer.length-emitted>24){ out+=buffer.slice(emitted,safeEnd); emitted=safeEnd; }
+            break;
+          }
+          if(at>emitted) out+=buffer.slice(emitted,at);
+          emitted=at; seen=at; inFence=true;
+        }else{
+          const newline=buffer.indexOf('\n',emitted);
+          const close=buffer.indexOf('```',newline<0?emitted+12:newline+1);
+          if(close<0) break;
+          const body=buffer.slice(newline<0?close:newline+1,close);
+          try{
+            const spec=JSON.parse(body.replace(/,\s*([}\]])/g,'$1'));
+            onWidget&&onWidget(spec);
+          }catch{}
+          emitted=close+3;
+          if(buffer[emitted]==='\n') emitted+=1;
+          inFence=false;
+        }
+      }
+      return out;
+    },
+    end(){
+      let rest=buffer.slice(emitted);
+      rest=rest.replace(/```(?:nexus-widget|widget)[\s\S]*?(```|$)/g,'');
+      emitted=buffer.length; inFence=false;
+      return rest;
+    },
+  };
+}
+
+function pgStripWidgets(text){
+  return String(text||'')
+    .replace(/```(?:nexus-widget|widget)[ \t]*\r?\n[\s\S]*?```/g,'')
+    .replace(/```(?:nexus-widget|widget)[ \t]*\r?\n[\s\S]*$/,'')
+    .trim();
+}
+
+function pgMountWidgets(box,specs,ctx){
+  if(!box||!Array.isArray(specs)||!specs.length) return;
+  pgWidgetLoad.then(mod=>{
+    if(!mod) return;
+    const host=document.createElement('div');
+    host.className='pgw-host';
+    let mounted=0;
+    for(const spec of specs.slice(0,6)){
+      const node=mod.renderWidget(spec,ctx);
+      if(!node) continue;
+      node.style.margin='12px 0 2px';
+      host.append(node);
+      mounted+=1;
+    }
+    if(mounted) box.append(host);
+  });
+}
+
+/* a widget click continues the conversation */
+function pgWidgetSend(text){
+  const message=String(text||'').trim();
+  if(!message) return;
+  if(pgBusy){ toast('Wait for the current reply to finish.','var(--amber)'); return; }
+  try{ run(()=>converse(message)); }
+  catch{ try{ input.value=message; grow(); input.focus(); toChat(); }catch{} }
+}
+
+window.pgWidgetStream=pgWidgetStream;
+window.pgStripWidgets=pgStripWidgets;
+window.pgMountWidgets=pgMountWidgets;
+window.pgWidgetSend=pgWidgetSend;
 </script>
 
 </body>

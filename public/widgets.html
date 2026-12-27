@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Nexus widgets — gallery</title>
+<style>
+  :root{--fg:#eef0f3;--fg2:rgba(230,234,240,.66);--line:rgba(255,255,255,.14);--soft:rgba(255,255,255,.06)}
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{background:#0b0c0f;color:var(--fg);font:15px/1.55 -apple-system,BlinkMacSystemFont,"Inter",system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+  header{position:sticky;top:0;z-index:5;display:flex;align-items:center;gap:10px;padding:12px 18px;border-bottom:1px solid var(--line);background:rgba(11,12,15,.92);backdrop-filter:blur(14px)}
+  header i{width:9px;height:9px;background:var(--fg);border-radius:2px;transform:rotate(45deg);flex:none}
+  header b{font-weight:540;font-size:13.5px}
+  header small{color:var(--fg2);font-size:12px;margin-left:auto}
+  main{max-width:760px;margin:0 auto;padding:22px 18px 90px}
+  section{margin:0 0 26px}
+  h2{font-size:11.5px;letter-spacing:.09em;text-transform:uppercase;color:var(--fg2);font-weight:520;margin:0 0 8px}
+  .toast{position:fixed;left:50%;bottom:22px;transform:translate(-50%,12px);background:rgba(22,24,28,.97);border:1px solid var(--line);
+    border-radius:10px;padding:9px 14px;font-size:12.5px;opacity:0;transition:opacity .22s cubic-bezier(.22,1,.36,1),transform .22s cubic-bezier(.22,1,.36,1);
+    pointer-events:none;max-width:min(560px,92vw)}
+  .toast.on{opacity:1;transform:translate(-50%,0)}
+  .hint{color:var(--fg2);font-size:12.5px;margin:0 0 14px}
+</style>
+</head>
+<body>
+<header><i aria-hidden="true"></i><b>Nexus widgets</b><small>every interactive reply block, live</small></header>
+<main>
+  <p class="hint">This is the same renderer the chat uses (<code>public/widgets.mjs</code>). Click around — a click here shows what it would send as your next message.</p>
+  <div id="sections"></div>
+</main>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<script type="module">
+import { renderWidget } from "/widgets.mjs";
+
+const toastEl = document.getElementById("toast");
+let timer = 0;
+function toast(message) {
+  toastEl.textContent = message;
+  toastEl.classList.add("on");
+  clearTimeout(timer);
+  timer = setTimeout(() => toastEl.classList.remove("on"), 2600);
+}
+const send = (text) => toast(`Would send: ${text}`);
+
+const GROUPS = [
+  ["Ask", [
+    { type: "poll", title: "Ship the rewrite on Friday?", options: ["Yes, ship it", "No, one more day", { label: "Decide by Thursday", detail: "I'll prepare both paths" }] },
+    { type: "mcq", question: "Which one is a vector database?", options: [{ label: "pgvector", correct: true }, { label: "Redis streams" }, { label: "Kafka" }], explanation: "pgvector adds vector search to Postgres." },
+    { type: "chips", options: ["Go deeper", "Show me an example", "Keep it short"] },
+    { type: "pick", title: "Pick a direction", options: [{ label: "Minimal", detail: "lots of whitespace, two weights" }, { label: "Editorial", detail: "serif headlines, tighter grid" }, { label: "Utility", detail: "dense tables, small type" }] },
+    { type: "form", title: "Brief the landing page", fields: [{ name: "audience", label: "Who is it for?", required: true }, { name: "tone", label: "Tone", type: "select", options: ["Plain", "Bold", "Technical"] }, { name: "notes", label: "Anything else", type: "textarea" }], submitLabel: "Build the draft" },
+    { type: "rating", title: "How did that answer land?", labels: { low: "Missed it", high: "Exactly right" } },
+    { type: "onboarding", questions: [{ q: "What do you mostly build?", options: ["Websites", "Data work", "Docs"] }, { q: "How should I reply?", options: ["Short and direct", "Thorough"] }] },
+    { type: "checkin", questions: [{ q: "Energy today?", options: ["1", "2", "3", "4", "5"] }, { q: "Focus?", options: ["Low", "Medium", "High"] }] },
+  ]],
+  ["Study", [
+    { type: "flashcards", cards: [{ front: "MCP", back: "Model Context Protocol — a standard way to expose tools and resources to a model." }, { front: "Artifact", back: "A rendered result (page, doc, app) shown beside the conversation." }] },
+    { type: "quiz", title: "MCP in five questions", questions: [{ q: "Which RPC method lists tools?", options: ["tools/list", "mcp/tools"], answer: 0, why: "Discovery uses tools/list." }, { q: "What carries the session?", options: ["A cookie", "Mcp-Session-Id header"], answer: 1 }] },
+    { type: "tutor", question: "Why did signups drop on Wednesday?", steps: [{ hint: "Start with the funnel" }, { hint: "Check the form submit path", detail: "Retries gave up after 3s." }], answer: "A 503 from the auth service plus a 3-second retry ceiling." },
+    { type: "timeline", events: [{ when: "Mar 2026", title: "Computer use goes GA" }, { when: "Nov 2026", title: "Skills over MCP" }, { when: "Jan 2026", title: "MCP Apps panels", detail: "Connectors render their own UI." }] },
+    { type: "conceptmap", nodes: [{ id: "mcp", label: "MCP" }, { id: "tools", label: "Tools" }, { id: "res", label: "Resources" }, { id: "ui", label: "UI apps" }], edges: [["mcp", "tools", "exposes"], ["mcp", "res", "reads"], ["tools", "ui", "renders"]] },
+  ]],
+  ["Data", [
+    { type: "chart", title: "Signups this week", kind: "bar", categories: ["Mon", "Tue", "Wed", "Thu", "Fri"], series: [{ name: "Visits", values: [4812, 4690, 4903, 5010, 4755] }, { name: "Signups", values: [612, 598, 371, 356, 388] }] },
+    { type: "compare", title: "Hosting", columns: [{ name: "Vercel" }, { name: "Netlify" }], rows: [{ label: "Edge functions", values: ["yes", "yes"] }, { label: "Free tier", values: ["hobby, no commercial", "100 GB"] }, { label: "Price", values: ["$20/mo", "$19/mo"] }] },
+    { type: "sheet", title: "Monthly costs", columns: ["Item", "Cost"], rows: [["Domain", "12"], ["Hosting", "20"], ["Database", "19"]] },
+    { type: "map", title: "Where the team is", points: [{ name: "Mumbai", lat: 19.076, lng: 72.877, detail: "HQ" }, { name: "Pune", lat: 18.52, lng: 73.856, detail: "2h away" }] },
+    { type: "schedule", title: "Kickoff call", duration: "30 min", slots: [{ day: "Mon", time: "10:00" }, { day: "Mon", time: "16:00", label: "Tight" }, { day: "Tue", time: "10:00" }, { day: "Wed", time: "11:30" }] },
+    { type: "diff", filename: "lib/signup.ts", before: "for (let i = 0; i < 1; i++) {\n  const res = await post('/api/signup', form);\n  if (res.ok) return res.json();\n}", after: "for (let i = 0; i < 3; i++) {\n  const res = await post('/api/signup', form);\n  if (res.ok) return res.json();\n  await sleep(250 * 2 ** i);\n}" },
+  ]],
+  ["Creative", [
+    { type: "slides", title: "Launch plan", slides: [{ title: "Week 1", bullets: ["Freeze scope", "Write the changelog"] }, { title: "Week 2", bullets: ["Soft launch", "Watch the error budget"] }] },
+    { type: "storybook", title: "How the request travels", pages: [{ text: "You press send. The message is packed with the last few turns.", caption: "1" }, { text: "The model answers with text and maybe a tool call.", caption: "2" }] },
+    { type: "audio", transcript: "A one-minute overview of what changed this week: widgets, an artifact canvas, and MCP apps.", duration: "1:04" },
+    { type: "stylepicker", title: "Palette", styles: [{ name: "AMOLED", palette: ["#000000", "#ffffff", "#9db4cc"], description: "pure black, one accent" }, { name: "Paper", palette: ["#f7f9fc", "#111633", "#2f6bff"], description: "light, blue accent" }] },
+    { type: "miniapp", title: "Focus timer", html: "<!doctype html><meta charset=utf-8><body style='font:15px system-ui;display:grid;place-items:center;height:100vh;margin:0;background:#0b0c0f;color:#eef0f3'><div style='text-align:center'><div id=t style='font-size:44px;font-variant-numeric:tabular-nums'>25:00</div><button id=b style='font:inherit;margin-top:12px;padding:8px 16px;border-radius:10px;border:1px solid #333;background:#17181c;color:inherit;cursor:pointer'>Start</button></div><script>let left=1500,id=null;b.onclick=()=>{if(id){clearInterval(id);id=null;b.textContent='Start';return}b.textContent='Pause';id=setInterval(()=>{left=Math.max(0,left-1);t.textContent=String(Math.floor(left/60)).padStart(2,'0')+':'+String(left%60).padStart(2,'0');if(!left){clearInterval(id);b.textContent='Done'}},200)}<\/script>" },
+    { type: "playground", title: "Retry helper", language: "js", code: "const sleep = (ms) => new Promise((r) => setTimeout(r, ms));\nlet attempt = 0;\nwhile (attempt < 3) {\n  attempt += 1;\n  if (attempt === 3) return `succeeded on attempt ${attempt}`;\n  await sleep(10);\n}" },
+    { type: "imagevariants", title: "Cover options", images: [{ label: "A — dark", src: "data:image/svg+xml;base64," + btoa("<svg xmlns='http://www.w3.org/2000/svg' width='320' height='200'><rect width='320' height='200' fill='#0b0c0f'/><circle cx='160' cy='100' r='46' fill='none' stroke='#eef0f3' stroke-width='1.5'/><text x='160' y='106' fill='#eef0f3' font-family='system-ui' font-size='13' text-anchor='middle'>dark</text></svg>") }, { label: "B — light", src: "data:image/svg+xml;base64," + btoa("<svg xmlns='http://www.w3.org/2000/svg' width='320' height='200'><rect width='320' height='200' fill='#f7f9fc'/><circle cx='160' cy='100' r='46' fill='none' stroke='#111633' stroke-width='1.5'/><text x='160' y='106' fill='#111633' font-family='system-ui' font-size='13' text-anchor='middle'>light</text></svg>") }] },
+  ]],
+  ["Work", [
+    { type: "booking", title: "Slots for a review", items: [{ name: "Design review", time: "Tue 10:00", price: "45 min" }, { name: "Code review", time: "Wed 15:00", price: "30 min" }] },
+    { type: "products", title: "Shortlist", items: [{ name: "Quiet keyboard", price: "$120", detail: "75%, tactile", url: "https://example.com/kb" }, { name: "Ergo mouse", price: "$89", detail: "vertical, wireless" }] },
+    { type: "recipe", title: "Weeknight dal", meta: { serves: "3", time: "25 min", level: "easy" }, ingredients: ["1 cup red lentils", "1 onion", "2 cloves garlic", "1 tsp cumin"], steps: ["Rinse the lentils.", "Simmer with 3 cups water for 18 minutes.", "Fry onion, garlic and cumin; stir in."] },
+    { type: "itinerary", title: "Two days in Pune", days: [{ title: "Day 1", items: [{ time: "09:00", title: "Arrive", detail: "Cab from airport" }, { time: "11:00", title: "Shaniwar Wada" }] }, { title: "Day 2", items: [{ time: "08:00", title: "Sinhagad trek", detail: "Start early, carry water" }] }] },
+    { type: "board", title: "This week", columns: [{ name: "Todo", cards: ["Write tests", "Deploy"] }, { name: "Doing", cards: ["Widget protocol"] }, { name: "Done", cards: ["Canvas panel"] }] },
+    { type: "recap", title: "What ran", steps: [{ label: "Read the ZIP", state: "done", detail: "18 files" }, { label: "Commit to GitHub", state: "done" }, { label: "Deploy to Vercel", state: "failed", detail: "No VERCEL_TOKEN in this preview" }], artifacts: ["index.html", "nexus-shot.png"] },
+    { type: "goal", title: "This month", goals: [{ name: "Ship the update", target: 5, current: 3, unit: "steps" }, { name: "Write 4 notes", target: 4, current: 1 }] },
+  ]],
+];
+
+const sections = document.getElementById("sections");
+for (const [name, specs] of GROUPS) {
+  const section = document.createElement("section");
+  const heading = document.createElement("h2");
+  heading.textContent = name;
+  section.append(heading);
+  for (const spec of specs) {
+    const node = renderWidget(spec, { send });
+    if (node) section.append(node);
+  }
+  sections.append(section);
+}
+</script>
+</body>
+</html>
