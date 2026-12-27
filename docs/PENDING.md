@@ -32,6 +32,18 @@ Full per-connector token steps: [CONNECTORS-SETUP.md](CONNECTORS-SETUP.md).
 - [ ] Optional: `NEXUS_GITHUB_REPO=owner/repo` default commit target.
 - [ ] Cleanup: delete test repos `nexus-test-1` (and `nexus-oauth-test` if created). — Assistant checked 2026-12-21: the Arena GitHub integration can only see the Nexus repo, so it cannot verify/delete them; please check github.com/360nohop3?tab=repositories and delete if present.
 
+## B2. Visual doctrine follow-ups — [ME]
+
+Doctrine shipped (`src/lib/visual-doctrine.mjs`, palette `institutional`, paper
+surface). Missing natives, currently routed to a `miniapp` canvas:
+
+- [ ] **dashboard** widget — KPI cards + trend + table in one card, no iframe
+- [ ] **flowchart / architecture** widget — nodes, directional connectors, decision labels
+- [ ] **sortable, filterable table** — `sheet` is editable but not sortable
+- [ ] **reactive calculator** — inputs recompute outputs and the chart in place
+- [ ] **horizontal bar** chart kind (only vertical exists)
+- [ ] map interactivity (pan/zoom) — today a fixed projected SVG
+
 ## C. Security hardening — [ME] / [DECIDE]
 
 - [x] **[ME]** Move approval signing to a dedicated server-only secret — code done (`NEXUS_APPROVAL_SECRET` preferred, falls back to `NEXUS_ACCESS_KEY`); **[YOU]** set a random value in Vercel env (see `docs/ROTATION.md`).

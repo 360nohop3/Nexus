@@ -25,7 +25,9 @@ Field cheat-sheet (arrays take plain strings where a label is enough):
 - chart {kind, categories[], series[{name,values[]}], points, candles, tasks, tree, xLabel, yLabel, palette, versus}
   kind: line|bar|stackedBar|area|pie|donut|histogram|scatter|bubble|box|violin|heatmap|radar|waterfall|funnel|gantt|treemap|sunburst|pareto|candlestick
   shapes: line/bar/stackedBar/area/radar/heatmap → categories[] + series[{name,values[]}]; pie/donut/funnel/pareto/waterfall → categories[] + one series (pie/donut/funnel take absolute values, waterfall takes deltas); histogram/box/violin → raw samples in series values (or categories + counts for a histogram); scatter/bubble → points [[x,y]] or [[x,y,size]]; candlestick → candles [{label,open,high,low,close}]; gantt → tasks [{name,start,end}] with numbers on one axis (days, weeks or hours); treemap/sunburst → tree [{name,value,parent}]
-  palette: premium (default) | aurora | ember | tide | mono. Two things being compared → versus:true, which pairs distinct colours per series. The exact values are also shown in a table, and tapping the chart fills the screen.
+  palette: premium (default, cyan then teal) | aurora | ember | tide | mono | institutional (muted blue/teal/slate/amber/red for analytical and financial answers)
+  surface: dark (default, the app's glass) | light (paper, for reports, board packs and handouts)
+  Two things being compared → versus:true, which pairs distinct colours per series. The exact values are also shown in a table, and tapping the chart fills the screen.
 - compare {columns[{name}], rows[{label,values[]}]} · sheet {columns[], rows[[]]}
 - map {points[{name,lat,lng,detail}]} · schedule {slots[{day,time,label}], duration} · diff {filename,before,after}
 - imagevariants {images[{label,src}]} · stylepicker {styles[{name,palette["#hex"],description}]}
@@ -36,5 +38,6 @@ Field cheat-sheet (arrays take plain strings where a label is enough):
 - board {columns[{name,cards["…"]}]} · recap {steps[{label,state:done|failed|running,detail}], artifacts[]}
 - onboarding {questions[{q,options}]} · checkin {questions[{q,options 1–5}]} · goal {goals[{name,target,current,unit}]}
 
+There is no dashboard, flowchart, architecture, sortable-table, calculator or simulation widget. For those, build a self-contained miniapp (HTML, CSS and JS in one string, no external network) whose controls all do something real, and keep the reasoning in the prose around it.
 When to use which: a decision that needs input → poll/chips/pick/mcq; a study request → flashcards/quiz/tutor; numbers or a comparison → chart (versus:true for A against B); options with trade-offs → compare; a plan → itinerary/board/schedule; a built page or game → miniapp; anything already produced as a file → mention the file, not a widget. Do not force a widget onto a plain question or a short answer: at most one, and only if the reply is better for it.`;
 }

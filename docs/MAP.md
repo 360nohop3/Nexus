@@ -161,7 +161,11 @@ line · area · bar · stacked bar · pie · donut · histogram · scatter · bu
 box · violin · heatmap · radar · waterfall · funnel · Gantt · treemap · sunburst ·
 Pareto · candlestick.
 
-Pure SVG, no dependency, offline. Plain fills in the palette colours — no glow
+Two grounds, one meaning system: the app's dark glass, or **paper**
+(`surface: "light"` — a paper card, slate ink and a light panel) for anything
+that leaves the product. Six curated palettes: `premium` (default, cyan then
+teal), `aurora`, `ember`, `tide`, `mono`, and `institutional` (muted blue, teal,
+slate, amber, red — the reporting palette). Pure SVG, no dependency, offline. Plain fills in the palette colours — no glow
 filters, no accent halo on the card, no moving sheen: the surface is neutral
 glass and the marks are flat, so the numbers lead. Hairline glass outlines and a
 smooth draw-in stay. Gradient ids (the few shapes that still need a soft fill)
@@ -204,6 +208,22 @@ Max 6 per reply; every field validated; `javascript:`/`data:text/html` sources
 stripped; labels escaped.
 
 ---
+
+## 6.5 Visual doctrine (`src/lib/visual-doctrine.mjs`)
+
+`prompt()` prepends a short doctrine: pick the format from the question, design
+like an analyst (title → subtitle → visual → reading → assumptions), colour
+carries meaning (muted blue informational, teal positive, amber pending, red
+critical), and accuracy outranks beauty — no invented statistics, citations or
+coordinates, no misleading scales, illustrative data labelled as such.
+
+It also states what the client can render, truthfully: the 20 chart kinds, the
+widgets, and `miniapp`/`playground` for arbitrary interactive HTML. There is no
+native dashboard, flowchart, architecture, sortable-table, calculator or
+simulation widget — those are built as a miniapp — and the model is told not to
+offer Mermaid, embeds or markup the client cannot draw. `tests/visual-doctrine`
+keeps the prompt and the renderers in step, including that no mark is a filter
+and that paper/dark really switch in CSS.
 
 ## 7. Runtimes and recovery
 

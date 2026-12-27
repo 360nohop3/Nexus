@@ -730,6 +730,8 @@ R.chart = (spec) => {
   const card = shell(spec, body, { tag: kindLabel(spec.kind) });
   card.classList.add("nxw-chart");
   if (spec.palette) card.dataset.palette = spec.palette;
+  // paper charts sit on a paper card, or a light plot floats on dark glass
+  if (spec.surface === "light") card.dataset.surface = "light";
   return card;
 };
 

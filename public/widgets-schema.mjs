@@ -11,7 +11,7 @@
 // widget in its place. Specs are untrusted model output: every field is
 // validated and capped here before any renderer touches it.
 
-import { CHART_KINDS, KIND_LABEL, normalizeKind, normalizePalette } from "./charts.mjs";
+import { CHART_KINDS, KIND_LABEL, normalizeKind, normalizePalette, normalizeSurface } from "./charts.mjs";
 
 export const MAX_WIDGETS = 6;
 export const MAX_SPEC_CHARS = 60000;
@@ -83,7 +83,7 @@ export const WIDGET_TYPES = {
   chart: {
     send: false,
     purpose: `Interactive chart. Twenty kinds: ${CHART_KINDS.map((kind) => KIND_LABEL[kind].toLowerCase()).join(", ")}. Tap expands to full screen.`,
-    fields: ["title", "kind", "series", "categories", "points", "candles", "tasks", "tree", "xLabel", "yLabel", "palette", "versus", "note"],
+    fields: ["title", "kind", "series", "categories", "points", "candles", "tasks", "tree", "xLabel", "yLabel", "palette", "surface", "versus", "note"],
   },
   compare: {
     send: false,
@@ -379,6 +379,8 @@ export function normalizeWidget(raw) {
     case "chart": {
       const kind = normalizeKind(raw.kind);
       const palette = normalizePalette(raw.palette);
+      // paper only when asked for: the default stays the app's dark glass
+      const surface = normalizeSurface(raw.surface) === "light" ? "light" : undefined;
       const categories = arr(raw.categories ?? raw.labels ?? raw.x, 60).map((c) => str(c, 60)).filter(Boolean);
       const series = arr(raw.series, 6)
         .map((s) => {
@@ -465,6 +467,7 @@ export function normalizeWidget(raw) {
         series,
         palette,
       };
+      if (surface) out.surface = surface;
       if (points.length) out.points = points;
       if (candles.length) out.candles = candles;
       if (tasks.length) out.tasks = tasks;
