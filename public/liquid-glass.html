@@ -755,7 +755,7 @@ function emerge(node,from,delay=0){
 /* ───────── headline ───────── */
 const h1=$('#h1');
 (()=>{h1.innerHTML=h1.textContent.split(' ').map(w=>`<span class="w" aria-hidden="true">${[...w].map(c=>`<span class="l">${c}</span>`).join('')}</span>`).join(' ')})();
-function headline(){const hr=new Date().getHours(),eb=$('#eyebrow');if(eb)eb.textContent=hr<12?'Good morning':hr<18?'Good afternoon':'Good evening';
+function headline(){
   $$('#h1 .l').forEach((l,i)=>{
     l.style.fontVariationSettings='"wght" 700,"wdth" 90';
     if(calm)return;
@@ -1385,7 +1385,7 @@ async function intro(){
   await Promise.all(jobs);
 }
 const hr=new Date().getHours();
-$('#eyebrow').textContent=`Good ${hr<12?'morning':hr<18?'afternoon':'evening'}, Sam.`;
+$('#eyebrow').textContent=`Good ${hr<12?'morning':hr<18?'afternoon':'evening'}`;
 Promise.race([document.fonts?document.fonts.ready:wait(0),wait(900)]).then(intro);
 </script>
 </body>
