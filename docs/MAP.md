@@ -173,6 +173,21 @@ hexes. Two compared series become a versus chart with paired colours. Tap the
 plot to fill the screen; Escape, the backdrop or ✕ closes it; the numbers stay
 in the table view.
 
+### The run light and the waiting state
+
+The composer's send button is the run indicator: an arrow at rest, and while any
+work is tracked (a reply, a demo, a tool run) the arrow fades out, a stop square
+arrives, and a molten bed of blurred cyan/teal/violet blobs churns underneath —
+endless, until the run ends. It is driven from two places so it lights on the tap
+(`pgSendRunState` inside `converse`) and mirrors tracked work from the render loop
+(`pgSendBusy` on `fxState.busy`). A tap while a reply is in flight stops it
+(`pgSendIntercept` → `pgStop`) instead of submitting an empty message.
+
+While waiting, the thread shows an honest row: a travelling hairline and the real
+number of seconds. It never invents a percentage, and it removes itself the moment
+the first token lands. Online tool steps carry a three-bar signal capsule, not a
+tank of water filling up.
+
 ## 6. Widgets — 34 types
 
 Ask/decision: `poll` `mcq` `quiz` (+`quizfile`) `pick` `chips` `form` `rating`
