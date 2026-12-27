@@ -130,6 +130,16 @@ td{border-top:1px solid var(--line)}
 .buffer canvas{width:104px;height:64px;flex:none;border-radius:18px}
 .buffer .bufmeta{display:flex;flex-direction:column;gap:2px;min-width:0}
 .buffer .bufmeta small{font:400 11.5px var(--mono);color:var(--fg2);letter-spacing:.02em}
+/* jump-to-latest bubble, docked beside your newest message */
+.jumpdown{position:fixed;left:14px;z-index:3;width:40px;height:40px;padding:0;border:0;border-radius:50%;
+  display:none;place-items:center;background:rgba(20,26,55,.5);color:var(--fg);text-shadow:var(--shadow);
+  backdrop-filter:blur(16px) saturate(1.1);-webkit-backdrop-filter:blur(16px) saturate(1.1);
+  box-shadow:inset 0 0 0 1px rgba(255,255,255,.3),inset 0 1px 0 rgba(255,255,255,.45),0 8px 22px rgba(0,0,0,.32);
+  opacity:0;transition:opacity .34s var(--sp)}
+.jumpdown.on{display:grid;opacity:1}
+.jumpdown .i{width:17px;height:17px}
+.jumpdown:after{content:"";position:absolute;left:9px;top:5px;width:12px;height:6px;border-radius:50%;background:#fff;opacity:.42;filter:blur(.4px)}
+body[data-theme="day"] .jumpdown{background:rgba(255,255,255,.72)}
 /* wavy-water capsule used by online/search tool steps */
 .wavecap{position:relative;width:32px;height:22px;flex:none;border-radius:11px;overflow:hidden;background:rgba(140,160,255,.12);box-shadow:inset 0 0 0 1px rgba(255,255,255,.42),inset 0 1px 0 rgba(255,255,255,.35)}
 .wavecap i{position:absolute;left:-30%;width:160%;height:190%;top:104%;border-radius:44% 48% 42% 46%;background:linear-gradient(120deg,var(--cyan),var(--violet));transition:top 1s var(--sp)}
@@ -760,7 +770,81 @@ const wait=ms=>new Promise(r=>setTimeout(r,ms));
 async function pause(ms,ep){await wait(ms);if(ep!==epoch)throw CANCEL}
 const run=fn=>Promise.resolve().then(fn).catch(e=>{if(e!==CANCEL)console.error(e)});
 
-/* the thread never scrolls itself: you stay exactly where you scrolled to */
+/* the thread never scrolls itself: you stay exactly where you scrolled to.
+   A glass bubble sits beside your newest message and drops you back down. */
+const jumpBtn=el(`<button type="button" class="jumpdown" id="bJump" data-g="chrome" data-r="20" data-t=".22" aria-label="Jump to the latest message"><svg class="i"><use href="#i-down"/></svg></button>`);
+app.append(jumpBtn);
+let jumpOn=false, jumpTop=0;
+
+const newestUser=()=>{ const all=thread.querySelectorAll('.user'); return all.length?all[all.length-1]:null };
+function jumpSpot(){
+  const top=scroller.getBoundingClientRect().top, bottom=composer.getBoundingClientRect().top;
+  const last=newestUser();
+  let y=bottom-58;                               // fall back to just above the composer
+  if(last){
+    const r=last.getBoundingClientRect();
+    y=r.top+r.height/2-20;                       // level with your newest message
+  }
+  return clamp(y, top+10, bottom-54);
+}
+function jumpWanted(){
+  if(!body.classList.contains('chat')||!newestUser()) return false;
+  return scroller.scrollHeight-scroller.clientHeight-scroller.scrollTop>90;
+}
+/* a droplet that falls from a point and splashes where it lands */
+function bubbleFall(x,y,toY,{size=30,done}={}){
+  if(calm){ done&&done(); return }
+  const b=mkDrop({layer:'over',x,y,w:size,h:size,r:size*.55,k:42,t:.05});
+  let vy=0;
+  const step=dt=>{
+    vy+=1500*dt;
+    b.y+=vy*dt;
+    b.x+=Math.sin(b.y*.045)*.7;
+    const k=clamp(vy/1900,0,.42);
+    b.w=size*(1-k*.3); b.h=size*(1+k*.55); b.r=size*.55*(1+k);
+    if(b.y>=toY){
+      updaters.delete(step); drops.delete(b);
+      ripple(b.x,Math.min(toY,innerHeight-8),1.15);
+      done&&done();
+    }
+  };
+  step.temp=true; updaters.add(step);
+}
+function scrollToEnd(ms=520){
+  const from=scroller.scrollTop, to=scroller.scrollHeight-scroller.clientHeight;
+  if(to-from<2) return;
+  if(calm){ scroller.scrollTop=to; return }
+  const t0=performance.now();
+  const tick=now=>{
+    const p=clamp((now-t0)/ms,0,1);
+    const e=p<.5?4*p*p*p:1-Math.pow(-2*p+2,3)/2;
+    scroller.scrollTop=from+(to-from)*e;
+    if(p<1) requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
+}
+jumpBtn.onclick=()=>{
+  const c=centre(jumpBtn);
+  const land=Math.min(innerHeight-14, composer.getBoundingClientRect().top-18);
+  bubbleFall(c.x,c.y,land,{size:34,done:()=>scrollToEnd()});
+};
+
+updaters.add(dt=>{
+  const want=jumpWanted();
+  if(want&&!jumpOn){
+    jumpOn=true; jumpTop=jumpSpot();
+    jumpBtn.classList.add('on'); jumpBtn.style.top=jumpTop+'px';
+    const c=centre(jumpBtn);                     // the bubble condenses out of a drop
+    bubbleFall(c.x,c.y-34,c.y,{size:22});
+  }else if(!want&&jumpOn){
+    jumpOn=false; jumpBtn.classList.remove('on');
+  }
+  if(jumpOn){
+    const ty=jumpSpot();
+    jumpTop+= (ty-jumpTop)*(calm?1:Math.min(1,dt*9));
+    jumpBtn.style.top=jumpTop.toFixed(1)+'px';
+  }
+});
 
 function el(html){const t=document.createElement('template');t.innerHTML=html.trim();return t.content.firstChild}
 const esc=s=>s.replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
