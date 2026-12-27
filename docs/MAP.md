@@ -138,6 +138,21 @@ what it will commit.
 - **Files**: generated files persist in the browser, come back for follow-ups,
   and reach the model as text (not base64).
 
+### Conversations survive a reload
+
+`pgSaveConvo()` stores the thread markup in
+`localStorage['nexus-premium-history-v1']` (50 chats, last 14 turns of context).
+Every widget carries its own spec in `data-nxw-spec`, so the saved copy drops
+widget markup (`pgPackHtml()` — cheap, and cut between tags) and
+`pgReviveWidgets()` rebuilds the real widget on restore: canvases alive, charts
+drawn at today's width and palette, expand working. Restoring markup alone gives
+a photograph — that is what used to make charts come back black or gone.
+`pgRestoreConvo()` is the one restore path (history pane, scroll-back pill, boot):
+it re-renders from specs and renames chart ids (`freshChartIds()`) so a restored
+`<defs>` can never collide with a fresh render. On boot `pgResumeLast()` picks the
+last chat back up — unless it is over a week old, or the person tapped New chat
+(`sessionStorage['nxFresh']`).
+
 ---
 
 ## 5. Charts — 20 kinds (`public/charts.mjs`)
@@ -147,7 +162,9 @@ box · violin · heatmap · radar · waterfall · funnel · Gantt · treemap · 
 Pareto · candlestick.
 
 Pure SVG, no dependency, offline. Glass gradient fills and hairline outlines, a
-glow tinted by the chart's own colour, smooth draw-in. Five curated palettes
+glow tinted by the chart's own colour, smooth draw-in. Gradient/filter ids carry a
+per-load token, and width/height are written as real pixels beside the viewBox, so
+stored markup can never borrow another chart's defs or collapse without CSS. Five curated palettes
 (premium, aurora, ember, tide, mono) — a picker on the card, never arbitrary
 hexes. Two compared series become a versus chart with paired colours. Tap the
 plot to fill the screen; Escape, the backdrop or ✕ closes it; the numbers stay

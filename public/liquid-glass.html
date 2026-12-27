@@ -1944,19 +1944,72 @@ function pgLoadConvos(){
     if(Array.isArray(v)) pgConvos=v.filter(c=>c&&typeof c.html==='string'&&Array.isArray(c.msgs)).slice(0,50);
   }catch{ pgConvos=[]; }
 }
+function pgPackHtml(){
+  /* Widgets carry their own spec, so the stored copy drops their markup: charts
+     are most of the bytes, a frozen <svg> is stale the moment the palette or the
+     card width changes, and a restored picture has no working expand button. */
+  let html='';
+  try{
+    const clone=thread.cloneNode(true);
+    clone.querySelectorAll('[data-nxw-spec]').forEach(card=>{ card.innerHTML=''; });
+    html=clone.innerHTML;
+  }catch{ html=thread.innerHTML; }
+  if(html.length>120000){
+    // cut between tags, never through one: half an attribute used to parse into
+    // a broken card (and half an <svg> into a black blob)
+    html=html.slice(0,120000);
+    const cut=html.lastIndexOf('<');
+    if(cut>0) html=html.slice(0,cut);
+  }
+  return html;
+}
 function pgSaveConvo(title){
+  try{ sessionStorage.removeItem('nxFresh'); }catch{} // there is a real chat again
   const first=thread.firstElementChild;
   const id=(first&&first.dataset.cid)||('c'+Date.now().toString(36));
   if(first) first.dataset.cid=id;
   const old=pgConvos.find(c=>c.id===id);
   pgConvos=pgConvos.filter(c=>c.id!==id);
-  pgConvos.unshift({id,t:Date.now(),title:old?old.title:String(title||'Conversation').slice(0,60),html:thread.innerHTML.slice(0,120000),msgs:pgMsgs.slice(-14)});
+  pgConvos.unshift({id,t:Date.now(),title:old?old.title:String(title||'Conversation').slice(0,60),html:pgPackHtml(),msgs:pgMsgs.slice(-14)});
   pgConvos=pgConvos.slice(0,50);
   while(pgConvos.length){
     try{ localStorage.setItem('nexus-premium-history-v1',JSON.stringify(pgConvos)); break; }
     catch{ pgConvos.pop(); }
   }
 }
+let pgRestoreSeq=0;
+/* a saved <svg> keeps its gradient and filter ids. Two copies of the same chat,
+   or a fresh render that happens to reuse "nxc1", would collide — one copy then
+   inherits the other's defs and the marks can end up unpainted (black). Give
+   every restored chart its own id space so the markup is self-contained. */
+function freshChartIds(html){
+  if(!html||html.indexOf('<svg')<0) return html;
+  return html.replace(/(<svg\b[^>]*>)([\s\S]*?)<\/svg>/g,(all,open,inner)=>{
+    const tag='r'+(++pgRestoreSeq).toString(36)+Math.random().toString(36).slice(2,4);
+    const body=inner
+      .replace(/\sid="([^"]+)"/g,(m,id)=>` id="${tag}-${id}"`)
+      .replace(/url\(#([^)"]+)\)/g,(m,id)=>`url(#${tag}-${id})`)
+      .replace(/\s(href|xlink:href)="#([^"]+)"/g,(m,attr,id)=>` ${attr}="#${tag}-${id}"`);
+    return open+body+'</svg>';
+  });
+}
+/* One restore path for the history pane, the scroll-back pill and the boot
+   resume. It normalises chart ids, brings the message list back so follow-up
+   turns keep their context, and rebuilds widgets from their specs. */
+function pgRestoreConvo(c){
+  if(!c||typeof c.html!=='string') return false;
+  epoch++;
+  thread.innerHTML=freshChartIds(c.html);
+  glassifyCards();
+  pgMsgs=Array.isArray(c.msgs)?c.msgs.slice():[];
+  pgLastUser=null; pgLastTray=[];
+  const tray=$('#tray'); if(tray) tray.innerHTML='';
+  toChat();
+  try{ if(window.pgReviveWidgets) window.pgReviveWidgets(thread); }catch{}
+  return true;
+}
+window.pgRestoreConvo=pgRestoreConvo;
+window.pgPackHtml=pgPackHtml;
 function pgRenderFiles(){
   const p=$('#pane',inner); if(!p) return;
   const rows=[...pgSessionFiles.entries()].sort((a,b)=>b[1].ts-a[1].ts);
@@ -1987,7 +2040,7 @@ function pgRenderHistory(){
   p.innerHTML=html;
   $$('[data-h]',p).forEach(b=>b.onclick=()=>{
     const c=pgConvos[+b.dataset.h]; if(!c) return;
-    closeSheet(); epoch++; thread.innerHTML=c.html; glassifyCards(); pgMsgs=c.msgs.slice(); pgLastUser=null; pgLastTray=[];
+    closeSheet(); pgRestoreConvo(c);
     $('#tray').innerHTML=''; toChat();
   });
 }
@@ -2105,7 +2158,13 @@ let pgMsgs=[], pgBusy=false, pgAbort=null, pgRunId='', pgLastUser=null, pgLastTr
 let pgThinkStart=0, pgRevealAfter=0;
 const pgOutputs=new Map(); // name -> base64-ish data string (for follow-up commits)
 const pgPremiumToHome=toHome;
-toHome=function(animate=true){ pgMsgs=[]; pgLastUser=null; pgLastTray=[]; return pgPremiumToHome(animate); };
+toHome=function(animate=true){
+  pgMsgs=[]; pgLastUser=null; pgLastTray=[];
+  // leaving a chat on purpose: a reload should stay on the home screen instead
+  // of dragging the old one back
+  try{ sessionStorage.setItem('nxFresh','1'); }catch{}
+  return pgPremiumToHome(animate);
+};
 
 function pgThinkingLive(box){
   const node=el(`<div class="think"><div class="orbit"><i style="color:var(--cyan)"></i><i style="color:var(--coral)"></i><i style="color:var(--amber)"></i></div><div class="status">${esc(LINES[0])}</div></div>`);
@@ -2518,6 +2577,25 @@ converse=async function(text,kind,opts={}){
 
 /* init */
 pgLoadConvos();
+/* a reload used to drop the conversation on the floor — charts and all — because
+   nothing read the saved copy back. Pick up where the last visit left off unless
+   the chat is stale, or the person is already typing. */
+function pgResumeLast(){
+  try{
+    if(sessionStorage.getItem('nxFresh')==='1'){ sessionStorage.removeItem('nxFresh'); return; }
+    if(body.classList.contains('chat')) return;
+    if(pgBusy) return;
+    if(thread.children.length) return;
+    if(input.value.trim()) return;
+    const c=pgConvos[0];
+    if(!c||typeof c.html!=='string'||!c.html.trim()||!Array.isArray(c.msgs)||!c.msgs.length) return;
+    if(Date.now()-Number(c.t||0)>7*864e5) return;
+    if(!pgRestoreConvo(c)) return;
+    const sc=$('#scroll'); if(sc) sc.scrollTop=0;
+    toast('Picked up where you left off.','var(--cyan)');
+  }catch{}
+}
+setTimeout(pgResumeLast,1200);
 pgLoadModels();
 pgLoadAccount();
 </script>
@@ -3185,6 +3263,35 @@ function pgMountWidgets(box,specs,ctx){
   });
 }
 
+/* Rebuild restored widgets from the spec each card carries. A saved chat stores
+   markup, and markup is a photograph: canvases are blank, charts keep the width
+   they had on the old phone, and nothing answers a tap. Re-rendering gives the
+   real thing back. */
+function pgReviveWidgets(root){
+  if(!root||typeof root.querySelectorAll!=='function') return 0;
+  const cards=[...root.querySelectorAll('[data-nxw-spec]')];
+  if(!cards.length) return 0;
+  let revived=0;
+  pgWidgetLoad.then(mod=>{
+    if(!mod||typeof mod.renderWidget!=='function') return;
+    for(const card of cards){
+      if(!card.isConnected||!card.parentNode) continue;
+      let spec=null;
+      try{ spec=JSON.parse(card.getAttribute('data-nxw-spec')) }catch{ spec=null; }
+      if(!spec||typeof spec!=='object') continue;
+      let fresh=null;
+      try{ fresh=mod.renderWidget(spec,{send:pgWidgetSend}) }catch{ fresh=null; }
+      if(!fresh) continue;
+      fresh.style.margin=card.style.margin||'12px 0 2px';
+      fresh.classList.add('revived');
+      card.replaceWith(fresh);
+      revived+=1;
+    }
+    return revived;
+  });
+  return cards.length;
+}
+
 /* a widget click continues the conversation */
 function pgWidgetSend(text){
   const message=String(text||'').trim();
@@ -3197,6 +3304,7 @@ function pgWidgetSend(text){
 window.pgWidgetStream=pgWidgetStream;
 window.pgStripWidgets=pgStripWidgets;
 window.pgMountWidgets=pgMountWidgets;
+window.pgReviveWidgets=pgReviveWidgets;
 window.pgWidgetSend=pgWidgetSend;
 </script>
 
@@ -3280,7 +3388,7 @@ window.pgWidgetSend=pgWidgetSend;
     if(pop.dataset.busy) return;
     pop.dataset.busy=1;
     pour(row,e,()=>{ delete pop.dataset.busy; if(!state) return; go(0);
-    epoch++; thread.innerHTML=c.html; glassifyCards(); pgMsgs=c.msgs.slice(); pgLastUser=null; pgLastTray=[];
+    if(!window.pgRestoreConvo||!window.pgRestoreConvo(c)) return;
     const tray=document.getElementById('tray'); if(tray) tray.innerHTML='';
     toChat();
     });

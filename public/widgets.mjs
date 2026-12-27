@@ -162,7 +162,9 @@ body[data-theme="day"] .nxw-code,.app.light .nxw-code{background:rgba(20,30,70,.
 .nxw-ok{color:var(--nxw-ok)}.nxw-bad{color:var(--nxw-bad)}.nxw-warn{color:var(--nxw-warn)}
 .nxw-mono{font-family:var(--nxw-mono);font-size:12px}
 .nxw-hidden{display:none!important}
-@media (prefers-reduced-motion:reduce){.nxw *{transition:none!important;animation:none!important}}
+.nxw.revived{animation:nxwRevive .46s cubic-bezier(.22,1,.36,1) both}
+@keyframes nxwRevive{from{opacity:0;translate:0 7px;filter:blur(2px)}to{opacity:1;translate:0 0;filter:blur(0)}}
+@media (prefers-reduced-motion:reduce){.nxw *{transition:none!important;animation:none!important}.nxw.revived{animation:none!important}}
 `;
 
 let styled = false;
@@ -1346,6 +1348,12 @@ export function renderWidget(spec, ctx = {}) {
   }
   if (!node) return null;
   node.__nxwSend = bound;
+  // the spec rides along in the markup, so a saved conversation can rebuild the
+  // live widget on reload instead of restoring a picture with dead handlers
+  try {
+    const packed = JSON.stringify(spec);
+    if (packed && packed.length <= 8000) node.setAttribute("data-nxw-spec", packed);
+  } catch { /* a spec that cannot be packed still renders fine */ }
   bindTree(node);
   return node;
 }
