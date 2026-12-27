@@ -287,3 +287,12 @@ test("auto-approve switch stays locked until its connector is connected", () => 
     /\.nexus-connector-auto:has\(\.nexus-connector-switch:disabled\)/,
   );
 });
+
+test("liquid-glass page ships the mature edition (no playful fonts/copy)", () => {
+  const html = fs.readFileSync("public/liquid-glass.html", "utf8");
+  assert.match(html, /What shall we work on\?/);
+  assert.match(html, /Nexus Pro/);
+  assert.match(html, /Refraction test/);
+  assert.doesNotMatch(html, /Bricolage|Instrument Serif/);
+  assert.doesNotMatch(html, /pour into|never lets go|Tap to finish/);
+});
