@@ -241,4 +241,49 @@ test("download sends method, body and TransferNow Referer through the transport"
   assert.equal(calls[0].headers["Content-Type"], "application/json");
   assert.equal(calls[0].headers.Referer, "https://www.transfernow.net/");
   assert.match(out.buffer.toString(), /storage-prod-x/);
+  assert.equal(out.headers["content-type"], "application/json");
+});
+test("transfernow candidates rank the /d/start button link first", () => {
+  const html = `<a href="https://www.transfernow.net/en/prices">Pricing</a><a href="https://www.transfernow.net/en/d/start?utm_source=T1234567890123456&utm_term=abc123">Download file</a>`;
+  const c = transfernowCandidates(html, "https://www.transfernow.net/dl/T1234567890123456");
+  assert.match(c[0], /\/en\/d\/start\?utm_source=T1234567890123456&utm_term=abc123/);
+  assert.ok(c.some((u) => u.includes("/en/prices")));
+});
+test("a candidate landing on Transfer not found does not abort resolution", async () => {
+  const good = Buffer.from(zipSync({ "readme.txt": Buffer.from("ok") }));
+  const tid = "20261227ZZZZZZZZ";
+  const landing = `<a href="/en/prices">Pricing</a><a href="/en/dlfile">mirror</a>`;
+  const fetchFile = async (url) => {
+    if (url === `https://www.transfernow.net/dl/${tid}`)
+      return { url, type: "text/html", name: "", buffer: Buffer.from(landing) };
+    if (url.endsWith("/en/prices"))
+      return { url: "https://www.transfernow.net/en/d/notfound", type: "text/html", name: "", buffer: Buffer.from("<h1>Transfer not found</h1>") };
+    if (url.includes("/api/transfer/v2/transfers/")) { const e = Error("no"); e.safe = true; throw e; }
+    if (url.endsWith("/en/dlfile"))
+      return { url, type: "application/zip", name: "x.zip", buffer: good };
+    const e = Error("unexpected " + url); e.safe = true; throw e;
+  };
+  const file = await resolveSharedFile(`https://www.transfernow.net/dl/${tid}`, fetchFile);
+  assert.deepEqual(file.buffer, good);
+});
+test("transfernow resolver follows the landing /d/start link with landing Referer and cookies", async () => {
+  const good = Buffer.from(zipSync({ "report.md": Buffer.from("# hi") }));
+  const tid = "20261227aVQpcOJI";
+  const startLink = `https://www.transfernow.net/en/d/start?utm_source=${tid}&utm_term=d2U8JI`;
+  const landing = `<a href="/en/prices">Pricing</a><a href="${startLink}">Download file</a>`;
+  const seen = [];
+  const fetchFile = async (url, opts) => {
+    seen.push({ url, opts });
+    if (url === `https://www.transfernow.net/dl/${tid}`)
+      return { url: `https://www.transfernow.net/en/cld?utm_source=${tid}`, type: "text/html", name: "", buffer: Buffer.from(landing), headers: { "set-cookie": ["tn_session=abc123; Path=/; HttpOnly", "cf_clearance=xyz; Path=/"] } };
+    if (url === startLink)
+      return { url, type: "application/zip", name: "report.zip", buffer: good };
+    const e = Error("unexpected " + url); e.safe = true; throw e;
+  };
+  const file = await resolveSharedFile(`https://www.transfernow.net/dl/${tid}`, fetchFile);
+  assert.deepEqual(file.buffer, good);
+  const call = seen.find((x) => x.url === startLink);
+  assert.equal(call?.opts?.headers?.Referer, `https://www.transfernow.net/en/cld?utm_source=${tid}`);
+  assert.equal(call?.opts?.headers?.Cookie, "tn_session=abc123; cf_clearance=xyz");
+  assert.ok(!seen.some((x) => x.url.includes("/api/transfer/v2/")));
 });
