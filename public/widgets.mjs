@@ -162,6 +162,12 @@ body[data-theme="day"] .nxw-code,.app.light .nxw-code{background:rgba(20,30,70,.
 .nxw-ok{color:var(--nxw-ok)}.nxw-bad{color:var(--nxw-bad)}.nxw-warn{color:var(--nxw-warn)}
 .nxw-mono{font-family:var(--nxw-mono);font-size:12px}
 .nxw-hidden{display:none!important}
+.nxw{position:relative}
+.nxw-perfect{border-color:rgba(94,240,176,.45)!important}
+.nxw-banner.nxw-perfect{background:rgba(94,240,176,.14);color:#c9ffe8}
+.nxw-confetti{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:4;border-radius:inherit}
+@keyframes nxwPerfectIn{from{transform:scale(.96);opacity:.4}to{transform:none;opacity:1}}
+.nxw-perfect{animation:nxwPerfectIn .4s cubic-bezier(.22,1,.36,1) both}
 .nxw.revived{animation:nxwRevive .46s cubic-bezier(.22,1,.36,1) both}
 @keyframes nxwRevive{from{opacity:0;translate:0 7px;filter:blur(2px)}to{opacity:1;translate:0 0;filter:blur(0)}}
 @media (prefers-reduced-motion:reduce){.nxw *{transition:none!important;animation:none!important}.nxw.revived{animation:none!important}}
@@ -398,7 +404,7 @@ R.mcq = (spec) => {
   return shell(spec, body);
 };
 
-function quizBody(spec) {
+function quizBody(spec, onPerfect) {
   const body = h("div");
   let index = 0;
   let score = 0;
@@ -408,10 +414,14 @@ function quizBody(spec) {
   const paint = () => {
     stage.replaceChildren();
     if (index >= spec.questions.length) {
+      const perfect = spec.questions.length > 0 && score === spec.questions.length;
+      if (perfect) {
+        try { onPerfect?.(); } catch {}
+      }
       stage.append(
-        h("div", { class: "nxw-banner" },
+        h("div", { class: perfect ? "nxw-banner nxw-perfect" : "nxw-banner" },
           h("b", { text: `Score ${score} / ${spec.questions.length}` }),
-          h("div", { class: "nxw-sub", text: score === spec.questions.length ? "Every answer correct." : "Answers you missed are in the recap below." }),
+          h("div", { class: "nxw-sub", text: perfect ? "Perfect — every answer correct." : "Answers you missed are in the recap below." }),
         ),
         h("div", { class: "nxw-opts" },
           answers.map((a) =>
@@ -484,9 +494,82 @@ function quizBody(spec) {
   return body;
 }
 
-R.quiz = (spec) => shell(spec, quizBody(spec));
+/* A full-marks quiz throws confetti over the card once. Canvas only, one shot,
+   removed when it lands, and silent when the DOM or the person asks for less
+   motion — the "Perfect" banner carries the news either way. */
+const CONFETTI = ["#4fe3ff", "#2bdfb4", "#6f9bff", "#ffc061", "#ff7d8a", "#a78bfa"];
+function perfectConfetti(card) {
+  if (!card || !card.ownerDocument) return;
+  card.classList.add("nxw-perfect");
+  const doc = card.ownerDocument;
+  const view = doc.defaultView;
+  if (typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  if (!view || typeof view.requestAnimationFrame !== "function" || typeof doc.createElement !== "function") return;
+  const box = typeof card.getBoundingClientRect === "function" ? card.getBoundingClientRect() : null;
+  const width = Math.round(box?.width || 0);
+  const height = Math.round(box?.height || 0);
+  if (width < 40 || height < 40) return;
+  const canvas = doc.createElement("canvas");
+  canvas.className = "nxw-confetti";
+  canvas.setAttribute("aria-hidden", "true");
+  canvas.width = width;
+  canvas.height = height;
+  canvas.style.width = `${width}px`;
+  canvas.style.height = `${height}px`;
+  card.append(canvas);
+  let ctx = null;
+  try { ctx = canvas.getContext("2d"); } catch { ctx = null; }
+  if (!ctx) { canvas.remove(); return; }
+  const count = Math.min(180, Math.round(width / 3));
+  const pieces = Array.from({ length: count }, (_, i) => ({
+    x: width / 2 + (Math.random() - 0.5) * width * 0.4,
+    y: height * 0.42 + (Math.random() - 0.5) * 20,
+    vx: (Math.random() - 0.5) * 9.5,
+    vy: -4 - Math.random() * 9,
+    size: 3 + Math.random() * 5,
+    angle: Math.random() * Math.PI,
+    spin: (Math.random() - 0.5) * 0.34,
+    colour: CONFETTI[i % CONFETTI.length],
+    life: 1,
+  }));
+  const started = view.performance?.now?.() ?? Date.now();
+  let frame = 0;
+  const tick = () => {
+    const now = view.performance?.now?.() ?? Date.now();
+    const elapsed = now - started;
+    ctx.clearRect(0, 0, width, height);
+    for (const p of pieces) {
+      p.vy += 0.28;
+      p.vx *= 0.995;
+      p.x += p.vx;
+      p.y += p.vy;
+      p.angle += p.spin;
+      p.life = Math.max(0, 1 - elapsed / 2600);
+      if (p.life <= 0) continue;
+      ctx.save();
+      ctx.globalAlpha = p.life;
+      ctx.translate(p.x, p.y);
+      ctx.rotate(p.angle);
+      ctx.fillStyle = p.colour;
+      ctx.fillRect(-p.size / 2, -p.size / 4, p.size, p.size / 2);
+      ctx.restore();
+    }
+    frame += 1;
+    if (elapsed < 2600) view.requestAnimationFrame(tick);
+    else canvas.remove();
+  };
+  view.requestAnimationFrame(tick);
+}
+
+function quizShell(spec, extra) {
+  let card = null;
+  const body = quizBody(spec, () => perfectConfetti(card));
+  card = extra ? shell(spec, h("div", {}, extra, body)) : shell(spec, body);
+  return card;
+}
+R.quiz = (spec) => quizShell(spec, null);
 R.quizfile = (spec) =>
-  shell(spec, h("div", {}, spec.source ? h("div", { class: "nxw-banner", text: `Generated from ${spec.source}` }) : null, quizBody(spec)));
+  quizShell(spec, spec.source ? h("div", { class: "nxw-banner", text: `Generated from ${spec.source}` }) : null);
 
 R.pick = (spec) => {
   const grid = h("div", { class: "nxw-grid" });

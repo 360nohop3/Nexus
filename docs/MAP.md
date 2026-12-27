@@ -153,7 +153,36 @@ it re-renders from specs and renames chart ids (`freshChartIds()`) so a restored
 last chat back up — unless it is over a week old, or the person tapped New chat
 (`sessionStorage['nxFresh']`).
 
+### Chat controls — edit, delete, five then More
+
+A sent message is not frozen. Every `.user` bubble carries its plain text in
+`data-text` and a pencil (`data-edit`) on its left; tapping it loads the text into
+the composer and shows `#editbar` ("Everything after it will be replaced"). Send
+runs `pgCommitEdit()` first, which drops the edited bubble and everything after it
+from the thread **and** slices `pgMsgs` at the same index, so the new turn
+continues the shortened chat instead of talking past it. Cancel empties the
+composer. Bubbles saved before the pencil existed are back-filled by
+`pgHydrateEdit()` on restore.
+
+The history pane lists the five newest chats (`PG_HISTORY_SHOWN`); anything older
+sits behind a More button that flips `pgHistoryAll` and folds away again when the
+list shrinks. Each row has a trash button that arms on the first tap (red,
+2.8 s) and deletes on the second — re-saving `localStorage` and re-rendering —
+so a mis-tap cannot lose a chat. Deleting is separate from opening: the row and
+the trash are siblings inside `.hrow`, never nested buttons.
+
 ---
+
+## 4.5 Widgets — what a perfect quiz does
+
+`quizBody(spec, onPerfect)` scores locally and, when the last answer lands on a
+clean sweep (`score === questions.length`), calls `onPerfect` →
+`perfectConfetti(card)` in `public/widgets.mjs`. That draws ~180 flat palette
+rectangles on a canvas laid over the card, gravity for 2.6 s, then removes the
+canvas. It is one shot per mount, `aria-hidden`, skipped entirely under
+`prefers-reduced-motion` or when the card has no measured box — and the banner
+still says "Perfect — every answer correct." so the result never depends on the
+animation. Any wrong answer gets the recap and no confetti.
 
 ## 5. Charts — 20 kinds (`public/charts.mjs`)
 
