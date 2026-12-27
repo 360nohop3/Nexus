@@ -103,13 +103,17 @@ td{border-top:1px solid var(--line)}
 .up{color:#3fd99a}.dn{color:var(--coral)}
 .chips{display:flex;flex-wrap:wrap;gap:8px;margin:4px 0 8px}
 .user{position:relative}
-.msg-edit{position:absolute;left:-38px;bottom:1px;width:30px;height:30px;padding:0;border:0;border-radius:10px;display:grid;place-items:center;
-  background:transparent;color:var(--fg2);opacity:0;cursor:pointer;transition:opacity .22s var(--sp),color .22s var(--sp),background .22s var(--sp)}
-.user:hover .msg-edit,.user:focus-within .msg-edit,.msg-edit:focus-visible{opacity:.9}
-.msg-edit:hover{color:var(--fg);background:var(--soft);box-shadow:inset 0 0 0 1px var(--line)}
-.msg-edit .i{width:14px;height:14px}
-@media(hover:none){.msg-edit{opacity:.5;left:-33px;width:28px;height:28px}}
-@media(max-width:560px){.msg-edit{left:-30px;width:26px;height:26px}}
+/* the rail grows leftwards out of the bubble's own edge, so it never covers the
+   text and never needs a magic offset that breaks at another width */
+.msg-acts{position:absolute;right:calc(100% + 6px);bottom:1px;display:flex;align-items:center;gap:2px;
+  opacity:0;transition:opacity .22s var(--sp)}
+.user:hover .msg-acts,.user:focus-within .msg-acts,.msg-acts:focus-within{opacity:.9}
+.msg-edit,.msg-act{width:28px;height:28px;padding:0;border:0;border-radius:9px;display:grid;place-items:center;
+  background:transparent;color:var(--fg2);cursor:pointer;transition:color .22s var(--sp),background .22s var(--sp)}
+.msg-edit:hover,.msg-act:hover,.msg-edit:focus-visible,.msg-act:focus-visible{color:var(--fg);background:var(--soft);box-shadow:inset 0 0 0 1px var(--line)}
+.msg-edit .i,.msg-act .i{width:13.5px;height:13.5px}
+@media(hover:none){.msg-acts{opacity:.55}}
+@media(max-width:560px){.msg-acts{flex-direction:column;bottom:0;gap:0}}
 .editbar{display:flex;align-items:center;gap:8px;margin:2px 0 8px;padding:7px 9px 7px 11px;border-radius:12px;
   background:var(--soft);box-shadow:inset 0 0 0 1px var(--line);font-size:12px;line-height:1.3;color:var(--fg2)}
 .editbar b{color:var(--fg);font-weight:600}
@@ -128,6 +132,9 @@ td{border-top:1px solid var(--line)}
 .hsearch{width:calc(100% - 16px);margin:2px 8px 8px;font:inherit;font-size:13px;color:var(--fg);background:var(--soft);
   border:0;border-radius:11px;padding:8px 11px;box-shadow:inset 0 0 0 1px var(--line)}
 .hsearch::placeholder{color:var(--fg2)}
+.hexport{display:flex;align-items:center;gap:8px;padding:0 8px 8px}
+.hexport small{font-size:11.5px;color:var(--fg2);flex:1;min-width:0}
+.hexport .hmore{padding:5px 10px;font-size:12px}
 .hsearch:focus{outline:none;box-shadow:inset 0 0 0 1px rgba(255,255,255,.3)}
 .hact{flex:none;width:32px;height:32px;padding:0;border:0;border-radius:10px;display:grid;place-items:center;background:transparent;
   color:var(--fg2);opacity:.4;cursor:pointer;transition:opacity .2s var(--sp),color .2s var(--sp),background .2s var(--sp)}
@@ -1183,10 +1190,19 @@ async function attach(name){
   spring(0,0,v=>composer.style.scale=`${1+v*.025} ${1-v*.05}`,{k:420,d:9,v:14});
 }
 
+/* Every sent message can be edited, copied, or regenerated from. The rail is
+   plain buttons, so tab reaches each one and Enter/Space works with no script. */
+function pgMsgActs(){
+  return '<div class="msg-acts">'
+    +'<button type="button" class="msg-edit" data-edit aria-label="Edit message" title="Edit message"><svg class="i"><use href="#i-edit"/></svg></button>'
+    +'<button type="button" class="msg-act" data-copyuser aria-label="Copy message" title="Copy message"><svg class="i"><use href="#i-copy"/></svg></button>'
+    +'<button type="button" class="msg-act" data-regen aria-label="Regenerate from here" title="Regenerate from here"><svg class="i"><use href="#i-retry"/></svg></button>'
+    +'</div>';
+}
 /* message pinches off the send button */
 async function sendBubble(text,files){
   const ep=epoch; toChat();
-  const node=el(`<div class="user" data-g="content" data-r="22" data-t=".32" data-k="8">${files.length?`<div class="chips">${files.map(f=>chip(f)).join('')}</div>`:''}<div>${esc(text)}</div><button type="button" class="msg-edit" data-edit aria-label="Edit message" title="Edit message"><svg class="i"><use href="#i-edit"/></svg></button></div>`);
+  const node=el(`<div class="user" data-g="content" data-r="22" data-t=".32" data-k="8">${files.length?`<div class="chips">${files.map(f=>chip(f)).join('')}</div>`:''}<div>${esc(text)}</div>${pgMsgActs()}</div>`);
   node.dataset.text=text;
   node._off=true;node.style.opacity=0;thread.append(node);
   await pause(40,ep);
@@ -1267,7 +1283,11 @@ async function buffering(box,ep,ms=3200,cancelled){
   const tick=()=>{
     const s=(performance.now()-t0)/1000;
     sm.textContent=s.toFixed(1)+' s';
-    st.textContent=s<1.4?'Still connecting…':s<3.6?'Waiting for the first words…':'Still working — large requests take a moment.';
+    st.textContent=s<1.4?'Still connecting…'
+      :s<3.6?'Waiting for the first words…'
+      :s<20?'Still working — large requests take a moment.'
+      :`Still working — ${Math.floor(s)} s. Tap stop if you need this back.`;
+    node.dataset.slow=s>=20?'1':'0';
   };
   tick();
   const clock=setInterval(tick,140);
@@ -1488,6 +1508,11 @@ if($('#bEditCancel')) $('#bEditCancel').onclick=()=>window.pgCancelEdit&&window.
 thread.addEventListener('click',e=>{
   const t=e.target.closest('button');if(!t)return;
   if(t.hasAttribute('data-edit')){e.preventDefault();if(window.pgStartEdit)window.pgStartEdit(t.closest('.user'))}
+  else if(t.hasAttribute('data-copyuser')){
+    const b=t.closest('.user'), txt=(b&&(b.dataset.text||(b.querySelector(':scope > div:last-of-type')||b).textContent)||'').trim();
+    if(txt) navigator.clipboard?.writeText(txt).then(()=>success('Message copied',t)).catch(()=>toast('Copy blocked by the browser','var(--amber)'));
+  }
+  else if(t.hasAttribute('data-regen')){e.preventDefault();if(window.pgRegenerate)window.pgRegenerate(t.closest('.user'))}
   else if(t.dataset.copy){navigator.clipboard?.writeText($('pre',t.closest('.code')).textContent).catch(()=>{});success('Code copied',t)}
   else if(t.dataset.act==='copy'){navigator.clipboard?.writeText(t.closest('.ai').innerText).catch(()=>{});success('Reply copied',t)}
   else if(t.dataset.act==='retry'){const box=aiCard(),ep=epoch;run(async()=>{await thinking(box,1800,ep);await stream(box,'Another pass: the short version is that the signup form gave up too early. A quiet retry fixes it.',ep);actions(box)})}
@@ -1530,6 +1555,10 @@ function openSheet(src,type,html,bind){
   sheetOpen=true;app.classList.add('dim');
   bind&&bind();
   renderSheet(src,target,0);
+  if(!inner.contains(document.activeElement)){
+    const first=inner.querySelector('input:not([type=hidden]),button:not([disabled]),[href]');
+    try{ first?.focus({preventScroll:true}) }catch{}
+  }
   spring(0,1,p=>{if(sheetState===st&&sheetOpen){st.p=p;renderSheet(src,st.target,p)}},{k:210,d:21});
 }
 async function closeSheet(){
@@ -1543,6 +1572,19 @@ async function closeSheet(){
   if(sheetState===st){sheet.style.display='none';drops.delete(st.drop);sheetState=null;st.src.focus?.({preventScroll:true})}
 }
 scrim.onclick=closeSheet;
+/* A sheet is a modal surface, so tab must not walk out of it into the page
+   behind. Focus returns to the button that opened it when it closes. */
+function sheetFocusables(){
+  return [...inner.querySelectorAll('button,[href],input,select,textarea,[tabindex]:not([tabindex="-1"])')]
+    .filter(n=>!n.disabled&&!n.closest('[hidden]'));
+}
+addEventListener('keydown',e=>{
+  if(e.key!=='Tab'||!sheetOpen) return;
+  const list=sheetFocusables(); if(!list.length) return;
+  const first=list[0], last=list[list.length-1], active=document.activeElement;
+  if(e.shiftKey&&(active===first||!inner.contains(active))){ e.preventDefault(); last.focus({preventScroll:true}); }
+  else if(!e.shiftKey&&(active===last||!inner.contains(active))){ e.preventDefault(); first.focus({preventScroll:true}); }
+});
 addEventListener('keydown',e=>{if(e.key==='Escape'){closeSheet();closeVoice(false)}});
 addEventListener('resize',()=>{if(sheetOpen){const st=sheetState;if(st.type!=='menu'){st.target=TARGETS[st.type]();inner.style.width=st.target.w+'px';inner.style.height=st.target.h+'px';renderSheet(st.src,st.target,1)}else closeSheet()}grow()});
 
@@ -2080,7 +2122,7 @@ function pgHydrateEdit(){
     const body=b.querySelector(':scope > div:last-of-type');
     if(!b.dataset.text&&body) b.dataset.text=body.textContent;
     if(!b.querySelector('[data-edit]')){
-      b.append(el('<button type="button" class="msg-edit" data-edit aria-label="Edit message" title="Edit message"><svg class="i"><use href="#i-edit"/></svg></button>'));
+      b.append(el(pgMsgActs()));
     }
   });
 }
@@ -2110,6 +2152,45 @@ function pgHistoryMatches(c,q){
   // the saved context is the last fourteen turns: enough to match on what was said
   return (Array.isArray(c.msgs)?c.msgs:[]).some(m=>m&&typeof m.content==='string'&&m.content.toLowerCase().includes(q));
 }
+/* F4: the only copy of a chat is in this browser's localStorage, so offer the
+   way out before something clears it. Pure payload builder + a download. */
+function pgExportPayload(){
+  return JSON.stringify({
+    app:'nexus',
+    version:1,
+    exportedAt:new Date().toISOString(),
+    chats:pgConvos.map(c=>({
+      id:c.id,
+      at:c.t,
+      title:c.title||'',
+      pinned:!!c.pinned,
+      msgs:Array.isArray(c.msgs)?c.msgs:[],
+      html:typeof c.html==='string'?c.html:'',
+    })),
+  },null,2);
+}
+function pgExportHistory(){
+  let json;
+  try{ json=pgExportPayload(); }catch{ toast('Could not build the export','var(--amber)'); return false; }
+  try{
+    const blob=new Blob([json],{type:'application/json'});
+    const url=URL.createObjectURL(blob);
+    const a=document.createElement('a');
+    a.href=url;
+    a.download='nexus-history-'+new Date().toISOString().slice(0,10)+'.json';
+    document.body.append(a); a.click(); a.remove();
+    setTimeout(()=>{ try{ URL.revokeObjectURL(url) }catch{} },4000);
+    toast(`Exported ${pgConvos.length} chat${pgConvos.length===1?'':'s'}`,'var(--cyan)');
+    return true;
+  }catch{
+    toast('Export blocked — copy the JSON from the console instead','var(--amber)');
+    try{ console.log(json); }catch{}
+    return false;
+  }
+}
+window.pgExportHistory=pgExportHistory;
+window.pgExportPayload=pgExportPayload;
+
 function pgRenderHistory(){
   const p=$('#pane',inner); if(!p) return;
   if(!pgConvos.length){
@@ -2123,7 +2204,8 @@ function pgRenderHistory(){
   const order=pgConvos.map((c,i)=>({c,i})).sort((a,b)=>(b.c.pinned?1:0)-(a.c.pinned?1:0));
   const matched=order.filter(({c})=>pgHistoryMatches(c,q));
   const cap=q||pgHistoryAll?matched.length:Math.min(PG_HISTORY_SHOWN,matched.length);
-  let html=`<input class="hsearch" type="search" placeholder="Search chats" aria-label="Search chats" value="${esc(pgHistoryQuery)}">`;
+  let html=`<input class="hsearch" type="search" placeholder="Search chats" aria-label="Search chats" value="${esc(pgHistoryQuery)}">`
+    +`<div class="hexport"><small>${pgConvos.length} saved on this device</small><button type="button" class="hmore" data-export aria-label="Export all chats as JSON">Export JSON</button></div>`;
   let lastGroup='';
   matched.slice(0,cap).forEach(({c,i})=>{
     const g=c.pinned?'Pinned':group(c);
@@ -2157,6 +2239,7 @@ function pgRenderHistory(){
     $('#tray').innerHTML=''; toChat();
   });
   $$('[data-more]',p).forEach(b=>b.onclick=()=>{ pgHistoryAll=!pgHistoryAll; pgRenderHistory(); });
+  $$('[data-export]',p).forEach(b=>b.onclick=()=>window.pgExportHistory());
   $$('[data-pin]',p).forEach(b=>b.onclick=e=>{
     e.stopPropagation();
     const c=pgConvos[+b.dataset.pin]; if(!c) return;
@@ -2630,20 +2713,39 @@ function pgCancelEdit(){
    and the context list loses the same number of entries off its tail — counted
    from the end, because that list is the tail of the thread even after a
    restore trimmed it to the last 14 turns. */
-function pgCommitEdit(){
-  if(!pgEdit) return false;
-  const cut=pgEdit.node; pgEdit=null;
-  const bar=$('#editbar'); if(bar) bar.hidden=true;
+function pgCutAfter(cut){
   const nodes=pgMessageNodes();
   const at=nodes.indexOf(cut);
-  if(at<0){ pgLastUser=null; return true }   // the thread moved on; nothing to cut
+  if(at<0) return -1;                        // the thread moved on; nothing to cut
   const after=nodes.length-at-1;
   let dropping=false;
   for(const n of [...thread.children]){ if(n===cut) dropping=true; if(dropping) n.remove(); }
   pgMsgs=pgMsgs.slice(0,Math.max(0,pgMsgs.length-after));
   pgLastUser=null;
+  return after;
+}
+function pgCommitEdit(){
+  if(!pgEdit) return false;
+  const cut=pgEdit.node; pgEdit=null;
+  const bar=$('#editbar'); if(bar) bar.hidden=true;
+  pgCutAfter(cut);
   return true;
 }
+/* Ask for another answer from a message already in the thread: that message and
+   everything after it goes, and the same text is sent again. */
+function pgRegenerate(bubble){
+  if(!bubble||!bubble.isConnected) return false;
+  if(pgSendOn()){ toast('Wait for this reply to finish','var(--amber)'); return false }
+  const raw=(bubble.dataset.text||'').trim();
+  if(!raw){ toast('This message has no text to resend','var(--amber)'); return false }
+  if(pgCutAfter(bubble)<0) return false;
+  pgLastUser=raw;
+  run(()=>converse(raw));
+  toast('Regenerating from that message','var(--cyan)');
+  return true;
+}
+window.pgRegenerate=pgRegenerate;
+window.pgCutAfter=pgCutAfter;
 window.pgStartEdit=pgStartEdit;
 window.pgCancelEdit=pgCancelEdit;
 window.pgCommitEdit=pgCommitEdit;
@@ -2652,7 +2754,14 @@ window.pgSendIntercept=function(){
   if(pgSendOn()){ toast('Let this finish or stop it first.','var(--amber)'); return true; }
   return false;
 };
+/* Stopping has to look like it happened on the frame it was tapped: state and
+   the waiting line change before the network is touched, because an aborted
+   fetch can still take a moment to reject. */
 function pgStop(){
+  pgSendRunState(false);
+  window.pgSendBusy(false);
+  for(const w of $$('#thread .wait')){ w.dataset.slow='0'; const st=$('.status',w); if(st) st.textContent='Stopping now…'; }
+  const stopBtn=$('#bSend'); if(stopBtn){ stopBtn.dataset.busy='0'; stopBtn.setAttribute('aria-label','Send'); }
   try{ pgAbort?.abort(); }catch{}
   if(pgRunId) pgApiFetch('/api/runs/'+encodeURIComponent(pgRunId)+'/cancel',{method:'POST',headers:{'X-Nexus':'1'}}).catch(()=>{});
   toast('Stopping…');

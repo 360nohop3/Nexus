@@ -613,3 +613,19 @@ test("svg attributes keep their real names", () => {
   const map = renderWidget(mapFixture, { send() {} }).querySelector("svg");
   assert.equal(map.getAttribute("view-box"), null);
 });
+
+test("a score reveal is announced instead of only drawn", () => {
+  const node = renderWidget(
+    { type: "quiz", title: "Quick", questions: [{ q: "1+1", options: ["2", "3"], answer: 0 }] },
+    { send() {} },
+  );
+  const option = [...node.querySelectorAll(".nxw-opt")].find((o) => o.textContent.includes("2"));
+  option.dispatchEvent(new window.Event("click", { bubbles: true }));
+  const finish = [...node.querySelectorAll(".nxw-btn")].find((b) => /Finish quiz/.test(b.textContent));
+  assert.ok(finish, "the quiz offers a finish control");
+  finish.dispatchEvent(new window.Event("click", { bubbles: true }));
+  const banner = node.querySelector(".nxw-banner");
+  assert.ok(banner, "the score banner exists");
+  assert.equal(banner.getAttribute("role"), "status");
+  assert.equal(banner.getAttribute("aria-live"), "polite");
+});

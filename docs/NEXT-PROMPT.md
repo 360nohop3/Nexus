@@ -250,8 +250,12 @@ dormant first, exactly as GitHub did.
 - **F3. Structured errors and dogfooding.** (M) A single error envelope with a
   request id across routes, and — once a Sentry token exists — Nexus reporting its
   own production errors.
-- **F4. Backup/export.** (S) An export of local history (JSON) from the shell, so
+- [x] **F4. Backup/export.** (S) — shipped. An export of local history (JSON) from the shell, so
   a cleared browser is not a lost workspace until C3 lands.
+  Done: `Export JSON` in the history pane, payload from a pure
+  `pgExportPayload()` (id, time, title, pinned, turns, saved markup), honest
+  count of what is stored on this device, console fallback if the download is
+  blocked.
 
 ---
 
@@ -277,17 +281,31 @@ dormant first, exactly as GitHub did.
 - [x] **H1. Chat list controls.** (S) — shipped: search over titles and recent turns, inline rename, pin above the fold. History gained delete; it still has no search,
   rename or pin. Search over titles and first user line, rename inline, pin to
   the top of the five.
-- **H2. Message-level completeness.** (M) Editing truncates after the edited
+- [x] **H2. Message-level completeness.** (M) — shipped. Editing truncates after the edited
   message (correct, ChatGPT-like). Missing: copy on a user bubble, "regenerate
   from here", and keyboard-only edit (the pencil is in the tab order; verify with
   the A2 harness).
-- **H3. Accessibility audit.** (M) Focus trap and restore for every sheet, `aria`
+  Done: one rail holds edit, copy and regenerate; copy writes the raw text, not
+  the rendered chips; regenerate cuts at that message and resends the same text
+  through the same `pgCutAfter` the editor uses. The rail is `<button>`s in the
+  tab order, anchored to `right:calc(100% + 6px)` so it never covers the text.
+- [x] **H3. Accessibility audit.** (M) — mostly shipped, one gap noted. Focus trap and restore for every sheet, `aria`
   on the history rows and the More control, `aria-live` for score reveals, and a
   reduced-motion pass that covers the quiz confetti, the lava button and the
   drop animations.
-- **H4. Slow-network honesty.** (S) The waiting capsule already avoids fake
+  Done: Tab is trapped in the open sheet, focus enters on open and returns to the
+  trigger on close; history rows, rename/pin/delete and More already carried
+  labels; the quiz score banner is `role="status" aria-live="polite"`; reduced
+  motion was already honoured by confetti, the lava button, the wait hairline
+  and the sheet springs (asserted by the existing CSS tests).
+  Gap: a screen-reader pass has never been run on real hardware — every claim
+  here is markup and event wiring, not an assistive-technology test.
+- [x] **H4. Slow-network honesty.** (S) — shipped. The waiting capsule already avoids fake
   progress; add a real elapsed timer and a "still working" line after 20 s, and
   make the stop button's effect visible within one frame.
+  Done: the timer was already real; the 20-second copy now names the number and
+  the way out, `data-slow` marks it, and `pgStop` clears the run state, rewrites
+  the waiting line and resets the send button synchronously before it aborts.
 
 ---
 

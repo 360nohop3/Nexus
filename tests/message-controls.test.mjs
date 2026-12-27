@@ -24,11 +24,19 @@ const click = (node) => node.dispatchEvent(new window.Event("click", { bubbles: 
 
 /* ── editing a message already in the thread ───────────────────────────── */
 
-test("every sent bubble carries its raw text and an edit control", () => {
-  assert.match(html, /<button type="button" class="msg-edit" data-edit aria-label="Edit message"/);
+test("every sent bubble carries its raw text and a rail of real controls", () => {
+  assert.match(html, /function pgMsgActs\(\)\{/);
+  assert.match(html, /class="msg-edit" data-edit aria-label="Edit message"/);
+  assert.match(html, /class="msg-act" data-copyuser aria-label="Copy message"/);
+  assert.match(html, /class="msg-act" data-regen aria-label="Regenerate from here"/);
   assert.match(html, /node\.dataset\.text=text;/);
-  assert.match(html, /\.msg-edit\{position:absolute;left:-38px/);
-  assert.match(html, /\.user:hover \.msg-edit,\.user:focus-within \.msg-edit,\.msg-edit:focus-visible\{opacity:\.9\}/);
+  // the rail hangs off the bubble's own edge instead of a fixed offset
+  assert.match(html, /\.msg-acts\{position:absolute;right:calc\(100% \+ 6px\);bottom:1px;display:flex/);
+  assert.match(html, /\.user:hover \.msg-acts,\.user:focus-within \.msg-acts,\.msg-acts:focus-within\{opacity:\.9\}/);
+  // both the live path and the restore path mount the same rail
+  assert.equal((html.match(/\$\{pgMsgActs\(\)\}|el\(pgMsgActs\(\)\)/g) || []).length, 2);
+  // no css-hidden control: every button is in the tab order by default
+  assert.ok(!/data-copyuser[^>]*tabindex="-1"/.test(html));
 });
 
 test("older saved chats are back-filled with the pencil on restore", () => {
@@ -157,4 +165,32 @@ test("the confetti is a one-shot canvas that cleans up after itself", () => {
   // plain fills, no glow or blend mode
   assert.ok(!/shadowBlur|globalCompositeOperation|filter\s*=\s*"blur/.test(widgets), "confetti must stay plain");
   assert.match(widgets, /\.nxw-confetti\{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:4/);
+});
+
+/* ── regenerate from here, and the honest stop ─────────────────────────── */
+
+test("regenerate cuts the thread at that message and sends it again", () => {
+  assert.match(html, /function pgCutAfter\(cut\)\{/);
+  assert.match(html, /function pgRegenerate\(bubble\)\{/);
+  assert.match(html, /if\(pgCutAfter\(bubble\)<0\) return false;/);
+  assert.match(html, /pgLastUser=raw;\n  run\(\(\)=>converse\(raw\)\);/);
+  // edit and regenerate share one truncation, so they cannot drift apart
+  assert.match(html, /function pgCommitEdit\(\)\{[\s\S]{0,220}pgCutAfter\(cut\);/);
+  assert.ok(!/pgMsgEdit_old/.test(html));
+});
+
+test("the waiting line tells the truth past twenty seconds", () => {
+  assert.match(html, /:s<20\?'Still working — large requests take a moment\.'/);
+  assert.match(html, /:`Still working — \$\{Math\.floor\(s\)\} s\. Tap stop if you need this back\.`/);
+  assert.match(html, /node\.dataset\.slow=s>=20\?'1':'0';/);
+});
+
+test("stop is visible on the frame it is tapped, before the network is touched", () => {
+  const body = html.slice(html.indexOf("function pgStop(){"), html.indexOf("function pgRetry(){"));
+  const text = body.indexOf("Stopping now…");
+  const abort = body.indexOf("pgAbort?.abort()");
+  assert.ok(text > -1 && abort > -1);
+  assert.ok(text < abort, "the waiting line changes before the fetch is aborted");
+  assert.match(body, /pgSendRunState\(false\);/);
+  assert.match(body, /w\.dataset\.slow='0';/);
 });
