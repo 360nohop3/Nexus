@@ -4,5 +4,76 @@ landing=https://www.transfernow.net/en/cld?utm_source=20261227laE1t4xN 200
 start=https://www.transfernow.net/en/d/start?utm_source=20261227laE1t4xN&utm_term=VNUH7q
 download=200 text/html; charset=utf-8 629693 https://www.transfernow.net/en/d/start?utm_source=20261227laE1t4xN&utm_term=VNUH7q
 payload.bin: HTML document, ASCII text, with very long lines (65536), with no line terminators
+META_REFRESH []
+START_CONTEXTS
+2xl border-t border-divider bg-white px-[24px] py-[16px] max-md:px-[18px] grid-cols-1"><a href="/en/d/start?utm_source=20261227laE1t4xN&amp;utm_term=VNUH7q" data-ia-action="navigate" class="focus-ring inline-flex h-[48px] w-full cursor-pointer items-center jus
+---
+API_PATHS []
+INTERESTING_URLS
+https://assets.transfernow.net\
+https://developers.transfernow.net/api-docs
+https://developers.transfernow.net/en
+https://status.transfernow.net/fr/
+https://www.transfernow.net/dl/20261227laE1t4xN
+https://www.transfernow.net/dl/20261227laE1t4xN\
+https://www.transfernow.net/en/apps
+https://www.transfernow.net/en/apps/android-mobile-app
+https://www.transfernow.net/en/apps/chrome-extension-gmail
+https://www.transfernow.net/en/apps/firefox-extension
+https://www.transfernow.net/en/apps/ios-mobile-app
+https://www.transfernow.net/en/apps/linux-desktop-app
+https://www.transfernow.net/en/apps/macos-desktop-app
+https://www.transfernow.net/en/apps/outlook-addin
+https://www.transfernow.net/en/apps/thunderbird-addin
+https://www.transfernow.net/en/apps/windows-desktop-app
+https://www.transfernow.net/en/blog
+https://www.transfernow.net/en/contact
+https://www.transfernow.net/en/contact?category=ABUSE&amp;subCat=REPORT&amp;link=https%3A%2F%2Fwww.transfernow.net%2Fdl%2F20261227laE1t4xN
+https://www.transfernow.net/en/discover
+https://www.transfernow.net/en/discover/transfernow-api-sdk
+https://www.transfernow.net/en/discover/transfernow-enterprise
+https://www.transfernow.net/en/discover/transfernow-enterprise#contact-form
+https://www.transfernow.net/en/discover/transfernow-free-forever
+https://www.transfernow.net/en/discover/transfernow-premium
+https://www.transfernow.net/en/discover/transfernow-team
+https://www.transfernow.net/en/explore
+https://www.transfernow.net/en/features
+https://www.transfernow.net/en/features/branded-file-transfer
+https://www.transfernow.net/en/how-to
+https://www.transfernow.net/en/prices
+https://www.transfernow.net/en/send-large-files
+https://www.transfernow.net/en/solutions
+https://www.transfernow.net/en/solutions/accounting
+https://www.transfernow.net/en/solutions/agencies
+https://www.transfernow.net/en/solutions/construction
+https://www.transfernow.net/en/solutions/music
+https://www.transfernow.net/en/solutions/photographers
+https://www.transfernow.net/en/solutions/videographers
+https://www.transfernow.net/en/support
+https://www.transfernow.net/og-image/c2l6ZT04ODc1OCZmaWxlQ291bnQ9MSZmaWxlbmFtZT1uZXh1cy1saXF1aWQtZ2xhc3MtdWkuemlwJmxhbmdDb2RlPWVuJmV4cGlyZURhdGU9MjAyNy0wMS0wM1QxMiUzQTEzJTNBMDcuMzY2WiZiZ0NvbG9yPSUyM0ZGRkZGRiZhY3Rpb25Db2xvcj0lMjMzRjUxQjU=.jpg?ts=1798373847079
+https://www.transfernow.net/og-image/c2l6ZT04ODc1OCZmaWxlQ291bnQ9MSZmaWxlbmFtZT1uZXh1cy1saXF1aWQtZ2xhc3MtdWkuemlwJmxhbmdDb2RlPWVuJmV4cGlyZURhdGU9MjAyNy0wMS0wM1QxMiUzQTEzJTNBMDcuMzY2WiZiZ0NvbG9yPSUyM0ZGRkZGRiZhY3Rpb25Db2xvcj0lMjMzRjUxQjU=.jpg?ts=1798373847079\
+SCRIPT_SRCS
+https://assets.transfernow.net/next-public/updowndash-1b97e1bb/_next/static/chunks/20n_drg1zb0_1.js
+https://assets.transfernow.net/next-public/updowndash-1b97e1bb/_next/static/chunks/318vgts3ije0u.js
+https://assets.transfernow.net/next-public/updowndash-1b97e1bb/_next/static/chunks/198evho4xwjs2.js
+https://assets.transfernow.net/next-public/updowndash-1b97e1bb/_next/static/chunks/turbopack-2vyzlgtpodwwh.js
+https://assets.transfernow.net/next-public/updowndash-1b97e1bb/_next/static/chunks/421c_el12128q.js
+https://assets.transfernow.net/next-public/updowndash-1b97e1bb/_next/static/chunks/05ptntqw7fh4o.js
+https://assets.transfernow.net/next-public/updowndash-1b97e1bb/_next/static/chunks/1y07rx2d_ream.js
+https://assets.transfernow.net/next-public/updowndash-1b97e1bb/_next/static/chunks/3lo4de7etlifx.js
+https://assets.transfernow.net/next-public/updowndash-1b97e1bb/_next/static/chunks/24rqncq7hqyef.js
+https://assets.transfernow.net/next-public/updowndash-1b97e1bb/_next/static/chunks/1x9df5rz47q9l.js
+https://assets.transfernow.net/next-public/updowndash-1b97e1bb/_next/static/chunks/00ouq1crr3ddx.js
+https://assets.transfernow.net/next-public/updowndash-1b97e1bb/_next/static/chunks/3gwe4zky-ur99.js
+https://assets.transfernow.net/next-public/updowndash-1b97e1bb/_next/static/chunks/2gwwe9be09in0.js
+https://assets.transfernow.net/next-public/updowndash-1b97e1bb/_next/static/chunks/31r2akz5lls4e.js
+https://assets.transfernow.net/next-public/updowndash-1b97e1bb/_next/static/chunks/06qxeu-l5jk4w.js
+https://assets.transfernow.net/next-public/updowndash-1b97e1bb/_next/static/chunks/10-evyk9ao_9p.js
+https://assets.transfernow.net/next-public/updowndash-1b97e1bb/_next/static/chunks/2hld_hccj2qax.js
+https://assets.transfernow.net/next-public/updowndash-1b97e1bb/_next/static/chunks/0o1zv-vmhw31f.js
+https://assets.transfernow.net/next-public/updowndash-1b97e1bb/_next/static/chunks/0cz1d0mv5g_q7.js
+https://assets.transfernow.net/next-public/updowndash-1b97e1bb/_next/static/chunks/1kdjeosuyrvvq.js
+TITLE The download has started – TransferNow
+BODY_HINT        @layer properties{@supports (((-webkit-hyphens:none)) and (not (margin-trim:block))) or ((-moz-orient:inline) and (not (color:rgb(from red r g b)))){:root,:host{--pct:100;--upl:360deg;--ring:#1c9d57;--brand:#3f51b5}*,:before,:after,::backdrop{--tw-translate-x:0;--tw-translate-y:0;--tw-translate-z:0;--tw-scale-x:1;--tw-scale-y:1;--tw-scale-z:1;--tw-rotate-x:initial;--tw-rotate-y:initial;--tw-rotate-z:initial;--tw-skew-x:initial;--tw-skew-y:initial;--tw-pan-x:initial;--tw-pan-y:initial;--tw-pinch-zoom:initial;--tw-space-y-reverse:0;--tw-space-x-reverse:0;--tw-divide-y-reverse:0;--tw-border-style:solid;--tw-gradient-position:initial;--tw-gradient-from:#0000;--tw-gradient-via:#0000;--tw-gradient-to:#0000;--tw-gradient-stops:initial;--tw-gradient-via-stops:initial;--tw-gradient-from-position:0%;--tw-gradient-via-position:50%;--tw-gradient-to-position:100%;--tw-leading:initial;--tw-font-weight:initial;--tw-tracking:initial;--tw-ordinal:initial;--tw-slashed-zero:initial;--tw-numeric-figure:initial;--tw-numeric-spacing:initial;--tw-numeric-fraction:initial;--tw-shadow:0 0 #0000;--tw-shadow-color:initial;--tw-shadow-alpha:100%;--tw-inset-shadow:0 0 #0000;--tw-inset-shadow-color:initial;--tw-inset-shadow-alpha:100%;--tw-ring-color:initial;--tw-ring-shadow:0 0 #0000;--tw-inset-ring-color:initial;--tw-inset-ring-shadow:0 0 #0000;--tw-ring-inset:initial;--tw-ring-offset-width:0px;--tw-ring-offset-color:#fff;--tw-ring-offset-shadow:0 0 #0000;--tw-outline-style:solid;--tw-blur:initia
 NOT_A_ZIP first500:
 b'<!DOCTYPE html><html lang="en" dir="ltr" translate="no"><head><meta charSet="utf-8"/><meta name="viewport" content="width=device-width, initial-scale=1"/><link rel="preload" as="image" href="https://assets.transfernow.net/next-public/updowndash-1b97e1bb/logos/transfernow.svg"/><style data-precedence="next" data-href="https://assets.transfernow.net/next-public/updowndash-1b97e1bb/_next/static/chunks/0f_r3l3t0_yat.css https://assets.transfernow.net/next-public/updowndash-1b97e1bb/_next/static/chun'
