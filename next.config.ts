@@ -16,10 +16,15 @@ const nextConfig: NextConfig = {
       "./node_modules/pyodide/**/*",
     ],
   },
-  // Serve the workspace at the site root, with no landing page or redirect.
+  // The premium liquid-glass UI is the product: it is what "/" serves.
+  // The classic React workspace is kept at /workspace (and /workspace.html).
   async rewrites() {
     return {
-      beforeFiles: [{ source: "/", destination: "/workspace.html" }],
+      beforeFiles: [
+        { source: "/", destination: "/liquid-glass.html" },
+        { source: "/workspace", destination: "/workspace.html" },
+        { source: "/classic", destination: "/workspace.html" },
+      ],
       afterFiles: [],
       fallback: [],
     };
