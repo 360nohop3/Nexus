@@ -59,14 +59,49 @@ test("the thread no longer scrolls itself", () => {
   assert.doesNotMatch(html, /scrollIntoView/);
 });
 
-test("buffering and online steps use the wavy-water animation", () => {
+test("waiting is honest: no water tank, no invented percentage", () => {
   const html = fs.readFileSync("public/liquid-glass.html", "utf8");
-  // buffering: a wide water tank with layered waves, foam and bubbles
-  assert.match(html, /class="buffer rise"><canvas width="208" height="128">/);
-  assert.match(html, /Buffer full\. Flowing again\./);
-  assert.match(html, /const bubbles=Array\.from/);
-  // online/search steps render a capsule that fills with water
+  // the fake tank is gone: no canvas, no bubbles, no "buffer full" theatre
+  assert.doesNotMatch(html, /class="buffer rise"><canvas/);
+  assert.doesNotMatch(html, /Buffer full\. Flowing again\./);
+  assert.doesNotMatch(html, /const bubbles=Array\.from/);
+  // a hairline that travels, and the real number of seconds
+  assert.match(html, /class="wait rise" role="status"/);
+  assert.match(html, /sm\.textContent=s\.toFixed\(1\)\+' s'/);
+  assert.match(html, /@keyframes waitSweep/);
+  // it stops the moment the first word lands, instead of filling on regardless
+  assert.match(html, /buffering\(box,ep,3600,\(\)=>firstEvent\)/);
+  assert.match(html, /if\(typeof cancelled==='function'&&cancelled\(\)\) return;/);
+});
+
+test("online steps signal traffic instead of pretending to fill with water", () => {
+  const html = fs.readFileSync("public/liquid-glass.html", "utf8");
+  assert.doesNotMatch(html, /wavecap/);
+  assert.doesNotMatch(html, /@keyframes caproll/);
   assert.match(html, /const stepHead=label=>ONLINE_STEP\.test/);
-  assert.match(html, /\.step\.on \.wavecap i\{top:34%/);
-  assert.match(html, /@keyframes caproll/);
+  assert.match(html, /class="sigcap" aria-hidden="true"><i><\/i><i><\/i><i><\/i>/);
+  assert.match(html, /@keyframes sigBeat/);
+  assert.match(html, /\.step\.on \.sigcap i\{opacity:1;animation:sigBeat/);
+});
+
+test("the send button is the run light: arrow at rest, molten stop while busy", () => {
+  const html = fs.readFileSync("public/liquid-glass.html", "utf8");
+  // markup: lava bed, arrow, stop square, and a busy flag that starts at 0
+  assert.match(html, /id="bSend" aria-label="Send" data-busy="0"/);
+  assert.match(html, /<span class="lava" aria-hidden="true"><i><\/i><i><\/i><i><\/i><\/span>/);
+  assert.match(html, /<span class="stopmark" aria-hidden="true"><i><\/i><\/span>/);
+  // the lava keeps moving for as long as the work does
+  assert.match(html, /@keyframes lavaChurn/);
+  assert.match(html, /@keyframes lavaBurst/);
+  assert.match(html, /animation:lavaChurn 3\.4s linear infinite/);
+  assert.match(html, /\.send\[data-busy="1"\]>\.i\{opacity:0/);
+  assert.match(html, /\.send\[data-busy="1"\]>\.stopmark\{opacity:1/);
+  // wired both ways: tracked work from the render loop, and a reply from converse
+  assert.match(html, /if\(window\.pgSendBusy\) window\.pgSendBusy\(on\)/);
+  assert.match(html, /pgSendRunState\(true\);/);
+  assert.match(html, /pgSendRunState\(false\);/);
+  assert.match(html, /bSendBtn\.setAttribute\('aria-label',on\?'Stop':'Send'\)/);
+  // a tap on the square stops the run instead of sending an empty message
+  assert.match(html, /if\(window\.pgSendIntercept&&window\.pgSendIntercept\(\)\) return;/);
+  assert.match(html, /if\(pgBusy\)\{ pgStop\(\); return true; \}/);
 });
