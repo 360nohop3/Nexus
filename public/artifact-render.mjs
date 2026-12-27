@@ -183,6 +183,34 @@ export async function decodePayload(hash) {
   }
 }
 
+const TEXT_EXT = /^(html?|xhtml|svg|md|markdown|js|mjs|cjs|jsx|ts|tsx|css|json|py|sh|bash|yml|yaml|sql|go|rs|java|kt|rb|c|h|cpp|cs|php|xml|txt|csv|tsv|log|env|ini|toml|conf)$/i;
+
+/* Files travel as base64 so binaries survive. Text artifacts must be decoded
+   before display, or the viewer shows a wall of base64 instead of the file. */
+export function displaySource(name, source, extra) {
+  const str = String(source == null ? "" : source);
+  if (/^data:/i.test(str)) return str;
+  const mime = String((extra && extra.mime) || "").toLowerCase();
+  const textual =
+    TEXT_EXT.test(String(name || "").split(".").pop().toLowerCase()) ||
+    /^text\//.test(mime) ||
+    /json|javascript|ecmascript|xml|svg|x-sh|x-yaml|csv/.test(mime);
+  if (!textual) return str;
+  const v = str.replace(/\s+/g, "");
+  if (v.length < 32 || v.length % 4 !== 0 || !/^[A-Za-z0-9+/]+={0,2}$/.test(v)) return str;
+  try {
+    const bin = atob(v);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i += 1) bytes[i] = bin.charCodeAt(i);
+    const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+    if (!text) return str;
+    const ctrl = (text.match(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g) || []).length;
+    return ctrl / Math.max(1, text.length) > 0.005 ? str : text;
+  } catch {
+    return str;
+  }
+}
+
 export function payloadFor(name, source, extra) {
   const kind = kindOf({ name, ...(extra || {}) });
   return {
