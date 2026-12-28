@@ -1199,6 +1199,13 @@ function pgMsgActs(){
     +'<button type="button" class="msg-act" data-regen aria-label="Regenerate from here" title="Regenerate from here"><svg class="i"><use href="#i-retry"/></svg></button>'
     +'</div>';
 }
+/* Every API failure now carries a request id; show a short one so a person can
+   quote it and support can find the exact log line. */
+function pgErrText(d, fallback){
+  const base=String((d&&d.error)||fallback||'Request failed.');
+  const ref=d&&d.requestId?String(d.requestId).replace(/[^A-Za-z0-9._-]/g,'').slice(0,8):'';
+  return ref?`${base} (ref ${ref})`:base;
+}
 /* message pinches off the send button */
 async function sendBubble(text,files){
   const ep=epoch; toChat();
@@ -1990,7 +1997,7 @@ async function pgRenderConnectors(){
           try{
             const r=await pgWithKeyRetry(()=>pgApiFetch('/api/connectors/github/connect',{method:'POST',headers:{'X-Nexus':'1','Content-Type':'application/json'},body:'{}'}));
             const d=await r.json().catch(()=>({}));
-            if(!r.ok||!d.url) throw Error(d.error||'Could not start GitHub connect.');
+            if(!r.ok||!d.url) throw Error(pgErrText(d,'Could not start GitHub connect.'));
             location.href=d.url;
           }catch(e){ btn.disabled=false; btn.textContent='Connect'; toast(e.message||'Could not start GitHub connect.','var(--coral)'); }
         }
@@ -2352,7 +2359,7 @@ async function pgUpload(file){
   const buf=await file.arrayBuffer();
   const call=()=>pgApiFetch('/api/guest/upload',{method:'POST',headers:{'X-Nexus':'1','Content-Type':'application/octet-stream','x-name':encodeURIComponent(file.name),'x-question':encodeURIComponent('')},body:buf});
   let r=await pgWithKeyRetry(call);
-  if(!r.ok){ const d=await r.json().catch(()=>({})); throw Error(d.error||('Upload failed (HTTP '+r.status+').')); }
+  if(!r.ok){ const d=await r.json().catch(()=>({})); throw Error(pgErrText(d,'Upload failed (HTTP '+r.status+').')); }
   const d=await r.json().catch(()=>({}));
   return typeof d.text==='string'?d.text:'';
 }
@@ -2574,7 +2581,7 @@ function pgApprovalLive(box,ap){
     try{
       const r=await pgApiFetch('/api/connectors/approve',{method:'POST',headers:{'X-Nexus':'1','Content-Type':'application/json'},body:JSON.stringify({id:ap.id,decision}),signal:AbortSignal.timeout(180000)});
       const d=await r.json().catch(()=>({}));
-      if(!r.ok) throw Error(d.error||('Confirmation failed (HTTP '+r.status+').'));
+      if(!r.ok) throw Error(pgErrText(d,'Confirmation failed (HTTP '+r.status+').'));
       if(d.rejected){ st.textContent='Rejected. Nothing was changed.'; }
       else{
         const res=d.result||{};
@@ -2637,7 +2644,7 @@ async function pgJobLive(box,job,ep){
     catch{ continue; }
     if(r.status>=500) continue;
     const d=await r.json().catch(()=>({}));
-    if(d.error){ node.textContent=d.error; return; }
+    if(d.error){ node.textContent=pgErrText(d,'Media job failed.'); return; }
     const urls=d.urls&&d.urls.length?d.urls:(d.url?[d.url]:[]);
     if(urls.length){
       node.remove();
@@ -2859,7 +2866,7 @@ converse=async function(text,kind,opts={}){
       }));
       if(!r.ok){
         const d=await r.json().catch(()=>({}));
-        throw Error(d.error||('Chat unavailable (HTTP '+r.status+').'));
+        throw Error(pgErrText(d,'Chat unavailable (HTTP '+r.status+').'));
       }
       const ct=r.headers.get('content-type')||'';
       if(!ct.includes('application/x-ndjson')){

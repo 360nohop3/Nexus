@@ -1,3 +1,4 @@
+import { withErrors } from "../../../lib/errors.mjs";
 import { allowed } from "../../../lib/access.mjs";
 import {
   accountsEnabled,
@@ -11,7 +12,7 @@ import {
 // so the panel simply hides the account box. DB hiccups degrade to
 // signed-out instead of breaking the panel.
 export const config = { api: { bodyParser: false } };
-export default async function handler(req, res) {
+async function handler(req, res) {
   if (!allowed(req, res)) return;
   res.setHeader("Cache-Control", "no-store");
   if (req.method !== "GET")
@@ -30,3 +31,5 @@ export default async function handler(req, res) {
     return res.status(200).json({ enabled: true, user: null });
   }
 }
+
+export default withErrors(handler);

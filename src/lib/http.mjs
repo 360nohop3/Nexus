@@ -1,4 +1,5 @@
 import { isIP } from "node:net";
+import { fail } from "./errors.mjs";
 export function clientIP(req) {
   const h = req.headers || {};
   const raw =
@@ -21,8 +22,9 @@ export function limited(req, res, scope) {
     buckets.set(id, b);
   }
   if (++b.n <= (scope === "media" ? 120 : 30)) return false;
-  res.setHeader("Retry-After", Math.ceil((b.until - now) / 1000));
-  res.status(429).json({ error: "Rate limit exceeded." });
+  const retryAfter = Math.ceil((b.until - now) / 1000);
+  res.setHeader("Retry-After", retryAfter);
+  fail(req, res, 429, "Rate limit exceeded.", { hint: `Try again in ${retryAfter} s.`, retryAfter });
   return true;
 }
 export function invalid(req, res, method = "POST") {
@@ -33,12 +35,14 @@ export function invalid(req, res, method = "POST") {
     (origin !== undefined &&
       (!host || ![`https://${host}`, `http://${host}`].includes(origin)))
   ) {
-    res.status(400).json({ error: "Invalid request origin or header." });
+    fail(req, res, 400, "Invalid request origin or header.", {
+      hint: 'Send the X-Nexus: 1 header from the app itself.',
+    });
     return true;
   }
   if (req.method !== method) {
     res.setHeader("Allow", method);
-    res.status(405).json({ error: "Method not allowed." });
+    fail(req, res, 405, "Method not allowed.");
     return true;
   }
   return false;

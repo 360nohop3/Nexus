@@ -260,9 +260,18 @@ dormant first, exactly as GitHub did.
   `src/lib/connectors.mjs:1664` is in-memory, single-use. A user who approves and
   lands on another instance gets "approval not found". Persist approvals (hashed
   id, single-use, short TTL) when a DB exists; keep in-memory otherwise.
-- **F3. Structured errors and dogfooding.** (M) A single error envelope with a
+- [~] **F3. Structured errors and dogfooding.** (M) — envelope shipped, dogfooding still key-blocked. A single error envelope with a
   request id across routes, and — once a Sentry token exists — Nexus reporting its
   own production errors.
+  Done: `src/lib/errors.mjs` gives every route `withErrors` (all 24 API routes
+  are wrapped, pinned by a test), `X-Request-Id` on every response (a sane
+  client id is echoed, junk is replaced), one body shape `{error, code,
+  requestId}`, safe errors keeping their status and wording, unexpected throws
+  answered with a plain sentence and logged under the same id, and streams that
+  have already started being ended rather than overwritten. Rate-limit and
+  origin rejections use the same envelope, and the shell shows a short `ref …`
+  so a person can quote it.
+  Open: Nexus reporting its own production errors needs a Sentry token (§A).
 - [x] **F4. Backup/export.** (S) — shipped. An export of local history (JSON) from the shell, so
   a cleared browser is not a lost workspace until C3 lands.
   Done: `Export JSON` in the history pane, payload from a pure

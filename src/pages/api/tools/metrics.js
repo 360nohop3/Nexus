@@ -1,3 +1,4 @@
+import { withErrors } from "../../../lib/errors.mjs";
 import Ajv from "ajv";
 import { allowed } from "../../../lib/access.mjs";
 import { invalid, handle, reject, json } from "../../../lib/http.mjs";
@@ -16,7 +17,7 @@ const validate = new Ajv().compile({
   },
 });
 export const config = { api: { bodyParser: false } };
-export default async function handler(req, res) {
+async function handler(req, res) {
   if (!allowed(req, res)) return;
   if (invalid(req, res)) return;
   return handle(req, res, 1024, (data) => {
@@ -31,3 +32,5 @@ export default async function handler(req, res) {
     res.status(204).end();
   });
 }
+
+export default withErrors(handler);

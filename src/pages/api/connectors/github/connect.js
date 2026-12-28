@@ -1,3 +1,4 @@
+import { withErrors } from "../../../../lib/errors.mjs";
 import { allowed } from "../../../../lib/access.mjs";
 import { handle, invalid, limited, reject } from "../../../../lib/http.mjs";
 import {
@@ -15,7 +16,7 @@ import {
 // state cookie binds the callback to this session (the callback
 // redirect itself carries no Authorization header).
 export const config = { api: { bodyParser: false } };
-export default async function handler(req, res) {
+async function handler(req, res) {
   if (!allowed(req, res)) return;
   if (invalid(req, res) || limited(req, res, "github-connect")) return;
   return handle(req, res, 4096, async () => {
@@ -35,3 +36,5 @@ export default async function handler(req, res) {
     res.json({ url: buildGithubAuthorizeUrl(req, state) });
   });
 }
+
+export default withErrors(handler);

@@ -1,3 +1,4 @@
+import { withErrors } from "../../../lib/errors.mjs";
 import { allowed } from "../../../lib/access.mjs";
 import { handle, invalid } from "../../../lib/http.mjs";
 import { clearCookie } from "../../../lib/github-oauth.mjs";
@@ -11,7 +12,7 @@ import {
 // Sign out of the Phase 2 account session (the GitHub connector
 // cookie is separate — use Disconnect GitHub for that).
 export const config = { api: { bodyParser: false } };
-export default async function handler(req, res) {
+async function handler(req, res) {
   if (!allowed(req, res)) return;
   if (invalid(req, res)) return;
   return handle(req, res, 4096, async () => {
@@ -26,3 +27,5 @@ export default async function handler(req, res) {
     res.json({ ok: true });
   });
 }
+
+export default withErrors(handler);

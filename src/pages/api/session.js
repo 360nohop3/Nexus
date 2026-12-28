@@ -1,3 +1,4 @@
+import { withErrors } from "../../lib/errors.mjs";
 import { toolDiagnostics } from "../../lib/tools.mjs";
 import { capabilities } from "../../lib/capabilities.mjs";
 import { pythonMode } from "../../lib/packages.mjs";
@@ -10,7 +11,7 @@ import { runWithRequestContext } from "../../lib/request-context.mjs";
 import { requestContextFromRequest } from "../../lib/request-tokens.mjs";
 import { enrichContextWithVault } from "../../lib/accounts.mjs";
 export const config = { api: { bodyParser: false } };
-export default async function handler(req, res) {
+async function handler(req, res) {
   if (!allowed(req, res)) return;
   if (invalid(req, res, "GET")) return;
   return handle(req, res, 0, async () =>
@@ -36,3 +37,5 @@ export default async function handler(req, res) {
     ),
   );
 }
+
+export default withErrors(handler);

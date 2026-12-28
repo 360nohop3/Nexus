@@ -129,6 +129,6 @@ test("wiring: executor, auto-approve connector, resolver, SW", () => {
   assert.match(src, /toolName: "commit_zip_to_github"/);
   assert.match(
     fs.readFileSync("public/sw.js", "utf8"),
-    /nexus-shell-v47-message-rail-export-EKM8nrM/,
+    /nexus-shell-v48-error-envelope-MAP9qLI/,
   );
 });

@@ -1,7 +1,8 @@
+import { withErrors } from "../../../lib/errors.mjs";
 import { invalid, limited } from "../../../lib/http.mjs";
 import { allowed } from "../../../lib/access.mjs";
 import { poll } from "../../../lib/media.mjs";
-export default async function handler(req, res) {
+async function handler(req, res) {
   if (!allowed(req, res)) return;
   if (invalid(req, res, "GET")) return;
   if (limited(req, res, "media")) return;
@@ -18,3 +19,5 @@ export default async function handler(req, res) {
     });
   }
 }
+
+export default withErrors(handler);

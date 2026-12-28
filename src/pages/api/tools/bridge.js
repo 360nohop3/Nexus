@@ -1,3 +1,4 @@
+import { withErrors } from "../../../lib/errors.mjs";
 import { allowed } from "../../../lib/access.mjs";
 import { invalid, handle, json, limited } from "../../../lib/http.mjs";
 import { runBridge } from "../../../lib/tool-bridge.mjs";
@@ -16,6 +17,6 @@ export function bridgeHandler(transport) {
   };
 }
 
-export default bridgeHandler();
+export default withErrors(bridgeHandler());
 
 export const config = { api: { bodyParser: false } };

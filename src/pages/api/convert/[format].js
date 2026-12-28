@@ -1,8 +1,9 @@
+import { withErrors } from "../../../lib/errors.mjs";
 import { allowed } from "../../../lib/access.mjs";
 import { invalid, handle, limited, reject } from "../../../lib/http.mjs";
 import { processDocument } from "../../../lib/processor.mjs";
 export const config = { api: { bodyParser: false } };
-export default async function handler(req, res) {
+async function handler(req, res) {
   if (!allowed(req, res)) return;
   if (invalid(req, res) || limited(req, res, "convert")) return;
   if (process.env.NEXUS_PROCESSOR === "0")
@@ -19,3 +20,5 @@ export default async function handler(req, res) {
     res.end(result);
   });
 }
+
+export default withErrors(handler);

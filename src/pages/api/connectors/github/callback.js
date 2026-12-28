@@ -1,3 +1,4 @@
+import { withErrors } from "../../../../lib/errors.mjs";
 import {
   clearCookie,
   exchangeGithubCode,
@@ -29,7 +30,7 @@ import {
 // nexus-gh cookie, as before. "login" (Phase 2 sign-in) additionally
 // upserts the account row and sets the nexus-user session cookie —
 // and connects GitHub too, since the same grant covers both.
-export default async function handler(req, res) {
+async function handler(req, res) {
   res.setHeader("Cache-Control", "no-store");
   const bounce = (result) => res.redirect(302, `/?github=${result}`);
   try {
@@ -67,3 +68,5 @@ export default async function handler(req, res) {
     return bounce("error");
   }
 }
+
+export default withErrors(handler);

@@ -1,3 +1,4 @@
+import { withErrors } from "../../../lib/errors.mjs";
 import { allowed } from "../../../lib/access.mjs";
 import { connectorsStatus, connectorCatalog } from "../../../lib/connectors.mjs";
 import { requestGithubTokenFromRequest } from "../../../lib/github-oauth.mjs";
@@ -8,7 +9,7 @@ import { enrichContextWithVault } from "../../../lib/accounts.mjs";
 // Boolean-only connector status for the Connectors panel (the Top 10
 // coding connectors). Tokens never leave the server; at most the
 // connected account login / safe host hints are reported.
-export default async function handler(req, res) {
+async function handler(req, res) {
   if (!allowed(req, res)) return;
   if (req.method !== "GET")
     return res.status(405).json({ error: "Method not allowed" });
@@ -29,3 +30,5 @@ export default async function handler(req, res) {
     });
   }
 }
+
+export default withErrors(handler);
