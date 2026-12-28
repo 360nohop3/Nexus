@@ -1,5 +1,7 @@
 import { withErrors } from "../../../lib/errors.mjs";
 import { allowed } from "../../../lib/access.mjs";
+import { githubOAuthConfigured } from "../../../lib/github-oauth.mjs";
+import { googleConfigured } from "../../../lib/google-oauth.mjs";
 import {
   accountsEnabled,
   getAutoApprove,
@@ -17,18 +19,25 @@ async function handler(req, res) {
   res.setHeader("Cache-Control", "no-store");
   if (req.method !== "GET")
     return res.status(405).json({ error: "Method not allowed" });
+  // Which sign-in buttons can exist is a server fact, not a guess: the panel
+  // hides a provider that is not configured instead of offering a dead button.
+  const signIn = {
+    github: githubOAuthConfigured(),
+    google: googleConfigured(),
+    redirectUri: "/api/auth/google/callback",
+  };
   if (!accountsEnabled())
-    return res.status(200).json({ enabled: false, user: null });
+    return res.status(200).json({ enabled: false, user: null, signIn });
   try {
     const user = await userFromRequest(req);
-    if (!user) return res.status(200).json({ enabled: true, user: null });
+    if (!user) return res.status(200).json({ enabled: true, user: null, signIn });
     const [autoApprove, vault] = await Promise.all([
       getAutoApprove(user.id),
       listUserTokenConnectors(user.id),
     ]);
-    return res.status(200).json({ enabled: true, user, autoApprove, vault });
+    return res.status(200).json({ enabled: true, user, autoApprove, vault, signIn });
   } catch {
-    return res.status(200).json({ enabled: true, user: null });
+    return res.status(200).json({ enabled: true, user: null, signIn });
   }
 }
 

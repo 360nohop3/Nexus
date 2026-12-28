@@ -182,7 +182,7 @@ doctrine sentence, and `docs/MAP.md` §4.5 updated. Plain marks only.
 Blocked in practice by one owner action (`DATABASE_URL`), but the code can land
 dormant first, exactly as GitHub did.
 
-- **C1. Google sign-in, dormant.** (L) New `src/lib/google-oauth.mjs` modelled on
+- [~] **C1. Google sign-in, dormant.** (L) — shipped dormantly; live sign-in needs the Google client (§12). New `src/lib/google-oauth.mjs` modelled on
   `src/lib/github-oauth.mjs` (state cookie, PKCE, code exchange, userinfo,
   AES-256-GCM cookie helpers reused). Routes `src/pages/api/auth/google/connect.js`
   and `.../callback.js`, redirect URI
@@ -195,6 +195,20 @@ dormant first, exactly as GitHub did.
   Acceptance: with no `GOOGLE_CLIENT_ID` the button is absent and `/api/auth/google/*`
   answers 503 with the env var named; with keys and a DB a signed-out visitor can
   sign in, appears in `/api/auth/me`, and can sign out.
+  Done: `src/lib/google-oauth.mjs` (OIDC authorization-code + PKCE, signed
+  session-bound state, userinfo), `POST /api/auth/google/connect` and
+  `GET /api/auth/google/callback`, `upsertGoogleUser` with the verified-email
+  linking rule and a readable refusal on conflict, and a migration that makes
+  `github_id`/`login` nullable, adds `google_id`/`email`/`email_verified` and a
+  unique index on `lower(email)`. The Connect panel grew the account box the
+  feature needs: accounts off names `DATABASE_URL`, signed out shows only the
+  providers the server actually has, signed in shows who and through which
+  providers with a sign-out. `/api/auth/me` reports `signIn {github, google}`.
+  Proven dormant: both routes answer 503 naming the exact variables, the button
+  is absent when the provider is not configured, and the callback refuses a
+  state that is not the cookie's.
+  Open: a real sign-in cannot be tried without `GOOGLE_CLIENT_ID` /
+  `GOOGLE_CLIENT_SECRET` (and `DATABASE_URL`), so the live half is untested.
 - **C2. Sign-in replaces the shared key.** (M, needs a decision) Keep
   `NEXUS_ACCESS_KEY` as owner break-glass (a header that maps to the owner
   account), and let account sessions through `allowed()` in `src/lib/access.mjs`.
