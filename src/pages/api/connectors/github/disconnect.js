@@ -11,7 +11,7 @@ import {
 export const config = { api: { bodyParser: false } };
 async function handler(req, res) {
   if (!allowed(req, res)) return;
-  if (invalid(req, res) || limited(req, res, "github-disconnect")) return;
+  if (invalid(req, res) || await limited(req, res, "github-disconnect")) return;
   return handle(req, res, 4096, async () => {
     clearCookie(res, req, GITHUB_TOKEN_COOKIE);
     res.json({ disconnected: true });

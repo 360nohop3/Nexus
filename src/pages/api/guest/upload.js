@@ -7,7 +7,7 @@ export const config = { api: { bodyParser: false } };
 async function upload(req, res) {
   if (!allowed(req, res)) return;
   if (invalid(req, res)) return;
-  if (limited(req, res, "upload")) return;
+  if (await limited(req, res, "upload")) return;
   res.setHeader("Cache-Control", "no-store");
   if (
     req.method !== "POST" ||

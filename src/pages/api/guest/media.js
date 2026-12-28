@@ -5,7 +5,7 @@ import { poll } from "../../../lib/media.mjs";
 async function handler(req, res) {
   if (!allowed(req, res)) return;
   if (invalid(req, res, "GET")) return;
-  if (limited(req, res, "media")) return;
+  if (await limited(req, res, "media")) return;
   res.setHeader("Cache-Control", "no-store");
   if (req.method !== "GET" || !process.env.FAL_KEY)
     return res.status(404).json({ error: "Media provider unavailable." });

@@ -6,7 +6,7 @@ import { runBridge } from "../../../lib/tool-bridge.mjs";
 export function bridgeHandler(transport) {
   return async function handler(req, res) {
     if (!allowed(req, res)) return;
-    if (invalid(req, res) || limited(req, res, "tools-bridge")) return;
+    if (invalid(req, res) || await limited(req, res, "tools-bridge")) return;
     return handle(req, res, 262144, async (data) => {
       const body = json(data);
       const result = transport

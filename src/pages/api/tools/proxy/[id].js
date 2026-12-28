@@ -5,7 +5,7 @@ import { limited } from "../../../../lib/http.mjs";
 export const config = { api: { bodyParser: false, responseLimit: "10mb" } };
 async function handler(req, res) {
   if (!allowed(req, res)) return;
-  if (limited(req, res, "tools-proxy")) return;
+  if (await limited(req, res, "tools-proxy")) return;
   return forward(req, res);
 }
 

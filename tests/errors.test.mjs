@@ -95,11 +95,11 @@ test("a response that already started is ended, not overwritten", async () => {
   assert.equal(seen.length, 1);
 });
 
-test("rate limits and bad origins use the same envelope", () => {
+test("rate limits and bad origins use the same envelope", async () => {
   const req = fakeReq();
   const res = fakeRes();
   let limitedHit = false;
-  for (let i = 0; i < 40 && !limitedHit; i += 1) limitedHit = limited(req, res, "chat");
+  for (let i = 0; i < 40 && !limitedHit; i += 1) limitedHit = await limited(req, res, "chat");
   assert.ok(limitedHit, "the limit is reachable");
   assert.equal(res.statusCode, 429);
   assert.equal(res.body.code, "rate_limited");
@@ -158,4 +158,38 @@ test("the shell shows the short id so it can be quoted", () => {
   assert.match(html, /return ref\?`\$\{base\} \(ref \$\{ref\}\)`:base;/);
   assert.ok(html.includes("pgErrText(d,'Chat unavailable (HTTP '+r.status+').')"));
   assert.ok(html.includes("pgErrText(d,'Upload failed (HTTP '+r.status+').')"));
+});
+
+test("the limiter is shared when a database exists, and honest when it does not", async () => {
+  const http = fs.readFileSync("src/lib/http.mjs", "utf8");
+  const db = fs.readFileSync("src/lib/db.mjs", "utf8");
+  // one counter, one window, one place that decides the ceiling
+  assert.match(http, /const LIMIT_WINDOW_MS = 60000;/);
+  assert.match(http, /const limitFor = \(scope\) => \(scope === "media" \? 120 : 30\);/);
+  assert.match(http, /async function sharedCount\(id, windowMs\) \{/);
+  assert.match(http, /INSERT INTO nexus_rate_limits \(bucket, count, reset_at\)/);
+  assert.match(http, /ON CONFLICT \(bucket\) DO UPDATE SET/);
+  assert.match(http, /A limiter that throws must never take the route down/);
+  assert.match(db, /CREATE TABLE IF NOT EXISTS nexus_rate_limits \(/);
+  assert.match(db, /bucket text PRIMARY KEY/);
+});
+
+test("an unreachable database degrades to the in-memory window instead of failing", async () => {
+  const saved = process.env.DATABASE_URL;
+  // port 1 refuses instantly, so this exercises the fallback, not a timeout
+  process.env.DATABASE_URL = "postgres://nexus:nexus@127.0.0.1:1/nexus?connect_timeout=2";
+  try {
+    const req = { headers: {}, socket: { remoteAddress: "198.51.100.77" } };
+    let last = false;
+    for (let i = 0; i < 31 && !last; i += 1) last = await limited(req, fakeRes(), "chat");
+    assert.equal(last, true, "the limit still applies when the counter store is down");
+    const res = fakeRes();
+    for (let i = 0; i < 31; i += 1) await limited(req, res, "core");
+    assert.equal(res.statusCode, 429);
+    assert.equal(res.body.code, "rate_limited");
+    assert.ok(Number(res.getHeader("retry-after")) >= 1);
+  } finally {
+    if (saved == null) delete process.env.DATABASE_URL;
+    else process.env.DATABASE_URL = saved;
+  }
 });

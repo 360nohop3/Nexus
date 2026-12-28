@@ -12,16 +12,63 @@ export function clientIP(req) {
   return isIP(ip) ? ip : req.socket?.remoteAddress || "local";
 }
 const buckets = new Map();
-export function limited(req, res, scope) {
+const LIMIT_WINDOW_MS = 60000;
+const limitFor = (scope) => (scope === "media" ? 120 : 30);
+
+// Fixed-window counter in Postgres when the accounts database exists, so a limit
+// survives a deploy and is shared across serverless instances. No database means
+// the old per-instance Map, which is honest but weaker — the two paths return the
+// same answer shape, so a route never has to know which one it got.
+async function sharedCount(id, windowMs) {
+  // lazy on purpose: routes that never touch accounts must not pay for `pg`
+  let db;
+  try {
+    db = await import("./db.mjs");
+  } catch {
+    return null;
+  }
+  if (!db.accountsEnabled()) return null;
+  try {
+    const { dbQuery } = db;
+    const { rows } = await dbQuery(
+      `INSERT INTO nexus_rate_limits (bucket, count, reset_at)
+       VALUES ($1, 1, now() + ($2 || ' milliseconds')::interval)
+       ON CONFLICT (bucket) DO UPDATE SET
+         count = CASE WHEN nexus_rate_limits.reset_at <= now() THEN 1 ELSE nexus_rate_limits.count + 1 END,
+         reset_at = CASE WHEN nexus_rate_limits.reset_at <= now()
+                         THEN now() + ($2 || ' milliseconds')::interval
+                         ELSE nexus_rate_limits.reset_at END
+       RETURNING count, (extract(epoch FROM reset_at) * 1000)::bigint AS reset_ms`,
+      [id, String(windowMs)],
+    );
+    const row = rows[0];
+    if (!row) return null;
+    return { count: Number(row.count), resetAt: Number(row.reset_ms) };
+  } catch {
+    // A limiter that throws must never take the route down: fall back to memory.
+    return null;
+  }
+}
+
+export async function limited(req, res, scope) {
   const id = scope + ":" + clientIP(req);
   const now = Date.now();
+  const max = limitFor(scope);
+  const shared = await sharedCount(id, LIMIT_WINDOW_MS);
+  if (shared) {
+    if (shared.count <= max) return false;
+    const retryAfter = Math.max(1, Math.ceil((shared.resetAt - now) / 1000));
+    res.setHeader("Retry-After", retryAfter);
+    fail(req, res, 429, "Rate limit exceeded.", { hint: `Try again in ${retryAfter} s.`, retryAfter });
+    return true;
+  }
   let b = buckets.get(id);
   if (!b || b.until <= now) {
     if (buckets.size >= 10000) buckets.delete(buckets.keys().next().value);
-    b = { until: now + 60000, n: 0 };
+    b = { until: now + LIMIT_WINDOW_MS, n: 0 };
     buckets.set(id, b);
   }
-  if (++b.n <= (scope === "media" ? 120 : 30)) return false;
+  if (++b.n <= max) return false;
   const retryAfter = Math.ceil((b.until - now) / 1000);
   res.setHeader("Retry-After", retryAfter);
   fail(req, res, 429, "Rate limit exceeded.", { hint: `Try again in ${retryAfter} s.`, retryAfter });

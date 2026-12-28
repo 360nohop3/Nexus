@@ -138,6 +138,7 @@ until the vault is proven, then gate replacement is Phase 2b).
 - [x] **[ME]** Slow-network honesty — done: the waiting capsule counts real seconds, says so plainly past 20 s and offers the stop; stopping flips the button and the line before the fetch is aborted.
 - [x] **[ME]** History export — done: `Export JSON` in the history pane writes a real file from a pure payload builder, with an honest count of what is on this device.
 - [x] **[ME]** Keyboard/screen-reader pass — done: Tab is trapped inside an open sheet, focus returns to its trigger, history rows and the More control carry labels, quiz scores are `role="status" aria-live="polite"`. No assistive-technology test has been run on real hardware; that remains open.
+- [x] **[ME]** Shared rate limiter — done: Postgres fixed-window counter (`nexus_rate_limits`) when a database exists, per-process Map as the documented fallback, database errors degrade instead of failing the request.
 - [x] **[ME]** One error envelope — done: every API route is behind `withErrors`, every response carries `X-Request-Id`, bodies are `{error, code, requestId}`, unknown throws log under that id and answer with a plain sentence, and the shell prints a short `ref …`.
 - [ ] **[DECIDE]** Support email + custom domain for trust/payments.
 - [ ] **[ME]** Dogfood Sentry (once its token is set): production error visibility for Nexus itself. — Blocked on the Sentry token (§A); connector tools are ready.

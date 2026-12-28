@@ -16,7 +16,7 @@ import {
 export const config = { api: { bodyParser: false } };
 async function handler(req, res) {
   if (!allowed(req, res)) return;
-  if (invalid(req, res) || limited(req, res, "auth-autoapprove")) return;
+  if (invalid(req, res) || await limited(req, res, "auth-autoapprove")) return;
   return handle(req, res, 4096, async (data) => {
     if (!accountsEnabled())
       reject(

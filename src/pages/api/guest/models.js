@@ -7,7 +7,7 @@ import { credentials, failure } from "../../../lib/arena.js";
 
 async function handler(req, res) {
   if (!allowed(req, res)) return;
-  if (invalid(req, res) || limited(req, res, "models")) return;
+  if (invalid(req, res) || await limited(req, res, "models")) return;
   res.setHeader("Cache-Control", "no-store");
   if (req.method !== "POST")
     return res.status(405).json({ error: "Method not allowed" });

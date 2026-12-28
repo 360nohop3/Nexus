@@ -54,7 +54,7 @@ export const providers = new Map([
   ],
 ]);
 export async function forward(req, res, web = false) {
-  if (invalid(req, res) || limited(req, res, "proxy")) return;
+  if (invalid(req, res) || await limited(req, res, "proxy")) return;
   const route = String(req.query.id || "").toLowerCase();
   return handle(
     req,
