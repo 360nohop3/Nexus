@@ -75,6 +75,15 @@ until the vault is proven, then gate replacement is Phase 2b).
       payload; panel toggle writes through when signed in, approval card
       honors the server value. Neon still always asks.
 - [x] Account deletion endpoint (cascades sessions/vault/prefs/workspace).
+- [x] Google sign-in (dormant): `src/lib/google-oauth.mjs` (OIDC + PKCE, signed
+      session-bound state, userinfo), `POST /api/auth/google/connect` and
+      `GET /api/auth/google/callback`, `upsertGoogleUser` with the
+      verified-email linking rule and a readable refusal on conflict, a
+      migration making `github_id`/`login` nullable with
+      `google_id`/`email`/`email_verified` and a unique index on
+      `lower(email)`, and per-provider buttons in the panel account box.
+      Live only once `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` and
+      `DATABASE_URL` exist.
 
 **Phase 2b — next, after `DATABASE_URL` is set and 2a is verified live:**
 

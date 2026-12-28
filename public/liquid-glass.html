@@ -1903,6 +1903,9 @@ async function pgWithKeyRetry(fn){
 
 /* account + auto-approve preferences */
 let pgAccountUser=null, pgServerAuto={};
+// What the server says it can sign people in with. A provider that is not
+// configured gets no button at all, rather than a control that 503s.
+let pgSignIn={github:false,google:false,redirectUri:'/api/auth/google/callback',enabled:false};
 const pgAutoLocal=(()=>{ try{ return JSON.parse(localStorage.getItem('nexus-premium-autoapprove')||'{}'); }catch{ return {}; } })();
 function pgSaveAutoLocal(){ try{ localStorage.setItem('nexus-premium-autoapprove',JSON.stringify(pgAutoLocal)); }catch{} }
 function pgAutoOn(id){ if(typeof pgServerAuto[id]==='boolean') return pgServerAuto[id]; return !!pgAutoLocal[id]; }
@@ -1913,7 +1916,43 @@ async function pgLoadAccount(){
     const d=await r.json().catch(()=>({}));
     pgAccountUser=d.user||null;
     if(d.autoApprove&&typeof d.autoApprove==='object') pgServerAuto=d.autoApprove;
+    pgSignIn={ ...pgSignIn, ...(d.signIn&&typeof d.signIn==='object'?d.signIn:{}), enabled:d.enabled===true };
   }catch{}
+}
+/* The account box sits above the connector list. Three honest states: accounts
+   off (say which variable turns them on), signed out (only the providers the
+   server actually has), signed in (who, through what, and a way out). */
+function pgAccountBox(){
+  const who=pgAccountUser;
+  if(!pgSignIn.enabled){
+    return `<div class="item"><div><b>Accounts are off on this deployment</b><small>The owner turns them on by setting DATABASE_URL (or NEON_CONNECTION_STRING) on the server. Chats stay in this browser until then.</small></div></div>`;
+  }
+  if(who){
+    const via=(Array.isArray(who.providers)&&who.providers.length)?who.providers.join(' + '):'this browser';
+    const name=who.name||who.login||who.email||'Signed in';
+    return `<div class="item"><div><b>${esc(name)}</b><small>Signed in with ${esc(via)} · chats and the token vault sync to this account</small></div><button type="button" class="mini" data-signout>Sign out</button></div>`;
+  }
+  const buttons=[];
+  if(pgSignIn.github) buttons.push('<button type="button" class="mini" data-signin="github">Continue with GitHub</button>');
+  if(pgSignIn.google) buttons.push('<button type="button" class="mini" data-signin="google">Continue with Google</button>');
+  if(!buttons.length){
+    return `<div class="item"><div><b>Sign-in is not configured</b><small>The owner sets GITHUB_OAUTH_CLIENT_ID/GITHUB_OAUTH_CLIENT_SECRET for GitHub, or GOOGLE_CLIENT_ID/GOOGLE_CLIENT_SECRET for Google.</small></div></div>`;
+  }
+  return `<div class="item"><div><b>Sign in to keep your work</b><small>Optional. Without an account, chats and tokens stay in this browser.</small></div></div>`
+    +`<div class="item" style="gap:8px">${buttons.join('')}</div>`;
+}
+function pgSignInBounce(){
+  const q=new URLSearchParams(location.search);
+  const google=q.get('google'), gh=q.get('github');
+  if(google==='signedin'||gh==='signedin'||q.get('signedin')==='1'){
+    toast('Signed in','var(--cyan)');
+    try{ history.replaceState(null,'',location.pathname); }catch{}
+    pgLoadAccount().then(()=>{ if(sheetOpen&&sheetState&&sheetState.type==='drawer') pgRenderConnectors(); });
+  }else if(google==='error'||google==='denied'||gh==='error'){
+    const reason=q.get('reason');
+    toast(reason?String(reason).slice(0,140):'Sign-in did not complete.','var(--amber)');
+    try{ history.replaceState(null,'',location.pathname); }catch{}
+  }
 }
 function pgSetAuto(id,on){
   pgAutoLocal[id]=on; pgSaveAutoLocal();
@@ -1980,7 +2019,27 @@ async function pgRenderConnectors(){
     return;
   }
   pgLoadAccount();
-  p.innerHTML='<h5>Connectors</h5>'+data.connectors.map(pgConnRow).join('');
+  p.innerHTML='<h5>Account</h5>'+pgAccountBox()+'<h5>Connectors</h5>'+data.connectors.map(pgConnRow).join('');
+  const signOut=$('[data-signout]',p);
+  if(signOut) signOut.onclick=async()=>{
+    signOut.disabled=true; signOut.textContent='Signing out…';
+    try{ await pgApiFetch('/api/auth/logout',{method:'POST',headers:{'X-Nexus':'1','Content-Type':'application/json'},body:'{}'}); }catch{}
+    pgAccountUser=null; pgServerAuto={};
+    toast('Signed out of this account'); pgRenderConnectors();
+  };
+  $$('[data-signin]',p).forEach(b=>b.onclick=async()=>{
+    const provider=b.dataset.signin;
+    b.disabled=true; b.textContent='Opening…';
+    try{
+      const r=await pgWithKeyRetry(()=>pgApiFetch('/api/auth/'+provider+'/connect',{method:'POST',headers:{'X-Nexus':'1','Content-Type':'application/json'},body:'{}'}));
+      const d=await r.json().catch(()=>({}));
+      if(!r.ok||!d.url) throw Error(pgErrText(d,'Could not start sign-in.'));
+      location.href=d.url;
+    }catch(e){
+      b.disabled=false; b.textContent=provider==='google'?'Continue with Google':'Continue with GitHub';
+      toast(e.message||'Could not start sign-in.','var(--coral)');
+    }
+  });
   const byId=Object.fromEntries(data.connectors.map(c=>[c.id,c]));
   $$('[data-conn]',p).forEach(btn=>{
     const c=byId[btn.dataset.conn]; if(!c) return;
@@ -2948,6 +3007,7 @@ function pgResumeLast(){
 setTimeout(pgResumeLast,1200);
 pgLoadModels();
 pgLoadAccount();
+pgSignInBounce();
 </script>
 
 <script>

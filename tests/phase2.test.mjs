@@ -60,7 +60,9 @@ test("accounts stay dormant without a database URL", async () => {
   assert.equal(accountsEnabled(), false);
   const meRes = await call(me, { method: "GET" });
   assert.equal(meRes.statusCode, 200);
-  assert.deepEqual(meRes.data, { enabled: false, user: null });
+  assert.equal(meRes.data.enabled, false);
+  assert.equal(meRes.data.user, null);
+  assert.equal(typeof meRes.data.signIn, "object", "the panel learns which providers exist");
 
   const tokRes = await call(tokens, {
     method: "POST",

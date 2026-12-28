@@ -43,13 +43,26 @@ function getPool() {
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS nexus_users (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-  github_id bigint UNIQUE NOT NULL,
-  login text NOT NULL,
+  github_id bigint UNIQUE,
+  login text,
   name text,
   avatar_url text,
+  google_id text UNIQUE,
+  email text,
+  email_verified boolean NOT NULL DEFAULT false,
   created_at timestamptz NOT NULL DEFAULT now(),
   last_seen_at timestamptz NOT NULL DEFAULT now()
 );
+-- Existing databases were created with github_id/login NOT NULL, which would
+-- make a Google-only account impossible; relax them in place (idempotent).
+ALTER TABLE nexus_users ALTER COLUMN github_id DROP NOT NULL;
+ALTER TABLE nexus_users ALTER COLUMN login DROP NOT NULL;
+ALTER TABLE nexus_users ADD COLUMN IF NOT EXISTS google_id text;
+ALTER TABLE nexus_users ADD COLUMN IF NOT EXISTS email text;
+ALTER TABLE nexus_users ADD COLUMN IF NOT EXISTS email_verified boolean NOT NULL DEFAULT false;
+CREATE UNIQUE INDEX IF NOT EXISTS nexus_users_google_id_idx ON nexus_users (google_id);
+-- one account per verified email, case-insensitively; NULLs are allowed many
+CREATE UNIQUE INDEX IF NOT EXISTS nexus_users_email_idx ON nexus_users (lower(email));
 CREATE TABLE IF NOT EXISTS nexus_sessions (
   token_hash text PRIMARY KEY,
   user_id uuid NOT NULL REFERENCES nexus_users(id) ON DELETE CASCADE,

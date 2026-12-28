@@ -81,9 +81,15 @@ const publicUser = (row) =>
   row
     ? {
         id: row.id,
-        login: row.login,
+        login: row.login || row.email || null,
         name: row.name || null,
         avatarUrl: row.avatar_url || null,
+        email: row.email || null,
+        // which identity providers this account can be reached through
+        providers: [
+          ...(row.github_id ? ["github"] : []),
+          ...(row.google_id ? ["google"] : []),
+        ],
       }
     : null;
 
@@ -105,6 +111,78 @@ export async function upsertGithubUser(profile) {
     ],
   );
   return publicUser(rows[0]);
+}
+
+// Google sign-in. Linking rule: a verified email joins one account — a Google
+// identity attaches to the existing row for that email rather than creating a
+// second person. A conflict (the row already carries a different Google id, or
+// an email that Google has not verified) refuses with a readable sentence
+// instead of merging two people quietly.
+export async function upsertGoogleUser(profile) {
+  const email = String(profile?.email || "").trim().toLowerCase();
+  if (!profile?.googleId)
+    return { error: "Google did not return an account id. Try again." };
+  if (!email || profile.emailVerified !== true)
+    return {
+      error:
+        "Google did not confirm an email address for this account, so Nexus cannot sign you in safely.",
+    };
+  const existingGoogle = await dbQuery(
+    "SELECT id, github_id, google_id, login, name, avatar_url, email FROM nexus_users WHERE google_id = $1",
+    [profile.googleId],
+  );
+  if (existingGoogle.rows[0]) {
+    const { rows } = await dbQuery(
+      `UPDATE nexus_users SET
+         name = COALESCE($2, name),
+         avatar_url = COALESCE($3, avatar_url),
+         email = $4,
+         email_verified = true,
+         last_seen_at = now()
+       WHERE google_id = $1
+       RETURNING id, github_id, google_id, login, name, avatar_url, email`,
+      [profile.googleId, profile.name || null, profile.avatarUrl || null, email],
+    );
+    return { user: publicUser(rows[0]) };
+  }
+  const existingEmail = await dbQuery(
+    "SELECT id, github_id, google_id, login, name, avatar_url, email FROM nexus_users WHERE lower(email) = $1",
+    [email],
+  );
+  if (existingEmail.rows[0]) {
+    const row = existingEmail.rows[0];
+    if (row.google_id && row.google_id !== profile.googleId)
+      return {
+        error:
+          "This email is already linked to a different Google account. Sign in with that account, or use another address.",
+      };
+    const { rows } = await dbQuery(
+      `UPDATE nexus_users SET
+         google_id = $2,
+         email = $3,
+         email_verified = true,
+         name = COALESCE(name, $4),
+         avatar_url = COALESCE(avatar_url, $5),
+         last_seen_at = now()
+       WHERE id = $1
+       RETURNING id, github_id, google_id, login, name, avatar_url, email`,
+      [row.id, profile.googleId, email, profile.name || null, profile.avatarUrl || null],
+    );
+    return { user: publicUser(rows[0]) };
+  }
+  const { rows } = await dbQuery(
+    `INSERT INTO nexus_users (google_id, email, email_verified, name, avatar_url, last_seen_at)
+     VALUES ($1, $2, true, $3, $4, now())
+     ON CONFLICT (google_id) DO UPDATE SET
+       email = EXCLUDED.email,
+       email_verified = true,
+       name = COALESCE(EXCLUDED.name, nexus_users.name),
+       avatar_url = COALESCE(EXCLUDED.avatar_url, nexus_users.avatar_url),
+       last_seen_at = now()
+     RETURNING id, github_id, google_id, login, name, avatar_url, email`,
+    [profile.googleId, email, profile.name || null, profile.avatarUrl || null],
+  );
+  return { user: publicUser(rows[0]) };
 }
 
 export async function fetchGithubProfile(token) {

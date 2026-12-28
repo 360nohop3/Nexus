@@ -73,9 +73,11 @@ export async function handle(req, res, limit, run) {
   try {
     await run(await bytes(req, limit));
   } catch (e) {
-    if (!res.destroyed)
-      res
-        .status(e.safe ? e.status || 422 : 502)
-        .json({ error: e.safe ? e.message : "Request failed." });
+    if (res.destroyed) return;
+    // same envelope as withErrors: a caught safe error keeps its status, an
+    // unexpected one is logged and answered with a plain sentence
+    fail(req, res, e.safe ? e.status || 422 : 502, e.safe ? e.message : "Request failed.", {
+      code: e.code,
+    });
   }
 }

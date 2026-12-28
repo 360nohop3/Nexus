@@ -194,6 +194,19 @@ canvas. It is one shot per mount, `aria-hidden`, skipped entirely under
 still says "Perfect — every answer correct." so the result never depends on the
 animation. Any wrong answer gets the recap and no confetti.
 
+**Sign-in, two providers, dormant by default.** `src/lib/google-oauth.mjs` is a
+plain OIDC authorization-code flow with PKCE: the browser gets a signed,
+session-bound state cookie and a verifier, the callback refuses anything that is
+not both, and the profile comes from the userinfo endpoint. Accounts live in
+`nexus_users`, which now allows a Google-only row (`github_id` and `login` are
+nullable, `google_id`/`email`/`email_verified` added, unique index on
+`lower(email)`). The linking rule is stated rather than guessed: a verified email
+joins the existing account for that address; a conflicting Google id or an
+unverified email refuses with a sentence. The Connect panel's account box has
+three states and no dead controls — accounts off (it names `DATABASE_URL`),
+signed out (one button per configured provider, from `/api/auth/me`'s `signIn`),
+signed in (name, providers, sign out).
+
 **One error envelope.** `src/lib/errors.mjs` owns failures. Every API route is
 wrapped in `withErrors`, which puts `X-Request-Id` on the response (echoing a
 sane client id, minting one otherwise), answers in `{error, code, requestId}`,
