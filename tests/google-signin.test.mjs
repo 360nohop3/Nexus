@@ -198,6 +198,8 @@ test("/api/auth/me reports which providers exist", () => {
   assert.match(source, /const signIn = \{/);
   assert.match(source, /github: githubOAuthConfigured\(\)/);
   assert.match(source, /google: googleConfigured\(\)/);
-  assert.match(source, /redirectUri: "\/api\/auth\/google\/callback"/);
+  // absolute, and produced by the same helper the flow uses (not a copy)
+  assert.match(source, /redirectUri: googleRedirectUri\(req\)/);
+  assert.match(source, /googleConfigured, googleRedirectUri/);
   assert.equal((source.match(/signIn \}/g) || []).length, 4, "every branch of me.js reports it");
 });

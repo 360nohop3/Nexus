@@ -1,7 +1,7 @@
 import { withErrors } from "../../../lib/errors.mjs";
 import { allowed } from "../../../lib/access.mjs";
 import { githubOAuthConfigured } from "../../../lib/github-oauth.mjs";
-import { googleConfigured } from "../../../lib/google-oauth.mjs";
+import { googleConfigured, googleRedirectUri } from "../../../lib/google-oauth.mjs";
 import {
   accountsEnabled,
   getAutoApprove,
@@ -24,7 +24,9 @@ async function handler(req, res) {
   const signIn = {
     github: githubOAuthConfigured(),
     google: googleConfigured(),
-    redirectUri: "/api/auth/google/callback",
+    // The absolute URI Google has to be told, built exactly the way the
+    // connect route builds it, so the panel can never show a near-miss.
+    redirectUri: googleRedirectUri(req),
   };
   if (!accountsEnabled())
     return res.status(200).json({ enabled: false, user: null, signIn });
