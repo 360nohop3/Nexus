@@ -63,6 +63,14 @@ ALTER TABLE nexus_users ADD COLUMN IF NOT EXISTS email_verified boolean NOT NULL
 CREATE UNIQUE INDEX IF NOT EXISTS nexus_users_google_id_idx ON nexus_users (google_id);
 -- one account per verified email, case-insensitively; NULLs are allowed many
 CREATE UNIQUE INDEX IF NOT EXISTS nexus_users_email_idx ON nexus_users (lower(email));
+-- Consumed approval ids, so a signed confirmation is single-use across
+-- instances and deploys, not just inside one process.
+CREATE TABLE IF NOT EXISTS nexus_approval_uses (
+  jti text PRIMARY KEY,
+  used_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS nexus_approval_uses_used_idx
+  ON nexus_approval_uses (used_at);
 -- Fixed-window rate limit counters, so a limit survives a deploy and is shared
 -- across serverless instances instead of living in one process's Map.
 CREATE TABLE IF NOT EXISTS nexus_rate_limits (

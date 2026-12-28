@@ -207,6 +207,14 @@ three states and no dead controls — accounts off (it names `DATABASE_URL`),
 signed out (one button per configured provider, from `/api/auth/me`'s `signIn`),
 signed in (name, providers, sign out).
 
+**Approvals are single-use across instances.** A write confirmation is a signed
+token carrying the exact intent, so the approve click works on any instance; the
+`jti` is now claimed in `nexus_approval_uses` (insert-or-conflict, checked before
+the executor runs) so it is single-use across instances and deploys too, not just
+inside one process. Pending confirmations backed by a closure (`approvalStore`,
+only for over-3.5 MB intents) still die with their instance, which is why approve
+refuses loudly and reject answers honestly instead of pretending.
+
 **Rate limits are counted once.** `limited()` keeps a fixed-window counter in
 `nexus_rate_limits` when the accounts database exists — one upsert that resets
 or increments, shared across instances and surviving a deploy — and falls back

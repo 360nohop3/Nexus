@@ -276,10 +276,21 @@ dormant first, exactly as GitHub did.
   that fallback instead of failing the request. `limited()` is now async and
   every call site awaits it. The database is imported lazily so routes that
   never touch accounts do not pay for `pg`.
-- **F2. Approval store durability.** (M) `approvalStore` in
+- [x] **F2. Approval store durability.** (M) — single-use is durable; pending intents are honestly ephemeral. `approvalStore` in
   `src/lib/connectors.mjs:1664` is in-memory, single-use. A user who approves and
   lands on another instance gets "approval not found". Persist approvals (hashed
   id, single-use, short TTL) when a DB exists; keep in-memory otherwise.
+  Done: the normal path was already cross-instance (an HMAC-signed token carrying
+  the exact intent), so the gap was that its used-id `Set` was per instance — a
+  token could be replayed on another instance, or after a deploy, inside its five
+  minutes. `claimApprovalUse()` now inserts the `jti` into `nexus_approval_uses`
+  with `ON CONFLICT DO NOTHING` and treats "no row returned" as already used, so
+  the claim is atomic and happens before any executor runs. No database → the
+  `Set` stays and is the documented fallback; a database error degrades to it with
+  a log line. The oversized-intent in-memory path (`approvalStore`) still cannot
+  survive an instance, and still fails loudly on approve and honestly on reject,
+  because a closure cannot be serialised — that trade-off is now written down
+  instead of implied.
 - [~] **F3. Structured errors and dogfooding.** (M) — envelope shipped, dogfooding still key-blocked. A single error envelope with a
   request id across routes, and — once a Sentry token exists — Nexus reporting its
   own production errors.

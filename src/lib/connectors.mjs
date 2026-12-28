@@ -1792,6 +1792,39 @@ function markApprovalUsed(jti) {
     usedApprovalIds.delete(usedApprovalIds.values().next().value);
 }
 
+// Single-use that survives the instance that minted the token: when the
+// accounts database exists, the jti is claimed there, so a confirmation
+// cannot be replayed on another serverless instance or after a deploy
+// inside its five-minute life. The per-instance Set stays as the fallback
+// when there is no database, and a database error degrades to it with a
+// log line rather than refusing the owner's own click — the token holder
+// is the access-key holder, who could simply ask Nexus again.
+async function claimApprovalUse(jti) {
+  let db;
+  try {
+    db = await import("./db.mjs");
+  } catch {
+    return "unavailable";
+  }
+  if (!db.accountsEnabled()) return "unavailable";
+  try {
+    const { rows } = await db.dbQuery(
+      `INSERT INTO nexus_approval_uses (jti) VALUES ($1)
+       ON CONFLICT (jti) DO NOTHING
+       RETURNING jti`,
+      [String(jti)],
+    );
+    if (Math.random() < 0.02)
+      await db
+        .dbQuery("DELETE FROM nexus_approval_uses WHERE used_at < now() - interval '1 day'")
+        .catch(() => {});
+    return rows.length ? "claimed" : "reused";
+  } catch (err) {
+    console.warn(`[approvals] durable single-use unavailable: ${err?.message || err}`);
+    return "unavailable";
+  }
+}
+
 // Executors reconstructed from a verified token intent. Each mirrors the
 // closure its tool wrapper passes to gateWrite(), reading tokens from
 // the server env at execution time (never from the client).
@@ -1979,8 +2012,14 @@ async function consumeTokenApproval(token, decision) {
     const r = bad(INVALID);
     if (r) return r;
   }
+  const ALREADY =
+    "This confirmation was already used, so it can't run twice. Ask Nexus to prepare the action again if you still want it done.";
   if (usedApprovalIds.has(intent.jti)) {
-    const r = bad("This confirmation was already used, so it can't run twice. Ask Nexus to prepare the action again if you still want it done.");
+    const r = bad(ALREADY);
+    if (r) return r;
+  }
+  if ((await claimApprovalUse(intent.jti)) === "reused") {
+    const r = bad(ALREADY);
     if (r) return r;
   }
   markApprovalUsed(intent.jti); // single-use, even if execution fails
