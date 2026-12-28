@@ -1,3 +1,4 @@
+import { withErrors } from "../../../lib/errors.mjs";
 import { allowed } from "../../../lib/access.mjs";
 import { handle, invalid, json, limited, reject } from "../../../lib/http.mjs";
 import {
@@ -26,7 +27,7 @@ async function requireUser(req, res) {
   if (!user) reject(401, "Sign in with GitHub first.");
   return user;
 }
-export default async function handler(req, res) {
+async function handler(req, res) {
   if (!allowed(req, res)) return;
   if (!["POST", "DELETE"].includes(req.method))
     return res.status(405).json({ error: "Method not allowed" });
@@ -50,3 +51,5 @@ export default async function handler(req, res) {
     res.json({ ok: true, vault: await listUserTokenConnectors(user.id) });
   });
 }
+
+export default withErrors(handler);

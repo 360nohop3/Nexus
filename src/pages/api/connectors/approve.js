@@ -1,3 +1,4 @@
+import { withErrors } from "../../../lib/errors.mjs";
 import { allowed } from "../../../lib/access.mjs";
 import { invalid, handle, json, limited, reject } from "../../../lib/http.mjs";
 import { consumeApproval } from "../../../lib/connectors.mjs";
@@ -14,7 +15,7 @@ import { enrichContextWithVault } from "../../../lib/accounts.mjs";
 // before it expires, and any tampering fails signature verification.
 // Body cap fits the largest signed token (platform limit ~4.5 MB).
 export const config = { api: { bodyParser: false } };
-export default async function handler(req, res) {
+async function handler(req, res) {
   if (!allowed(req, res)) return;
   if (invalid(req, res) || limited(req, res, "connectors-approve")) return;
   return handle(req, res, 4000000, async (data) => {
@@ -38,3 +39,5 @@ export default async function handler(req, res) {
     );
   });
 }
+
+export default withErrors(handler);

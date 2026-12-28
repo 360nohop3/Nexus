@@ -194,6 +194,15 @@ canvas. It is one shot per mount, `aria-hidden`, skipped entirely under
 still says "Perfect — every answer correct." so the result never depends on the
 animation. Any wrong answer gets the recap and no confetti.
 
+**One error envelope.** `src/lib/errors.mjs` owns failures. Every API route is
+wrapped in `withErrors`, which puts `X-Request-Id` on the response (echoing a
+sane client id, minting one otherwise), answers in `{error, code, requestId}`,
+keeps a safe error's status and wording, and turns an unexpected throw into
+"Something went wrong on our side." while the real message and stack go to the
+log under the same id. A response that has already started streaming is ended,
+never overwritten with JSON. Rate limits and bad-origin rejections use the same
+envelope, and the shell surfaces a short `ref …` so the person can quote it.
+
 **Messages carry a rail now.** Every sent bubble has three plain buttons on a
 rail that hangs off its own edge: edit (as before), copy, and regenerate from
 here. Regenerate and edit share one truncation routine (`pgCutAfter`), so they

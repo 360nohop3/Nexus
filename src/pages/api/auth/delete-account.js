@@ -1,3 +1,4 @@
+import { withErrors } from "../../../lib/errors.mjs";
 import { allowed } from "../../../lib/access.mjs";
 import { handle, invalid, limited, reject } from "../../../lib/http.mjs";
 import { clearCookie } from "../../../lib/github-oauth.mjs";
@@ -13,7 +14,7 @@ import {
 // via ON DELETE CASCADE. The separate GitHub connector cookie is
 // untouched — Disconnect GitHub handles that.
 export const config = { api: { bodyParser: false } };
-export default async function handler(req, res) {
+async function handler(req, res) {
   if (!allowed(req, res)) return;
   if (invalid(req, res) || limited(req, res, "auth-delete")) return;
   return handle(req, res, 4096, async () => {
@@ -29,3 +30,5 @@ export default async function handler(req, res) {
     res.json({ ok: true });
   });
 }
+
+export default withErrors(handler);

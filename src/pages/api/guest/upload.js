@@ -1,9 +1,10 @@
+import { withErrors } from "../../../lib/errors.mjs";
 import { invalid } from "../../../lib/http.mjs";
 import { limited } from "../../../lib/http.mjs";
 import { allowed } from "../../../lib/access.mjs";
 import { extract, retrieve } from "../../../lib/files.mjs";
 export const config = { api: { bodyParser: false } };
-export default async function upload(req, res) {
+async function upload(req, res) {
   if (!allowed(req, res)) return;
   if (invalid(req, res)) return;
   if (limited(req, res, "upload")) return;
@@ -47,3 +48,5 @@ export default async function upload(req, res) {
     });
   }
 }
+
+export default withErrors(upload);

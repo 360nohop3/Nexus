@@ -1,3 +1,4 @@
+import { withErrors } from "../../../lib/errors.mjs";
 import { previousFiles } from "../../../lib/artifacts.mjs";
 import { intent } from "../../../lib/intent.mjs";
 import { invalid } from "../../../lib/http.mjs";
@@ -33,7 +34,7 @@ const validNumber = (value, min, max) =>
     value >= min &&
     value <= max);
 
-export default async function handler(req, res) {
+async function handler(req, res) {
   if (!allowed(req, res)) return;
   if (invalid(req, res)) return;
   if (limited(req, res, "chat")) return;
@@ -190,3 +191,5 @@ async function chatTurn(req, res) {
     else res.status(502).json({ error, code });
   }
 }
+
+export default withErrors(handler);

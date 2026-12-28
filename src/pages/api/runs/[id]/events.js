@@ -1,3 +1,4 @@
+import { withErrors } from "../../../../lib/errors.mjs";
 import { allowed } from "../../../../lib/access.mjs";
 import { invalid, handle } from "../../../../lib/http.mjs";
 import {
@@ -19,7 +20,7 @@ const runWaitMs = () => {
     ? Math.min(30000, Math.max(0, parsed))
     : 15000;
 };
-export default async function handler(req, res) {
+async function handler(req, res) {
   if (!allowed(req, res)) return;
   if (invalid(req, res, "GET")) return;
   return handle(req, res, 0, () => streamRun(req, res));
@@ -82,3 +83,5 @@ async function streamRun(req, res) {
   }
   if (!closed && !res.destroyed) res.end();
 }
+
+export default withErrors(handler);

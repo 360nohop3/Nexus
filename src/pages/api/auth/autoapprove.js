@@ -1,3 +1,4 @@
+import { withErrors } from "../../../lib/errors.mjs";
 import { allowed } from "../../../lib/access.mjs";
 import { handle, invalid, json, limited, reject } from "../../../lib/http.mjs";
 import {
@@ -13,7 +14,7 @@ import {
 // copy as fallback); the approval card honors the server value.
 // Neon is rejected outright: SQL always asks.
 export const config = { api: { bodyParser: false } };
-export default async function handler(req, res) {
+async function handler(req, res) {
   if (!allowed(req, res)) return;
   if (invalid(req, res) || limited(req, res, "auth-autoapprove")) return;
   return handle(req, res, 4096, async (data) => {
@@ -33,3 +34,5 @@ export default async function handler(req, res) {
     res.json({ ok: true, autoApprove: await getAutoApprove(user.id) });
   });
 }
+
+export default withErrors(handler);
