@@ -436,16 +436,16 @@ test("chat output is clamped to Arena's 4000-token cap and oversized values are 
     400,
   );
 });
-test("rate limit groups requests by socket IP, not client headers", () => {
+test("rate limit groups requests by socket IP, not client headers", async () => {
   const r = response();
   for (let i = 0; i < 31; i++)
     assert.equal(
-      limited({ socket: { remoteAddress: "192.0.2.8" } }, r, "test"),
+      await limited({ socket: { remoteAddress: "192.0.2.8" } }, r, "test"),
       i === 30,
     );
   assert.equal(r.statusCode, 429);
   assert.equal(
-    limited({ socket: { remoteAddress: "192.0.2.9" } }, r, "test"),
+    await limited({ socket: { remoteAddress: "192.0.2.9" } }, r, "test"),
     false,
   );
 });

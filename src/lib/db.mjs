@@ -63,6 +63,15 @@ ALTER TABLE nexus_users ADD COLUMN IF NOT EXISTS email_verified boolean NOT NULL
 CREATE UNIQUE INDEX IF NOT EXISTS nexus_users_google_id_idx ON nexus_users (google_id);
 -- one account per verified email, case-insensitively; NULLs are allowed many
 CREATE UNIQUE INDEX IF NOT EXISTS nexus_users_email_idx ON nexus_users (lower(email));
+-- Fixed-window rate limit counters, so a limit survives a deploy and is shared
+-- across serverless instances instead of living in one process's Map.
+CREATE TABLE IF NOT EXISTS nexus_rate_limits (
+  bucket text PRIMARY KEY,
+  count integer NOT NULL DEFAULT 0,
+  reset_at timestamptz NOT NULL
+);
+CREATE INDEX IF NOT EXISTS nexus_rate_limits_reset_idx
+  ON nexus_rate_limits (reset_at);
 CREATE TABLE IF NOT EXISTS nexus_sessions (
   token_hash text PRIMARY KEY,
   user_id uuid NOT NULL REFERENCES nexus_users(id) ON DELETE CASCADE,

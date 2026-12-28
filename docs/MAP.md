@@ -207,6 +207,14 @@ three states and no dead controls — accounts off (it names `DATABASE_URL`),
 signed out (one button per configured provider, from `/api/auth/me`'s `signIn`),
 signed in (name, providers, sign out).
 
+**Rate limits are counted once.** `limited()` keeps a fixed-window counter in
+`nexus_rate_limits` when the accounts database exists — one upsert that resets
+or increments, shared across instances and surviving a deploy — and falls back
+to the per-process `Map` when it does not. A database error degrades to the
+fallback rather than failing the request, because a limiter that breaks the
+route it protects is worse than a weaker limiter. The ceilings stay single-
+sourced: 30 per minute, 120 for media.
+
 **One error envelope.** `src/lib/errors.mjs` owns failures. Every API route is
 wrapped in `withErrors`, which puts `X-Request-Id` on the response (echoing a
 sane client id, minting one otherwise), answers in `{error, code, requestId}`,

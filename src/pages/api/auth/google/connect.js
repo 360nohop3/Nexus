@@ -24,7 +24,7 @@ import { accountsEnabled } from "../../../../lib/accounts.mjs";
 export const config = { api: { bodyParser: false } };
 async function handler(req, res) {
   if (!allowed(req, res)) return;
-  if (invalid(req, res) || limited(req, res, "auth-connect")) return;
+  if (invalid(req, res) || await limited(req, res, "auth-connect")) return;
   return handle(req, res, 4096, async () => {
     if (!accountsEnabled())
       reject(

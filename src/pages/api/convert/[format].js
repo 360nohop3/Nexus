@@ -5,7 +5,7 @@ import { processDocument } from "../../../lib/processor.mjs";
 export const config = { api: { bodyParser: false } };
 async function handler(req, res) {
   if (!allowed(req, res)) return;
-  if (invalid(req, res) || limited(req, res, "convert")) return;
+  if (invalid(req, res) || await limited(req, res, "convert")) return;
   if (process.env.NEXUS_PROCESSOR === "0")
     return res
       .status(501)

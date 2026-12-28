@@ -17,7 +17,7 @@ import { enrichContextWithVault } from "../../../lib/accounts.mjs";
 export const config = { api: { bodyParser: false } };
 async function handler(req, res) {
   if (!allowed(req, res)) return;
-  if (invalid(req, res) || limited(req, res, "connectors-approve")) return;
+  if (invalid(req, res) || await limited(req, res, "connectors-approve")) return;
   return handle(req, res, 4000000, async (data) => {
     const body = json(data);
     if (

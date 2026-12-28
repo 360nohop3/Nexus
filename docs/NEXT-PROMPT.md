@@ -266,10 +266,16 @@ dormant first, exactly as GitHub did.
 
 ## 7. Workstream F — reliability, security, ops
 
-- **F1. Shared rate limiter.** (M) `limited()` in `src/lib/http.mjs` uses a
+- [x] **F1. Shared rate limiter.** (M) — shipped, with the fallback stated. `limited()` in `src/lib/http.mjs` uses a
   per-instance in-memory `Map` (`const buckets = new Map()`), so limits reset on
   deploy and are not shared across regions. Move to a Postgres or Upstash-backed
   counter when `DATABASE_URL` exists, and make the fallback explicit in the docs.
+  Done: one fixed-window counter in `nexus_rate_limits` (upsert, `count` and
+  `reset_at` in a single statement) when the database exists; the Map stays as
+  the documented fallback when it does not, and a database error degrades to
+  that fallback instead of failing the request. `limited()` is now async and
+  every call site awaits it. The database is imported lazily so routes that
+  never touch accounts do not pay for `pg`.
 - **F2. Approval store durability.** (M) `approvalStore` in
   `src/lib/connectors.mjs:1664` is in-memory, single-use. A user who approves and
   lands on another instance gets "approval not found". Persist approvals (hashed

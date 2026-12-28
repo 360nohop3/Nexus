@@ -31,7 +31,7 @@ async function handler(req, res) {
   if (!allowed(req, res)) return;
   if (!["POST", "DELETE"].includes(req.method))
     return res.status(405).json({ error: "Method not allowed" });
-  if (invalid(req, res, req.method) || limited(req, res, "auth-tokens"))
+  if (invalid(req, res, req.method) || await limited(req, res, "auth-tokens"))
     return;
   return handle(req, res, 16384, async (data) => {
     const user = await requireUser(req, res);

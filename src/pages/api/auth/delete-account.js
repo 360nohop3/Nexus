@@ -16,7 +16,7 @@ import {
 export const config = { api: { bodyParser: false } };
 async function handler(req, res) {
   if (!allowed(req, res)) return;
-  if (invalid(req, res) || limited(req, res, "auth-delete")) return;
+  if (invalid(req, res) || await limited(req, res, "auth-delete")) return;
   return handle(req, res, 4096, async () => {
     if (!accountsEnabled())
       reject(
