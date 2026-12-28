@@ -31,6 +31,8 @@ import {
   consumeApproval,
 } from "../src/lib/connectors.mjs";
 import { Readable } from "node:stream";
+import { createHash, createHmac, randomUUID } from "node:crypto";
+import fs from "node:fs";
 import approveRoute from "../src/pages/api/connectors/approve.js";
 import { registry, toolDiagnostics } from "../src/lib/tools.mjs";
 
@@ -1975,5 +1977,67 @@ test("list limits are clamped instead of failing the tool call", async () => {
     assert.match(calls.at(-1).url, /limit=20(\b|&)/);
   } finally {
     restore();
+  }
+});
+
+// A token in exactly the shape createTokenApproval() mints, so the consumer can
+// be driven without a live GitHub.
+function mintApprovalToken(overrides = {}) {
+  const key = createHash("sha256")
+    .update(`nexus-approval-v1:${process.env.NEXUS_ACCESS_KEY}`)
+    .digest();
+  const intent = {
+    v: 1,
+    jti: randomUUID(),
+    tool: "create_github_repo",
+    args: { name: "replay-proof" },
+    files: [],
+    target: "octo/replay-proof",
+    changes: ["create repository octo/replay-proof"],
+    argsHash: "0123456789ab",
+    exp: Date.now() + 5 * 60 * 1000,
+    ...overrides,
+  };
+  const payload = Buffer.from(JSON.stringify(intent), "utf8").toString("base64url");
+  const sig = createHmac("sha256", key).update(payload).digest("base64url");
+  return { token: `${payload}.${sig}`, jti: intent.jti };
+}
+
+test("a signed confirmation is single-use even for reject, and says so", async () => {
+  process.env.NEXUS_ACCESS_KEY ||= "test-access-key";
+  const { token } = mintApprovalToken();
+  const first = await consumeApproval(token, "reject");
+  assert.equal(first.rejected, true);
+  assert.equal(first.alreadyGone, undefined, "the first reject really rejected");
+  const again = await consumeApproval(token, "reject");
+  assert.equal(again.alreadyGone, true, "the same token cannot be consumed twice");
+});
+
+test("replay claims are durable when a database exists, with a stated fallback", () => {
+  const src = fs.readFileSync("src/lib/connectors.mjs", "utf8");
+  const db = fs.readFileSync("src/lib/db.mjs", "utf8");
+  assert.match(src, /async function claimApprovalUse\(jti\)/);
+  assert.match(src, /INSERT INTO nexus_approval_uses \(jti\) VALUES \(\$1\)/);
+  assert.match(src, /ON CONFLICT \(jti\) DO NOTHING/);
+  assert.match(src, /degrade/);
+  // the durable claim is checked before anything executes
+  const claim = src.indexOf('claimApprovalUse(intent.jti)');
+  const execute = src.indexOf("await WRITE_EXECUTORS[intent.tool]");
+  assert.ok(claim > 0 && claim < execute, "the claim must precede execution");
+  assert.match(db, /CREATE TABLE IF NOT EXISTS nexus_approval_uses \(/);
+  assert.match(db, /jti text PRIMARY KEY/);
+});
+
+test("an unreachable database still refuses the replay", async () => {
+  process.env.NEXUS_ACCESS_KEY ||= "test-access-key";
+  const saved = process.env.DATABASE_URL;
+  process.env.DATABASE_URL = "postgres://nexus:nexus@127.0.0.1:1/nexus?connect_timeout=2";
+  try {
+    const { token } = mintApprovalToken();
+    assert.equal((await consumeApproval(token, "reject")).rejected, true);
+    assert.equal((await consumeApproval(token, "reject")).alreadyGone, true);
+  } finally {
+    if (saved == null) delete process.env.DATABASE_URL;
+    else process.env.DATABASE_URL = saved;
   }
 });
