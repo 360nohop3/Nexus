@@ -188,23 +188,33 @@ export async function editLocalZip(file, operations) {
   };
 }
 
+// How much of one attached file reaches the model. The server accepts 44,000
+// characters per message, so an ordinary script arrives whole; a longer file is
+// sent head-first with the exact line and character range it is missing, and the
+// next turn can ask for the range (nexusFiles re-reads the file with the new
+// prompt, so the request is answered rather than ignored).
+const LOADED_CHARS = 34000,
+  LOADED_LINES = 2000;
 function loadedSection(text, query) {
   const lines = text.split(/\r?\n/);
   const range = query.match(/\blines?\s+(\d+)(?:\s*[-–to]+\s*(\d+))?/i);
   const start = range ? Math.max(1, Number(range[1])) : 1;
-  const end = Math.min(
-    lines.length,
-    start + 249,
-    range?.[2] ? Number(range[2]) : start + 249,
-  );
+  const cap = range?.[2] ? Number(range[2]) : lines.length;
   let result = "",
     last = start - 1;
-  for (let n = start - 1; n < end; n++) {
-    if (result.length + lines[n].length + 1 > 11000) break;
+  for (let n = start - 1; n < lines.length; n++) {
+    if (n + 1 > cap) break;
+    if (last + 1 - (start - 1) >= LOADED_LINES) break;
+    if (result.length + lines[n].length + 1 > LOADED_CHARS) break;
     result += (result ? "\n" : "") + lines[n];
     last = n + 1;
   }
-  return `[Lines ${start}-${Math.max(start, last)} of ${lines.length} loaded${last < lines.length ? "; ask for another line range to continue" : ""}]\n${result}`;
+  const chars = result.length;
+  return `[Lines ${start}-${Math.max(start, last)} of ${lines.length} loaded (${chars} of ${text.length} characters)${
+    last < lines.length
+      ? `; ask for lines ${last + 1}-${Math.min(lines.length, last + LOADED_LINES)} to continue`
+      : ""
+  }]\n${result}`;
 }
 
 function redact(text) {

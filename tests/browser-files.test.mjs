@@ -162,3 +162,26 @@ test("local ZIP edits replace, add and rename while preserving untouched entry b
     /unsafe/,
   );
 });
+
+test("a long attached script arrives whole, not as its first 250 lines", async () => {
+  const rows = Array.from({ length: 900 }, (_, n) => `// row ${n + 1}`);
+  const file = new File([rows.join("\n")], "game.js");
+  const section = await processLocalFile(file, "review this file");
+  assert.match(section.text, /Lines 1-900 of 900 loaded/);
+  assert.match(section.text, /\/\/ row 900/);
+  assert.equal(section.text.includes("ask for lines"), false);
+});
+
+test("a file past the message budget states the exact missing range and serves it next turn", async () => {
+  const rows = Array.from({ length: 4000 }, (_, n) => `row ${n + 1} ${"x".repeat(20)}`);
+  const file = new File([rows.join("\n")], "big.txt");
+  const first = (await processLocalFile(file, "review this file")).text;
+  const header = first.split("\n")[0];
+  assert.match(header, /of 4000 loaded \(\d+ of \d+ characters\)/);
+  assert.match(header, /ask for lines \d+-\d+ to continue/);
+  const next = Number(header.match(/ask for lines (\d+)-/)[1]);
+  assert.equal(next > 1, true);
+  const more = (await processLocalFile(file, `read lines ${next}-${next + 9}`)).text;
+  assert.match(more, new RegExp(`Lines ${next}-${next + 9} of 4000 loaded`));
+  assert.match(more, new RegExp(`row ${next} `));
+});

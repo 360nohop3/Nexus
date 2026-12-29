@@ -237,6 +237,20 @@ that outgrew the window is no longer fatal at all: `trimHistory()` drops the
 oldest whole turns — never splitting an assistant tool call from its results —
 and retries once with a note telling the model what was dropped.
 
+**An attached file arrives whole, and a cut is stated.** Three separate silent
+truncations used to sit between a file and the model: the shell sent the first
+12,000 characters of every attachment and said nothing (`pgAttachedBlock`), a
+locally-read text file was clipped to its first 250 lines (`loadedSection`), and
+a server-read file over 12,000 characters became six unlabelled excerpts of its
+head (`retrieve`). The model then answered as if it had read the file. One
+message may hold 44,000 characters, so that is the budget: a file up to that size
+is sent whole; anything longer is sent head-first with the exact character range
+that was left out, plus excerpts labelled with the characters they came from.
+Asking for the missing range is answered — the shell re-reads the file with the
+prompt, and `retrieve` honours `characters A-B` and `lines A-B` requests — and
+the line/character counts in each header are the file's own, so "I only saw the
+first few lines" is now something the model can name and you can check.
+
 **One error envelope.** `src/lib/errors.mjs` owns failures. Every API route is
 wrapped in `withErrors`, which puts `X-Request-Id` on the response (echoing a
 sane client id, minting one otherwise), answers in `{error, code, requestId}`,

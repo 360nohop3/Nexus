@@ -1376,7 +1376,11 @@ window.nexusFiles = async (files, get, query) => {
       (f.size > 5000000 ||
         TEXT_EXTENSIONS.includes(f.name.toLowerCase().split(".").pop()) ||
         /\.(pdf|docx|zip)$/i.test(f.name));
-    const needs = (f) => !f.image && (!f.text || f.text.length > 12000);
+    // A locally-read file is always re-read: the prompt may name a line or
+    // character range, and the file itself lives in this browser, not on the
+    // server. Server-processed text is re-uploaded while it is clipped.
+    const needs = (f) =>
+      !f.image && (f.local || !f.text || f.text.length > 12000);
     if (
       files.some((f) => needs(f) && !needsLocal(f)) &&
       !confirm(
@@ -1404,7 +1408,7 @@ window.nexusFiles = async (files, get, query) => {
             return {...f,text:"",image:false};
           }
           const local=await localModule.processLocalFile(file,query);
-          return { ...f, text: local.text, image: false };
+          return { ...f, text: local.text, image: false, local: true };
         }
         if (!needs(f)) return f;
         const blob = await get(f.id);

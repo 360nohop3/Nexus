@@ -71,7 +71,7 @@ test("incomplete embedding response falls back without indexing", async (t) => {
   });
   try {
     assert.match(
-      await retrieve("x".repeat(15000) + " needle", "needle"),
+      await retrieve("x".repeat(60000) + " needle", "needle"),
       /needle/,
     );
     assert.equal(calls, 1);

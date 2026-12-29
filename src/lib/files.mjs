@@ -38,47 +38,150 @@ export function openai(path, data) {
     45000,
   );
 }
+// One chat message can carry about this much file text (validateMessages
+// allows 44,000 characters per message and 90,000 in total). A file that fits
+// is sent whole; a longer one is sent as a verbatim head plus labelled
+// excerpts, with the exact character range it is missing. Never a silent cut:
+// "the model saw the first few lines and nothing else" is what that produced.
+const FILE_TEXT_CHARS = 34000;
+const FILE_HEAD_CHARS = 26000;
+const EXCERPT_CHARS = 1800;
+const EXCERPT_COUNT = 4;
+
+function rangeRequest(text, query = "") {
+  const chars = query.match(/\b(?:characters?|chars?)\s+(\d+)\s*(?:[-–]|to)\s*(\d+)/i);
+  if (chars) return { start: Number(chars[1]) - 1, end: Number(chars[2]) };
+  const lines = query.match(/\blines?\s+(\d+)\s*(?:[-–]|to)\s*(\d+)/i);
+  if (lines) {
+    const first = Math.max(1, Number(lines[1]));
+    let start = 0;
+    for (let n = 1; n < first; n++) {
+      const next = text.indexOf("\n", start);
+      if (next < 0) return { start: text.length, end: text.length };
+      start = next + 1;
+    }
+    let end = start;
+    for (let n = first; n <= Number(lines[2]); n++) {
+      const next = text.indexOf("\n", end);
+      if (next < 0) {
+        end = text.length;
+        break;
+      }
+      end = next + 1;
+    }
+    return { start, end: Math.max(end, start) };
+  }
+  return null;
+}
+
+// Split on a fixed size but remember where each chunk starts, so an excerpt can
+// always be quoted with the character range it came from.
+function excerptChunks(text) {
+  const chunks = [];
+  for (let start = 0; start < text.length; start += EXCERPT_CHARS)
+    chunks.push({ start, text: text.slice(start, start + EXCERPT_CHARS) });
+  return chunks;
+}
+
 export async function retrieve(text, query = "") {
-  if (text.length <= 12000) return text;
-  const indexed = text.slice(0, 180000);
-  const note =
-    text.length > indexed.length
-      ? `\n[Only the first ${indexed.length} of ${text.length} characters were indexed; request a specific line range to read more.]`
-      : "";
-  const chunks = indexed.match(/[\s\S]{1,1800}/gu) || [];
-  const fallback = () => {
-    const words = new Set(query.toLowerCase().match(/\w{4,}/g));
-    const score = (c) =>
-      c
-        .toLowerCase()
-        .split(/\W+/)
-        .filter((w) => words.has(w)).length;
-    return (
-      "[Selected excerpts]\n" +
-      chunks
-        .sort((a, b) => score(b) - score(a))
-        .slice(0, 6)
-        .join("\n") +
-      note
+  const asked = rangeRequest(text, query);
+  if (asked) {
+    const start = Math.min(Math.max(asked.start, 0), text.length);
+    const end = Math.min(
+      Math.max(asked.end, start),
+      start + FILE_TEXT_CHARS,
+      text.length,
     );
+    const next = end < text.length
+      ? `; continue with characters ${end + 1}-${Math.min(end + FILE_TEXT_CHARS, text.length)}`
+      : "; that is the end of the file";
+    return `[Attached file: characters ${start + 1}-${end} of ${text.length}${next}.]\n${text.slice(start, end)}`;
+  }
+  if (text.length <= FILE_TEXT_CHARS) return text;
+
+  const indexed = text.slice(0, 180000);
+  const lines = text.split("\n").length;
+  const head = text.slice(0, FILE_HEAD_CHARS);
+  const chunks = excerptChunks(indexed).filter((c) => c.start >= FILE_HEAD_CHARS);
+  const budget = FILE_TEXT_CHARS - FILE_HEAD_CHARS;
+  const label = (chunk) =>
+    `[characters ${chunk.start + 1}-${chunk.start + chunk.text.length}]\n${chunk.text}`;
+  const note = [
+    `[Attached file: ${text.length} characters, ${lines} lines. Characters 1-${FILE_HEAD_CHARS} follow verbatim.`,
+    `Characters ${FILE_HEAD_CHARS + 1}-${text.length} are not in this message: ask for "characters ${FILE_HEAD_CHARS + 1}-${Math.min(FILE_HEAD_CHARS + FILE_TEXT_CHARS, text.length)}" or a line range to read them.]`,
+    text.length > indexed.length
+      ? `Only the first ${indexed.length} characters can be searched for excerpts.`
+      : "",
+  ].filter(Boolean).join(" ");
+
+  const keywords = new Set(
+    (query.toLowerCase().match(/[\p{L}\p{N}_]{3,}/gu) || []).slice(0, 80),
+  );
+  const score = (chunk) => {
+    if (!keywords.size) return 0;
+    let hits = 0;
+    for (const word of chunk.text.toLowerCase().match(/[\p{L}\p{N}_]{3,}/gu) || [])
+      if (keywords.has(word)) hits++;
+    return hits;
   };
-  if (!process.env.QDRANT_URL || !process.env.OPENAI_API_KEY) return fallback();
+  const best = (count) =>
+    chunks
+      .map((chunk, index) => ({ chunk, index, score: score(chunk) }))
+      .sort((a, b) => b.score - a.score || a.index - b.index)
+      .slice(0, count);
+  const pick = (count) => {
+    const chosen = [], taken = new Set();
+    let left = budget;
+    for (const item of best(count * 3)) {
+      if (item.score <= 0 && chosen.length) break;
+      const cost = item.chunk.text.length + 40;
+      if (cost > left) continue;
+      if (taken.has(item.index)) continue;
+      taken.add(item.index);
+      chosen.push(item);
+      left -= cost;
+      if (chosen.length === count) break;
+    }
+    return chosen.sort((a, b) => a.index - b.index).map((item) => label(item.chunk)).join("\n");
+  };
+  const collect = (points) => {
+    const chosen = [], taken = new Set();
+    let left = budget;
+    for (const point of points) {
+      const chunk = chunks[Number(point)];
+      if (!chunk || taken.has(Number(point))) continue;
+      const cost = chunk.text.length + 40;
+      if (cost > left) continue;
+      taken.add(Number(point));
+      chosen.push({ chunk, index: Number(point) });
+      left -= cost;
+      if (chosen.length === EXCERPT_COUNT) break;
+    }
+    return chosen.sort((a, b) => a.index - b.index).map((item) => label(item.chunk)).join("\n");
+  };
+
+  if (!process.env.QDRANT_URL || !process.env.OPENAI_API_KEY)
+    return [note, head, pick(EXCERPT_COUNT)].filter(Boolean).join("\n\n");
+
   try {
     const { data } = await (
       await openai("embeddings", {
         model: "text-embedding-3-small",
-        input: [query.slice(0, 2000) || "summary", ...chunks],
+        input: [query.slice(0, 2000) || "summary", ...chunks.map((c) => c.text)],
         dimensions: 512,
       })
     ).json();
-    if (!data?.[0]?.embedding || chunks.some((_, i) => !data[i + 1]?.embedding))
-      return fallback();
+    if (
+      !data?.[0]?.embedding ||
+      chunks.some((_, i) => !data[i + 1]?.embedding)
+    )
+      return [note, head, pick(EXCERPT_COUNT)].filter(Boolean).join("\n\n");
     const root =
       process.env.QDRANT_URL.replace(/\/$/, "") +
       "/collections/nexus_" +
       crypto.randomUUID();
-    const q = (method, path = "", body) =>
-      request(root + path, {
+    const q = (method, path = "", body) => {
+      return request(root + path, {
         method,
         headers: {
           "Content-Type": "application/json",
@@ -86,24 +189,25 @@ export async function retrieve(text, query = "") {
         },
         body: JSON.stringify(body),
       });
+    };
     await q("PUT", "", { vectors: { size: 512, distance: "Cosine" } });
     try {
       await q("PUT", "/points?wait=true", {
         points: chunks.map((_, id) => ({ id, vector: data[id + 1].embedding })),
       });
       const { result } = await (
-        await q("POST", "/points/query", { query: data[0].embedding, limit: 6 })
+        await q("POST", "/points/query", {
+          query: data[0].embedding,
+          limit: EXCERPT_COUNT,
+        })
       ).json();
-      return (
-        "[Retrieved excerpts]\n" +
-        result.points.map((p) => chunks[p.id]).join("\n") +
-        note
-      );
+      const excerpts = collect(result.points.map((p) => p.id));
+      return [note, head, excerpts].filter(Boolean).join("\n\n");
     } finally {
       await q("DELETE");
     }
   } catch {
-    return fallback();
+    return [note, head, pick(EXCERPT_COUNT)].filter(Boolean).join("\n\n");
   }
 }
 export async function vision(images, query) {
