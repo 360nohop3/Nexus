@@ -237,6 +237,17 @@ that outgrew the window is no longer fatal at all: `trimHistory()` drops the
 oldest whole turns — never splitting an assistant tool call from its results —
 and retries once with a note telling the model what was dropped.
 
+**A cut response asks for more before asking for less.** Every request is
+clamped to `OUTPUT_CAP` (4,000 output tokens) and a response that stops there
+with a half-written `create_file` used to go straight to "try a smaller or
+simpler version". That advice was Nexus's own clamp talking: the same API given
+a larger budget by another client finishes the task. A cut tool call now probes
+once for a doubled budget (up to `RAISED_OUTPUT_CAP`, 16,000) and says so in the
+status line; if the provider refuses, `budgetFailure()` reads its stated maximum
+and the retry continues at that cap with the model told the real number. Only
+then does the turn ask for something smaller — and a file already delivered is
+never re-asked for at all, it just closes politely.
+
 **An attached file arrives whole, and a cut is stated.** Three separate silent
 truncations used to sit between a file and the model: the shell sent the first
 12,000 characters of every attachment and said nothing (`pgAttachedBlock`), a

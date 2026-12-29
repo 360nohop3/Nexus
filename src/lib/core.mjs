@@ -1,4 +1,9 @@
-import { arenaMessage, budgetFailure, OUTPUT_CAP } from "./arena.js";
+import {
+  arenaMessage,
+  budgetFailure,
+  OUTPUT_CAP,
+  RAISED_OUTPUT_CAP,
+} from "./arena.js";
 import { modeFor, observe } from "./capabilities.mjs";
 import { gate, protocol, fence } from "./emulated-tools.mjs";
 import { intent } from "./intent.mjs";
@@ -604,6 +609,7 @@ export async function turn(payload, tools, model, emit, available = new Map()) {
     invalid = 0,
     generationRetries = 0,
     continuations = 0,
+    budgetProbe = 0,
     toolTruncationRetries = 0,
     overflowRetries = 0;
   if (mode === "none" || archiveEdit) mode = "unknown";
@@ -800,6 +806,33 @@ export async function turn(payload, tools, model, emit, available = new Map()) {
           });
         }
         continue;
+      }
+      // The 4000-token clamp is Nexus's own reading of Arena's limit. Before
+      // asking the model to make a heavy job smaller, ask the provider whether
+      // it will grant more: one probe call, and the provider's own rejection
+      // (OUTPUT_BUDGET) puts the real ceiling back in place. Reported case:
+      // "the model reached its output limit" on a complex task that another
+      // client of the same API finishes in one response.
+      if (
+        e.code === "OUTPUT_TRUNCATED" &&
+        e.partialToolCall &&
+        !delivered &&
+        !budgetProbe &&
+        !budgetCap &&
+        Date.now() - turnStartedAt < 90000
+      ) {
+        const field =
+          payload.max_tokens != null ? "max_tokens" : "max_completion_tokens";
+        const current = Number(payload[field]) || OUTPUT_CAP;
+        const bigger = Math.min(current * 2, RAISED_OUTPUT_CAP);
+        if (bigger > current) {
+          budgetProbe = 1;
+          payload = { ...payload, [field]: bigger };
+          emit({
+            notice: `The file was cut at ${current} output tokens — retrying once with a ${bigger}-token budget.`,
+          });
+          continue;
+        }
       }
       if (
         e.code === "OUTPUT_TRUNCATED" &&

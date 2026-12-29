@@ -226,6 +226,15 @@ test("repeated tool-call truncation retries compactly with escalating instructio
       attempts++;
       if (attempts === 1) throw truncated("Building now. ");
       if (attempts === 2) {
+        // Before asking for something smaller, the turn asks the provider
+        // whether it will grant a bigger budget: same conversation, doubled
+        // ceiling, no new instruction.
+        assert.equal(payload.max_tokens, 8000);
+        assert.match(payload.messages.at(-1).content, /Create a sample website html/);
+        throw truncated("Building now. ");
+      }
+      if (attempts === 3) {
+        assert.equal(payload.max_tokens, 8000);
         assert.equal(payload.messages.at(-2).role, "assistant");
         assert.equal(payload.messages.at(-2).content, "Building now. ");
         assert.match(payload.messages.at(-1).content, /reached the output limit/);
@@ -233,7 +242,7 @@ test("repeated tool-call truncation retries compactly with escalating instructio
         assert.doesNotMatch(payload.messages.at(-1).content, /second time/);
         throw truncated("Building it now. ");
       }
-      if (attempts === 3) {
+      if (attempts === 4) {
         assert.match(payload.messages.at(-1).content, /second time/);
         assert.match(payload.messages.at(-1).content, /significantly smaller/);
         return {
@@ -252,7 +261,12 @@ test("repeated tool-call truncation retries compactly with escalating instructio
     },
     (event) => events.push(event),
   );
-  assert.equal(attempts, 4);
+  assert.equal(attempts, 5);
+  assert.ok(
+    events.some((event) =>
+      /The file was cut at 4000 output tokens — retrying once with a 8000-token budget/.test(event.notice || ""),
+    ),
+  );
   assert.ok(events.some((event) => event.delta === "Files panel: index.html\n\n"));
   assert.ok(events.some((event) => event.delta === "Created index.html"));
 });
@@ -1034,4 +1048,134 @@ test("a file task shows its narration while the file is still being produced", a
     true,
     "the sentence reaches the user before the tool call exists",
   );
+});
+test("a cut file is retried at a bigger budget before anything is made smaller", async () => {
+  // Chatbox finishes the same heavy task in one response, so the 4000-token
+  // ceiling is Nexus's clamp, not a wall. The first reaction to a cut tool call
+  // is now one probe for a bigger budget; if the provider grants it, the file
+  // lands whole and the "smaller or simpler version" advice never appears.
+  let attempts = 0;
+  const events = [];
+  const fileTool = tool(
+    "create_file",
+    "Create a file",
+    { name: string(), content: string() },
+    ["name", "content"],
+    ({ name }) => ({ name, downloaded: true }),
+  );
+  await turn(
+    {
+      model: "mock",
+      max_tokens: 4000,
+      messages: [{ role: "user", content: "Build me a full game in html" }],
+    },
+    [fileTool],
+    async (payload) => {
+      attempts++;
+      if (attempts === 1) {
+        assert.equal(payload.max_tokens, 4000);
+        throw Object.assign(Error("truncated"), {
+          code: "OUTPUT_TRUNCATED",
+          safe: true,
+          partialToolCall: true,
+        });
+      }
+      if (attempts === 2) {
+        assert.equal(payload.max_tokens, 8000);
+        assert.doesNotMatch(
+          payload.messages.map((m) => String(m.content)).join("\n"),
+          /reached the output limit/,
+        );
+        return {
+          tool_calls: [
+            {
+              id: "file",
+              function: {
+                name: "create_file",
+                arguments: JSON.stringify({
+                  name: "game.html",
+                  content: "<html><body>full game</body></html>",
+                }),
+              },
+            },
+          ],
+        };
+      }
+      return { content: "Here is the complete game." };
+    },
+    (event) => events.push(event),
+  );
+  assert.equal(attempts, 3);
+  assert.ok(
+    events.some((e) => e.notice && e.notice.includes("8000-token budget")),
+    "the bigger-budget retry is announced, not silent",
+  );
+  assert.ok(events.some((e) => e.delta === "Files panel: game.html\n\n"));
+  assert.ok(events.some((e) => e.delta === "Here is the complete game."));
+});
+
+test("when the provider refuses a bigger budget, its own cap is obeyed", async () => {
+  let attempts = 0;
+  const events = [];
+  const fileTool = tool(
+    "create_file",
+    "Create a file",
+    { name: string(), content: string() },
+    ["name", "content"],
+    ({ name }) => ({ name, downloaded: true }),
+  );
+  await turn(
+    {
+      model: "mock",
+      max_tokens: 4000,
+      messages: [{ role: "user", content: "Build me a full game in html" }],
+    },
+    [fileTool],
+    async (payload) => {
+      attempts++;
+      if (attempts === 1) {
+        assert.equal(payload.max_tokens, 4000);
+        throw Object.assign(Error("truncated"), {
+          code: "OUTPUT_TRUNCATED",
+          safe: true,
+          partialToolCall: true,
+        });
+      }
+      if (attempts === 2) {
+        assert.equal(payload.max_tokens, 8000);
+        throw Object.assign(
+          Error("max_tokens is too large: at most 4000"),
+          {
+            code: "OUTPUT_BUDGET",
+            safe: true,
+            field: "max_tokens",
+            cap: 4000,
+          },
+        );
+      }
+      if (attempts === 3) {
+        assert.equal(payload.max_tokens, 4000, "the provider's cap wins");
+        assert.match(
+          payload.messages.at(-1).content,
+          /Output limit: 4000 tokens/,
+          "the model is told the real cap instead of chasing a bigger budget",
+        );
+        return {
+          tool_calls: [
+            {
+              id: "file",
+              function: {
+                name: "create_file",
+                arguments: JSON.stringify({ name: "game.html", content: "<p>ok</p>" }),
+              },
+            },
+          ],
+        };
+      }
+      return { content: "Compact version ready." };
+    },
+    (event) => events.push(event),
+  );
+  assert.ok(events.some((e) => e.delta === "Files panel: game.html\n\n"));
+  assert.equal(attempts, 4);
 });
