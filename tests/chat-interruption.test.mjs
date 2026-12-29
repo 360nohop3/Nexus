@@ -27,7 +27,9 @@ async function exercise(t, provider, prompt = 'Suprise me') {
 
 test('SSE error after text remains actionable in browser NDJSON', async t => {
   const {body, logs} = await exercise(t, async () => new Response(partial + 'data: {"error":{"code":401,"message":"private detail"}}\n'));
-  assert.equal(logs[0].responseStarted, true);
+  const failureLog = logs.find((entry) => entry.event === 'chat_failure');
+  assert.equal(failureLog.responseStarted, true);
+  assert.equal(failureLog.providerCode, '401', 'the provider enum is logged, never its text');
   assert.match(body, /401/);
   assert.doesNotMatch(body, /"done":true/);
   await assert.rejects(consumeNdjson(new Response(body.trim()).body, () => {}), /401/);
@@ -36,7 +38,7 @@ for (const [name, value, expected] of [
   ['missing marker', partial, /closed the response/],
   ['empty', 'data: [DONE]\n', /empty response/],
   ['malformed', 'data: private detail\n', /invalid response/i],
-  ['named error', 'event: error\ndata: {"message":"private detail"}\n\n', /error while generating/],
+  ['named error', 'event: error\ndata: {"message":"private detail"}\n\n', /stopped responding mid-answer/],
 ]) test('HTML request: '+name, async t => {
   const {body,status} = await exercise(t, async () => new Response(value), 'Create a sample website html');
   assert.equal(status,502);

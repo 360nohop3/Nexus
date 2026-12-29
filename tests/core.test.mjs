@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { turn, tool, string, complete, STREAM_IDLE_MS, STREAM_CEILING_MS } from "../src/lib/core.mjs";
+import { turn, tool, string, complete, trimHistory, STREAM_IDLE_MS, STREAM_CEILING_MS } from "../src/lib/core.mjs";
 import { observe } from "../src/lib/capabilities.mjs";
 const call = (args) => ({
   tool_calls: [
@@ -789,4 +789,117 @@ test("cap prompts final answer without tools", async () => {
   );
   assert.equal(count, 8);
   assert.equal(result.total_tokens, 7);
+});
+test("a context overflow is classified, carries its enum, and is never quoted back", async (t) => {
+  t.mock.method(
+    globalThis,
+    "fetch",
+    async () =>
+      new Response(
+        'data: {"error":{"message":"This model\'s maximum context length is 128000 tokens, but your messages resulted in 131072 tokens.","code":"context_length_exceeded"}}\n',
+      ),
+  );
+  await assert.rejects(complete({}, {}, () => {}), (error) => {
+    assert.equal(error.code, "CONTEXT_OVERFLOW");
+    assert.equal(error.safe, true);
+    assert.match(error.message, /longer than the model can read/);
+    // the provider's sentence is in the log, not in the sentence a user reads
+    assert.doesNotMatch(error.message, /131072/);
+    return true;
+  });
+  // The enum rides on the error so the route's single chat_failure line can
+  // name it; the provider's sentence never leaves core.mjs.
+  await assert.rejects(complete({}, {}, () => {}), (error) => {
+    assert.equal(error.providerCode, "context_length_exceeded");
+    assert.doesNotMatch(error.message, /context_length_exceeded|131072/);
+    return true;
+  });
+});
+
+test("an unavailable model is named as such and not mistaken for a transient blip", async (t) => {
+  t.mock.method(console, "error", () => {});
+  t.mock.method(
+    globalThis,
+    "fetch",
+    async () =>
+      new Response('data: {"error":{"message":"model_not_found: this key has no access to that model","status":404}}\n'),
+  );
+  await assert.rejects(complete({}, {}, () => {}), (error) => {
+    assert.equal(error.code, "MODEL_ACCESS");
+    assert.equal(error.status, 404);
+    assert.match(error.message, /not available to this deployment's key/);
+    assert.doesNotMatch(error.message, /model_not_found/);
+    return true;
+  });
+  // and it is not retried: repeating an access refusal wastes the turn
+  let attempts = 0;
+  await assert.rejects(
+    turn(
+      { model: "mock", messages: [{ role: "user", content: "hello" }] },
+      [],
+      async () => {
+        attempts++;
+        throw Object.assign(Error("no access"), { code: "MODEL_ACCESS", safe: true, status: 404 });
+      },
+      () => {},
+    ),
+  );
+  assert.equal(attempts, 1);
+});
+
+test("an over-long chat is retried once with its oldest turns dropped", async () => {
+  const history = [];
+  for (let i = 0; i < 6; i++) {
+    history.push({ role: "user", content: "question " + i });
+    history.push({ role: "assistant", content: "answer " + i });
+  }
+  history.push({ role: "user", content: "the heavy one" });
+  let attempts = 0;
+  let retried;
+  let text = "";
+  await turn(
+    { model: "mock", messages: history },
+    [],
+    async (payload) => {
+      attempts++;
+      if (attempts === 1)
+        throw Object.assign(Error("too long"), { code: "CONTEXT_OVERFLOW", safe: true, status: 413 });
+      retried = payload.messages;
+      return { content: "answered after trimming" };
+    },
+    (event) => (text += event.delta || ""),
+  );
+  assert.equal(attempts, 2);
+  assert.equal(text, "answered after trimming");
+  assert.equal(retried[0].role, "system", "the system prompt survives");
+  assert.equal(retried.at(-1).role, "system", "the model is told what was dropped");
+  assert.match(retried.at(-1).content, /oldest turns of this chat were dropped/);
+  const users = retried.filter((m) => m.role === "user").map((m) => m.content);
+  assert.ok(users.length < 7, "older turns really went away");
+  assert.equal(users.at(-1), "the heavy one", "the current request is always kept");
+  assert.ok(!retried.some((m) => m.role === "tool" && retried.indexOf(m) > 0 && retried[retried.indexOf(m) - 1].role === "system"),
+    "a tool result is never orphaned from its call");
+});
+
+test("trimHistory drops whole turns and keeps tool pairs together", () => {
+  const messages = [
+    { role: "system", content: "rules" },
+    { role: "user", content: "u1" },
+    { role: "assistant", content: null, tool_calls: [{ id: "a" }] },
+    { role: "tool", content: "result" },
+    { role: "assistant", content: "done" },
+    { role: "user", content: "u2" },
+    { role: "assistant", content: "done2" },
+    { role: "user", content: "u3" },
+  ];
+  const trimmed = trimHistory(messages);
+  assert.equal(trimmed[0].content, "rules");
+  assert.equal(trimmed.at(-1).content, "u3");
+  assert.ok(trimmed.length < messages.length);
+  // every tool message still follows the assistant call it answers
+  trimmed.forEach((message, index) => {
+    if (message.role === "tool") assert.equal(trimmed[index - 1].role, "assistant");
+  });
+  // a single turn cannot be trimmed
+  assert.equal(trimHistory([{ role: "system", content: "r" }, { role: "user", content: "only" }]), null);
 });

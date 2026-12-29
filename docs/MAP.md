@@ -223,6 +223,20 @@ fallback rather than failing the request, because a limiter that breaks the
 route it protects is worse than a weaker limiter. The ceilings stay single-
 sourced: 30 per minute, 120 for media.
 
+**Provider failures say which one they are.** An upstream error used to become
+the same sentence for every cause ("check model access"), which was
+unactionable and often wrong. `providerFailure()` in `src/lib/core.mjs` now
+classifies on the provider's own text and code into three outcomes with their own
+advice — the chat outgrew the model's context window, the model is not available
+to this deployment's key, or the provider fell over — while known statuses keep
+`arenaMessage()`'s existing wording. The provider's sentence is used for the
+decision but never echoed or logged (it can quote the request back); its stable
+enum (`context_length_exceeded`) rides on the error and lands in the route's
+single `chat_failure` line, so a failure can be identified from the logs. A chat
+that outgrew the window is no longer fatal at all: `trimHistory()` drops the
+oldest whole turns — never splitting an assistant tool call from its results —
+and retries once with a note telling the model what was dropped.
+
 **One error envelope.** `src/lib/errors.mjs` owns failures. Every API route is
 wrapped in `withErrors`, which puts `X-Request-Id` on the response (echoing a
 sane client id, minting one otherwise), answers in `{error, code, requestId}`,

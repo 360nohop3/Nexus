@@ -172,6 +172,10 @@ async function chatTurn(req, res) {
         event: "chat_failure",
         code,
         ...(Number.isInteger(e.status) ? { status: e.status } : {}),
+        // the provider's own enum (e.g. context_length_exceeded) — never its text
+        ...(/^[A-Za-z0-9_.:-]{1,60}$/.test(String(e.providerCode || ""))
+          ? { providerCode: String(e.providerCode) }
+          : {}),
         responseStarted: !!res.headersSent,
       }),
     );
