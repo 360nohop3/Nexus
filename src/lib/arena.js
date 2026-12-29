@@ -1,7 +1,15 @@
-// Arena hard-caps a single response at 4000 output tokens, whatever
-// larger budget is requested. Everything clamps to this; longer plain
-// answers continue across responses in core.mjs instead of raising it.
+// Nexus asks for at most 4000 output tokens per response: that is the budget
+// every request is clamped to, and longer plain answers continue across
+// responses in core.mjs instead of asking for more. It is a choice, not a
+// proven limit — another client of the same API finishes heavier tasks in one
+// response — so a file that gets cut probes once for a bigger budget
+// (RAISED_OUTPUT_CAP) and lets the provider's own rejection settle it.
 export const OUTPUT_CAP = 4000;
+// What a truncation probes for before giving up on a heavy task: Nexus asks
+// for at most OUTPUT_CAP by default, so this is the largest budget it will
+// ever try in one response. The provider's own rejection settles the true cap
+// (see budgetFailure), and the probe runs only after a response was cut.
+export const RAISED_OUTPUT_CAP = 16000;
 
 function clean(value = '') {
   return value.trim().replace(/^(['"])(.*)\1$/s, '$2').trim();
