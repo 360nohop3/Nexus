@@ -1,4 +1,4 @@
-import { budgetFailure, OUTPUT_CAP } from "./arena.js";
+import { arenaMessage, budgetFailure, OUTPUT_CAP } from "./arena.js";
 import { modeFor, observe } from "./capabilities.mjs";
 import { gate, protocol, fence } from "./emulated-tools.mjs";
 import { intent } from "./intent.mjs";
@@ -124,6 +124,82 @@ function providerStatus(error) {
   if (value === "permission_denied") return 403;
   if (value === "rate_limit_exceeded") return 429;
 }
+// Providers put the useful sentence in different places. The sentence itself is
+// never echoed or logged (it can quote the request back — arena.js's rule), but
+// the *code* is a stable enum and is logged, which is the difference between a
+// diagnosable failure and "check model access" for every cause alike.
+function providerWords(error) {
+  const raw =
+    (typeof error === "string" && error) ||
+    error?.message ||
+    error?.error?.message ||
+    error?.detail ||
+    "";
+  return String(raw).replace(/\s+/g, " ").trim().slice(0, 400) || undefined;
+}
+function providerCode(error) {
+  const value = error?.code ?? error?.type ?? error?.status_code;
+  const text = typeof value === "number" ? String(value) : String(value || "");
+  return /^[A-Za-z0-9_.:-]{1,60}$/.test(text) ? text : undefined;
+}
+const CONTEXT_OVERFLOW =
+  /context[\s_-]*(?:length|window)|maximum context|too many tokens|prompt is too long|input is too long|reduce the length of the (?:messages|input)|exceeds? the (?:model'?s? )?(?:maximum|max)[^.]{0,24}(?:context|tokens)/i;
+const MODEL_ACCESS =
+  /model[_ ]?not[_ ]?found|no such model|does not exist|no access to (?:the |this )?model|model is not supported|unsupported model|invalid model|not available (?:for|to) (?:this|the) (?:key|deployment)/i;
+
+// A failure the provider reported, turned into a sentence that says which of the
+// three things actually happened: the chat is too long, the model is not ours to
+// call, or the provider fell over. Known statuses keep their existing advice.
+function providerFailure(error, kind = "stream") {
+  const status = providerStatus(error);
+  const words = [providerWords(error), providerCode(error)]
+    .filter(Boolean)
+    .join(" ");
+  const code =
+    kind === "response" ? "PROVIDER_RESPONSE_ERROR" : "PROVIDER_STREAM_ERROR";
+  let outcome = code;
+  let message;
+  if (CONTEXT_OVERFLOW.test(words)) {
+    outcome = "CONTEXT_OVERFLOW";
+    message =
+      "This chat is longer than the model can read. Start a new chat, or ask me to work from a smaller slice of it.";
+  } else if (MODEL_ACCESS.test(words)) {
+    outcome = "MODEL_ACCESS";
+    message =
+      "The model chosen for this chat is not available to this deployment's key. Pick another model and retry.";
+  } else if ([401, 402, 403, 429].includes(status)) {
+    message = arenaMessage(status);
+  } else {
+    message =
+      kind === "response"
+        ? "The provider rejected the request. Retry, or ask for a smaller slice of it."
+        : "The provider stopped responding mid-answer. Nothing was saved — retry, and if it keeps happening send a smaller request.";
+  }
+  // The enum travels with the error so the route's single chat_failure line can
+  // name it; the provider's sentence never leaves this function.
+  return Object.assign(streamFailure(outcome, message, status), {
+    ...(providerCode(error) ? { providerCode: providerCode(error) } : {}),
+  });
+}
+
+// Drop the oldest whole turns so an over-long chat can be retried instead of
+// failing. Units split on user messages, so an assistant tool call is never
+// separated from the tool results that answer it.
+export function trimHistory(messages) {
+  const head = messages[0]?.role === "system" ? messages[0] : null;
+  const rest = head ? messages.slice(1) : messages.slice();
+  const units = [];
+  for (const message of rest) {
+    if (message.role === "user" || !units.length) units.push([]);
+    units[units.length - 1].push(message);
+  }
+  if (units.length < 2) return null;
+  let keep = units.slice(-Math.max(1, Math.ceil(units.length / 2)));
+  while (keep.length && keep[0][0]?.role === "tool") keep = keep.slice(1);
+  if (!keep.length || keep.length === units.length) return null;
+  return head ? [head, ...keep.flat()] : keep.flat();
+}
+
 function invalidResponse() {
   return streamFailure("INVALID_PROVIDER_RESPONSE", "Arena returned an invalid response. Please retry.");
 }
@@ -231,12 +307,7 @@ async function readCompletion(auth, payload, emit) {
   try {
   if (response.headers.get("content-type")?.includes("application/json")) {
     const v = await response.json();
-    if (v?.error)
-      throw budgetFailure(v.error) || streamFailure(
-        "PROVIDER_RESPONSE_ERROR",
-        "Arena returned an error response. Check model access and try again.",
-        providerStatus(v.error),
-      );
+    if (v?.error) throw budgetFailure(v.error) || providerFailure(v.error, "response");
     const choice = v?.choices?.[0],
       m = choice?.message;
     if (!m || typeof m !== "object")
@@ -288,11 +359,7 @@ async function readCompletion(auth, payload, emit) {
     const event = JSON.parse(raw);
     if (!event || typeof event !== "object" || Array.isArray(event)) throw invalidResponse();
     if (errorEvent || event.error || event.type === "error" || event.choices?.[0]?.finish_reason === "error")
-      throw budgetFailure(event.error) || streamFailure(
-        "PROVIDER_STREAM_ERROR",
-        "Arena returned an error while generating the response. Check model access and try again.",
-        providerStatus(event.error ?? event),
-      );
+      throw budgetFailure(event.error) || providerFailure(event.error ?? event, "stream");
     const choice = event.choices?.[0],
       d = choice?.delta;
     resolved = event.model || resolved;
@@ -534,7 +601,8 @@ export async function turn(payload, tools, model, emit, available = new Map()) {
     invalid = 0,
     generationRetries = 0,
     continuations = 0,
-    toolTruncationRetries = 0;
+    toolTruncationRetries = 0,
+    overflowRetries = 0;
   if (mode === "none" || archiveEdit) mode = "unknown";
   const fileTask =
     archiveEdit ||
@@ -637,6 +705,31 @@ export async function turn(payload, tools, model, emit, available = new Map()) {
           if (fileTask) messages.push({role:"system", content:`Output limit: ${e.cap} tokens. Use a compact, complete file or ask to narrow the scope. Never send partial files.`});
         } else throw e;
         continue;
+      }
+      // A chat that grew past the model's window can still be answered: drop the
+      // oldest whole turns and say so, instead of failing the request outright.
+      if (
+        e.code === "CONTEXT_OVERFLOW" &&
+        !visibleText &&
+        !count &&
+        !overflowRetries &&
+        Date.now() - turnStartedAt < 120000
+      ) {
+        const trimmed = trimHistory(messages);
+        if (trimmed) {
+          overflowRetries = 1;
+          messages.splice(
+            0,
+            messages.length,
+            ...trimmed,
+            {
+              role: "system",
+              content:
+                "The oldest turns of this chat were dropped because it no longer fits the model's context window. Answer the current request, and say so if the dropped history limits what you can assume.",
+            },
+          );
+          continue;
+        }
       }
       // Discard the failed gate and retry at most once, before any tool side effects.
       // A provider stream error mid-generation (often Arena timing out while a
