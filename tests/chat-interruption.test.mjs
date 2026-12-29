@@ -38,7 +38,7 @@ for (const [name, value, expected] of [
   ['missing marker', partial, /closed the response/],
   ['empty', 'data: [DONE]\n', /empty response/],
   ['malformed', 'data: private detail\n', /invalid response/i],
-  ['named error', 'event: error\ndata: {"message":"private detail"}\n\n', /stopped responding mid-answer/],
+  ['named error', 'event: error\ndata: {"message":"private detail"}\n\n', /stopped/],
 ]) test('HTML request: '+name, async t => {
   const {body,status} = await exercise(t, async () => new Response(value), 'Create a sample website html');
   assert.equal(status,502);

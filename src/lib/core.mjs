@@ -6,6 +6,9 @@ import { prompt } from "./prompt.mjs";
 import { connectorSkillsText } from "./skills.mjs";
 import { widgetPrompt } from "./widget-prompt.mjs";
 const managed = Symbol("turn");
+// Set by the route when the browser is consuming NDJSON: only then can held
+// narration be released early (a non-streaming client needs the JSON envelope).
+export const LIVE = Symbol("live");
 import Ajv from "ajv";
 const validator = new Ajv();
 export const string = (maxLength = 2000) => ({
@@ -652,6 +655,10 @@ export async function turn(payload, tools, model, emit, available = new Map()) {
     typeof x.content === "string" ? x.content : "",
   );
   let count = 0;
+  // Characters of prose streamed this turn. A file task that dies after a
+  // sentence or two is still worth retrying (nothing was written), while a
+  // long answer that already streamed is not (a retry would repeat it).
+  let emitted = 0;
   while (true) {
     const compat = mode === "emulated";
     const eligible =
@@ -659,11 +666,15 @@ export async function turn(payload, tools, model, emit, available = new Map()) {
     let visibleText = false;
     const output = gate(
       (event) => {
-        if (event.delta) visibleText = true;
+        if (event.delta) {
+          visibleText = true;
+          emitted += String(event.delta).length;
+        }
         emit(event);
       },
       compat,
       eligible || (nudged && !count) || (fileTask && !delivered),
+      payload[LIVE] === true,
     );
     const requestPayload = { ...payload, messages: messages.slice() };
     Object.defineProperty(requestPayload, managed, { value: true });
@@ -742,11 +753,26 @@ export async function turn(payload, tools, model, emit, available = new Map()) {
       // error before the route's 240s ceiling kills the stream (the user
       // otherwise just sees a raw client timeout, as in the reported
       // 240s "signal timed out" screenshot).
-      if (!visibleText && !count && !generationRetries &&
+      // "Make me in html" x a playable game: the model narrates, then dies while
+      // producing the one huge create_file call. Nothing has run and only a
+      // sentence or two were shown, so the compact retry is still safe — it
+      // appends to that narration instead of leaving the user with a dead turn.
+      const narrationOnly =
+        visibleText && fileTask && !count && emitted <= 2000;
+      if ((!visibleText || narrationOnly) && !count && !generationRetries &&
           Date.now() - turnStartedAt < 120000 &&
           (transientStreamError ||
             ["EMPTY_PROVIDER_RESPONSE", "INTERRUPTED_PROVIDER_STREAM", "ARENA_CONNECTION", "ARENA_TIMEOUT"].includes(e.code))) {
         generationRetries++;
+        // Say what is happening: the waiting line used to be the only signal,
+        // which is why a retry looked like a hang.
+        emit({
+          notice: fileTask
+            ? "That file was too large for one response — retrying with a compact, complete version."
+            : e.status === 429
+              ? "The provider is rate-limiting this key — retrying once."
+              : "The provider dropped mid-answer — retrying once.",
+        });
         if (e.status === 429)
           await new Promise((r) =>
             setTimeout(r, Math.min(e.retryAfterMs ?? 2000, 30000)),
@@ -767,7 +793,10 @@ export async function turn(payload, tools, model, emit, available = new Map()) {
           messages.push({
             role: "system",
             content:
-              "The previous file-generation attempt did not complete while the provider was generating it, likely because the file took too long to produce. Retry once with a shorter, complete file: keep the source compact, put the complete file in the tool call, and do not truncate it.",
+              "The previous file-generation attempt did not complete while the provider was generating it, likely because the file took too long to produce. Retry once with a shorter, complete file: keep the source compact, put the complete file in the tool call, and do not truncate it." +
+              (narrationOnly
+                ? " Do not repeat the sentence you already sent; produce the file now."
+                : ""),
           });
         }
         continue;
@@ -892,6 +921,18 @@ export async function turn(payload, tools, model, emit, available = new Map()) {
           });
         }
         return Object.keys(totals).length ? totals : undefined;
+      }
+      if (
+        fileTask &&
+        !count &&
+        e.code === "PROVIDER_STREAM_ERROR"
+      ) {
+        // The reported case: narration streams, then the single oversized
+        // create_file call is cut off. "Send a smaller request" is the wrong
+        // instruction; ask for a smaller file or a smaller part of it.
+        e.message =
+          "The provider stopped while the file was being produced. Ask for a smaller version, or for one part (a scene) at a time — a complete smaller file beats a truncated larger one.";
+        e.safe = true;
       }
       if (
         visibleText ||

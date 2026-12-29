@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { turn, tool, string, complete, trimHistory, STREAM_IDLE_MS, STREAM_CEILING_MS } from "../src/lib/core.mjs";
+import { LIVE, turn, tool, string, complete, trimHistory, STREAM_IDLE_MS, STREAM_CEILING_MS } from "../src/lib/core.mjs";
 import { observe } from "../src/lib/capabilities.mjs";
 const call = (args) => ({
   tool_calls: [
@@ -902,4 +902,136 @@ test("trimHistory drops whole turns and keeps tool pairs together", () => {
   });
   // a single turn cannot be trimmed
   assert.equal(trimHistory([{ role: "system", content: "r" }, { role: "user", content: "only" }]), null);
+});
+test("a file task that dies after its opening sentence is retried, not abandoned", async () => {
+  // The reported "Make me in html" turn: a sentence of narration streamed, then
+  // the provider errored while producing the one huge create_file call, and the
+  // turn died with that sentence sitting under an error banner.
+  let attempts = 0;
+  const events = [];
+  const fileTool = tool(
+    "create_file",
+    "Create a file",
+    { name: string(), content: string() },
+    ["name", "content"],
+    ({ name }) => ({ name, downloaded: true }),
+  );
+  await turn(
+    { model: "mock", messages: [{ role: "user", content: "Make me in html" }], [LIVE]: true },
+    [fileTool],
+    async (payload, send) => {
+      attempts++;
+      if (attempts === 1) {
+        assert.match(payload.messages[0].content, /self-contained index\.html/);
+        send({ delta: "I'll build a playable first part, Scenes 1-2, as one offline HTML file." });
+        throw Object.assign(Error("died"), { code: "PROVIDER_STREAM_ERROR", safe: true });
+      }
+      if (payload.messages.at(-1).role === "tool") return { content: "Created index.html" };
+      assert.match(payload.messages.at(-1).content, /shorter, complete file/);
+      assert.match(payload.messages.at(-1).content, /Do not repeat the sentence/);
+      return {
+        tool_calls: [
+          {
+            id: "file",
+            function: {
+              name: "create_file",
+              arguments: JSON.stringify({ name: "index.html", content: "<h1>hi</h1>" }),
+            },
+          },
+        ],
+      };
+    },
+    (event) => events.push(event),
+  );
+  assert.equal(attempts, 3, "the retry produced the file, then one closing answer");
+  assert.ok(
+    events.some((event) => /too large for one response — retrying/.test(event.notice || "")),
+    "the retry announces itself instead of looking like a hang",
+  );
+});
+
+test("a long answer that already streamed is never retried after a provider error", async () => {
+  let attempts = 0;
+  await assert.rejects(
+    turn(
+      { model: "mock", messages: [{ role: "user", content: "tell me a long story" }] },
+      [tool("echo", "test", { x: string() }, ["x"], () => true)],
+      async (payload, send) => {
+        attempts++;
+        // 2 500 characters already reached the user: retrying would repeat them
+        send({ delta: "x".repeat(2500) });
+        throw Object.assign(Error("died"), { code: "PROVIDER_STREAM_ERROR", safe: true });
+      },
+      () => {},
+    ),
+  );
+  assert.equal(attempts, 1);
+});
+
+test("a dead file task says the file was too large, not 'send a smaller request'", async () => {
+  const fileTool = tool(
+    "create_file",
+    "Create a file",
+    { name: string(), content: string() },
+    ["name", "content"],
+    ({ name }) => ({ name }),
+  );
+  let attempts = 0;
+  await assert.rejects(
+    turn(
+      { model: "mock", messages: [{ role: "user", content: "Make me in html" }] },
+      [fileTool],
+      async () => {
+        attempts++;
+        throw Object.assign(Error("died"), { code: "PROVIDER_STREAM_ERROR", safe: true });
+      },
+      () => {},
+    ),
+    (error) => {
+      assert.match(error.message, /stopped while the file was being produced/);
+      assert.match(error.message, /one part \(a scene\) at a time/);
+      assert.equal(error.safe, true);
+      return true;
+    },
+  );
+  assert.equal(attempts, 2, "it retried once before giving up");
+});
+test("a file task shows its narration while the file is still being produced", async () => {
+  const seen = [];
+  let atNarration = false;
+  const fileTool = tool(
+    "create_file",
+    "Create a file",
+    { name: string(), content: string() },
+    ["name", "content"],
+    ({ name }) => ({ name, downloaded: true }),
+  );
+  await turn(
+    { model: "mock", messages: [{ role: "user", content: "Make me in html" }], [LIVE]: true },
+    [fileTool],
+    async (payload, send) => {
+      if (payload.messages.at(-1).role === "tool") return { content: "Created index.html" };
+      send({ delta: "I'll build a playable first part." });
+      atNarration = seen.some(
+        (event) => typeof event.delta === "string" && /playable first part/.test(event.delta),
+      );
+      return {
+        tool_calls: [
+          {
+            id: "file",
+            function: {
+              name: "create_file",
+              arguments: JSON.stringify({ name: "index.html", content: "<h1>hi</h1>" }),
+            },
+          },
+        ],
+      };
+    },
+    (event) => seen.push(event),
+  );
+  assert.equal(
+    atNarration,
+    true,
+    "the sentence reaches the user before the tool call exists",
+  );
 });
