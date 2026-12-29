@@ -68,12 +68,29 @@ test("vision, speech and retrieval", async (t) => {
     return Response.json({
       choices: [{ message: { content: "photo" } }],
       text: "audio",
-      data: Array(12).fill({ embedding: [1] }),
+      data: Array(200).fill({ embedding: [1] }), // one per 1,800-character chunk
       result: { points: [{ id: 1 }] },
     });
   });
   assert.equal(await vision(["image"], "describe"), "photo");
   assert.equal(await transcribe(Buffer.from("a"), "a.wav"), "audio");
-  assert.match(await retrieve("x".repeat(13000), "x"), /Retrieved/);
+  const long = await retrieve("x".repeat(60000) + " needle", "needle");
+  assert.match(long, /are not in this message/);
+  assert.match(long, /Characters 26001-60007 are not in this message/);
+  // Every excerpt says which characters of the file it came from.
+  assert.match(long, /\[characters \d+-\d+\]\n/);
   assert.ok(deleted);
+});
+
+test("a file that fits the message is sent whole, and a range request is exact", async () => {
+  const whole = "line\n".repeat(6000); // 30,000 characters
+  assert.equal(await retrieve(whole, "summarise this"), whole);
+  const long = Array.from({ length: 12000 }, (_, n) => `row ${n + 1}`).join("\n");
+  const page = await retrieve(long, "read characters 30001-40000");
+  const [header, ...rest] = page.split("\n");
+  assert.match(header, new RegExp(`characters 30001-40000 of ${long.length}`));
+  assert.equal(rest.join("\n"), long.slice(30000, 40000));
+  const lines = await retrieve(long, "read lines 10-12");
+  assert.match(lines.split("\n")[0], /characters \d+-\d+ of \d+/);
+  assert.match(lines, /row 10[\s\S]*row 12/);
 });

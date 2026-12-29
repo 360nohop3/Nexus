@@ -2414,9 +2414,9 @@ $('#bMode').onclick=e=>{
 function pgModeMin(){ return pgMode==='Instant'?0:pgMode==='Deep'?1800:800; }
 
 /* ───────── file upload (real) ───────── */
-async function pgUpload(file){
+async function pgUpload(file,question=''){
   const buf=await file.arrayBuffer();
-  const call=()=>pgApiFetch('/api/guest/upload',{method:'POST',headers:{'X-Nexus':'1','Content-Type':'application/octet-stream','x-name':encodeURIComponent(file.name),'x-question':encodeURIComponent('')},body:buf});
+  const call=()=>pgApiFetch('/api/guest/upload',{method:'POST',headers:{'X-Nexus':'1','Content-Type':'application/octet-stream','x-name':encodeURIComponent(file.name),'x-question':encodeURIComponent(String(question||'').slice(0,500))},body:buf});
   let r=await pgWithKeyRetry(call);
   if(!r.ok){ const d=await r.json().catch(()=>({})); throw Error(pgErrText(d,'Upload failed (HTTP '+r.status+').')); }
   const d=await r.json().catch(()=>({}));
@@ -2433,7 +2433,7 @@ function pgPickFiles(){
       toast('Reading '+f.name+'…');
       try{
         const text=await pgUpload(f);
-        pgSessionFiles.set(f.name,{text,size:f.size,ts:Date.now()});
+        pgSessionFiles.set(f.name,{text,size:f.size,ts:Date.now(),file:f});
         await attach(f.name);
         success(f.name+' attached');
       }catch(e){ toast(e.message||'Could not read that file.','var(--coral)'); }
@@ -2450,13 +2450,33 @@ $('#bAttach').onclick=e=>{
     else attach(name);
   });
 };
-function pgAttachedBlock(names){
-  const parts=[]; let left=30000;
+function pgRangeRequest(text){
+  return /\b(?:characters?|chars?|lines?)\s+\d+\s*(?:[-–]|to)\s*\d+/i.test(String(text||''));
+}
+async function pgAttachedBlock(names, promptText){
+  /* One message may hold 44,000 characters server-side, so the file text gets
+     what the prompt leaves. The old 12,000-character cut per file said nothing
+     about what it dropped — the model then answered from the first few pages as
+     if it had read the file. A cut now names the exact characters left out, and
+     asking for that range re-reads the file instead of being ignored. */
+  const prompt=String(promptText||'');
+  const parts=[]; let left=Math.max(4000,43000-prompt.length);
   for(const name of names||[]){
-    const f=pgSessionFiles.get(name);
+    let f=pgSessionFiles.get(name);
     if(!f||!f.text) continue;
-    const slice=f.text.slice(0,Math.min(12000,left));
-    if(slice) parts.push('[Attached file: '+name+']\n'+slice);
+    if(f.file && pgRangeRequest(prompt)){
+      try{
+        const fresh=await pgUpload(f.file,prompt);
+        if(typeof fresh==='string'&&fresh){ f={...f,text:fresh,ts:Date.now()}; pgSessionFiles.set(name,f); }
+      }catch{}
+    }
+    const slice=f.text.slice(0,Math.min(34000,left));
+    if(!slice) continue;
+    const rest=f.text.length-slice.length;
+    const cut=rest>0
+      ? `\n[${name}: characters ${slice.length+1}-${f.text.length} of ${f.text.length} were not sent (one message holds 44,000 characters). Ask for "characters ${slice.length+1}-${Math.min(slice.length+34000,f.text.length)}" or a line range to read them, or send this file on its own.]`
+      : '';
+    parts.push('[Attached file: '+name+']\n'+slice+cut);
     left-=slice.length;
     if(left<=0) break;
   }
@@ -2677,7 +2697,7 @@ function pgArtifactLive(box,art,ep){
         if(decoded&&!/(^|[^\x09\x0a\x0d])\x00/.test(decoded.slice(0,4000))) asText=decoded;
       }catch{}
     }
-    pgSessionFiles.set(name,{text:asText.slice(0,12000),size:Math.round(data.length*.75),ts:Date.now()});
+    pgSessionFiles.set(name,{text:asText.slice(0,34000),size:Math.round(data.length*.75),ts:Date.now()});
     if(/^[a-zA-Z0-9 _.\/-]+$/.test(name)&&!/\.zip$/i.test(name)&&data.length<=2666668) pgOutputs.set(name,data);
   }
   const isImg=/\.(png|jpe?g|gif|webp|svg)$/i.test(name);
@@ -2853,7 +2873,7 @@ converse=async function(text,kind,opts={}){
   const ep=epoch;
   const trayNames=$$('#tray [data-file]').map(c=>c.dataset.file);
   $('#tray').innerHTML=''; input.value=''; grow();
-  const attachedText=pgAttachedBlock(trayNames);
+  const attachedText=await pgAttachedBlock(trayNames,text);
   await sendBubble(text,trayNames);
   if(ep!==epoch) throw CANCEL;
   pgLastUser=text; pgLastTray=trayNames;
