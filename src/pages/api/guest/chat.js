@@ -9,7 +9,7 @@ export const config = {
   api: { bodyParser: { sizeLimit: "4mb" } },
 };
 import { allowed } from "../../../lib/access.mjs";
-import { complete, turn } from "../../../lib/core.mjs";
+import { LIVE, complete, turn } from "../../../lib/core.mjs";
 import { registry } from "../../../lib/tools.mjs";
 import { validateMessages } from "../../../lib/messages.mjs";
 import { credentials, failure, arenaMessage, OUTPUT_CAP } from "../../../lib/arena.js";
@@ -73,6 +73,11 @@ async function chatTurn(req, res) {
   const streaming = body.stream === true;
   const artifacts = [];
   let text = "";
+  // Notices that arrived before any content. Writing one immediately would
+  // commit the response body, and a request that then fails outright could no
+  // longer answer with its JSON status (502). They are sent ahead of the first
+  // delta instead, so the waiting line still explains a retry.
+  const pendingNotices = [];
   // Resumable run: when the shell passes its run id, every event is
   // buffered server-side (lib/runs.mjs) and the turn keeps executing
   // after the browser disconnects — leaving the page no longer stops
@@ -103,7 +108,13 @@ async function chatTurn(req, res) {
     if (!streaming && event.artifact) artifacts.push(event.artifact);
     if (event.delta) text += event.delta;
     if (streaming) {
+      if (event.notice && !res.headersSent) {
+        pendingNotices.push(event.notice);
+        return;
+      }
       try {
+        for (const notice of pendingNotices.splice(0))
+          res.write(JSON.stringify({ notice }) + "\n");
         res.write(JSON.stringify(event) + "\n");
       } catch {
         if (!run) throw Error("Cancelled");
@@ -135,6 +146,9 @@ async function chatTurn(req, res) {
       ...(top_p == null ? {} : { top_p }),
     };
     if (streaming) res.setHeader("Content-Type", "application/x-ndjson");
+    // a streaming client can consume narration as it arrives; a plain JSON
+    // client must not, or the error envelope would land after half a sentence
+    payload[LIVE] = streaming;
     const usage = await turn(
       payload,
       registry(checked.text, {

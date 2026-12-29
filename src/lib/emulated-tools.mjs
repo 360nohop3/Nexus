@@ -42,7 +42,7 @@ export function fence(text) {
   } catch {}
   return { function: { name: "invalid", arguments: "null" } };
 }
-export function gate(emit, compat, hold) {
+export function gate(emit, compat, hold, live = false) {
   let pending = "",
     started = false,
     plain = !compat;
@@ -54,7 +54,12 @@ export function gate(emit, compat, hold) {
       const t = pending.trimStart(),
         prefix = "```nexus-tool";
       if (!prefix.startsWith(t) && !t.startsWith(prefix)) plain = true;
-      if (!hold && plain) {
+      // Held narration used to wait for finish(), so a long file generation
+      // showed nothing but the waiting line and the user could not tell whether
+      // it was working. Release it as it arrives: a finished sentence (or a
+      // couple of hundred characters) is prose we are not going to take back.
+      if (!plain) return;
+      if (!hold || (live && (pending.length >= 200 || /[.!?…]\s*$/.test(pending)))) {
         emit({ delta: pending });
         pending = "";
       }
