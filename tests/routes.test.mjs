@@ -594,3 +594,50 @@ test("chat passes prior files to deploy_to_netlify follow-ups", async (t) => {
   assert.equal(done.result.url, "https://mysite.netlify.app");
   assert.equal(netlifyCalls.length, 1);
 });
+test("the password comes off only when NEXUS_PUBLIC=1 says so", () => {
+  const saved = {
+    key: process.env.NEXUS_ACCESS_KEY,
+    pub: process.env.NEXUS_PUBLIC,
+    node: process.env.NODE_ENV,
+  };
+  try {
+    delete process.env.NEXUS_ACCESS_KEY;
+    delete process.env.NEXUS_PUBLIC;
+    process.env.NODE_ENV = "production";
+    // Still fails closed: an unset key is never permission to run open.
+    const closed = response();
+    assert.equal(allowed({ headers: {} }, closed), false);
+    assert.equal(closed.statusCode, 503);
+
+    process.env.NEXUS_PUBLIC = "1";
+    const open = response();
+    assert.equal(allowed({ headers: {} }, open), true);
+    assert.equal(open.statusCode, 200, "no 401, so no password prompt");
+    // A stale bookmark with the old credentials still works, and no 401 is
+    // ever sent, so browsers stop showing a password prompt.
+    assert.equal(
+      allowed(
+        { headers: { authorization: "Basic " + Buffer.from("nexus:old").toString("base64") } },
+        response(),
+      ),
+      true,
+    );
+    assert.notEqual(open.headers["WWW-Authenticate"], 'Basic realm="NEXUS"');
+
+    // Any other value leaves the gate in place.
+    for (const value of ["0", "", "true", "yes"]) {
+      process.env.NEXUS_PUBLIC = value;
+      process.env.NEXUS_ACCESS_KEY = "test";
+      assert.equal(allowed({ headers: {} }, response()), false, value);
+    }
+  } finally {
+    for (const [name, value] of [
+      ["NEXUS_ACCESS_KEY", saved.key],
+      ["NEXUS_PUBLIC", saved.pub],
+      ["NODE_ENV", saved.node],
+    ]) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+  }
+});

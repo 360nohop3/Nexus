@@ -9,9 +9,31 @@ const isProduction = () =>
   process.env.VERCEL_ENV === "production" ||
   process.env.NODE_ENV === "production";
 
+// Running without a password has to be a decision, not an accident: a missing
+// NEXUS_ACCESS_KEY still fails closed (503), and the gate only comes off when
+// the owner sets NEXUS_PUBLIC=1 on purpose. That keeps a forgotten variable
+// from publishing an app that spends the owner's provider credits.
+const isPublic = () => (process.env.NEXUS_PUBLIC || "").trim() === "1";
+let announced = false;
+
 export function allowed(req, res) {
   const key = process.env.NEXUS_ACCESS_KEY;
   res.setHeader("Cache-Control", "no-store");
+  if (isPublic()) {
+    if (!announced) {
+      announced = true;
+      // One line per process, so an open deployment is visible in the logs
+      // without drowning them.
+      console.warn(
+        JSON.stringify({
+          event: "access_open",
+          reason: "NEXUS_PUBLIC=1",
+          environment: process.env.VERCEL_ENV || process.env.NODE_ENV || "local",
+        }),
+      );
+    }
+    return true;
+  }
   if (
     !key &&
     (process.env.NEXUS_REQUIRE_ACCESS_KEY === "1" || isProduction())
