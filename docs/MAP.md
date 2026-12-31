@@ -237,6 +237,15 @@ that outgrew the window is no longer fatal at all: `trimHistory()` drops the
 oldest whole turns — never splitting an assistant tool call from its results —
 and retries once with a note telling the model what was dropped.
 
+**The access password can come off, deliberately.** Production used to refuse
+to run without `NEXUS_ACCESS_KEY`: every API route answered 503, because those
+routes spend provider credits. That stays the default, and `NEXUS_PUBLIC=1` is
+the one way to remove the gate on purpose — it accepts every request without a
+`WWW-Authenticate` challenge and logs one `access_open` line per process, so an
+open deployment is visible rather than silent. Deleting the key alone still
+fails closed, which is why "just remove the password" needed a switch and not a
+missing variable.
+
 **A cut response asks for more before asking for less.** Every request is
 clamped to `OUTPUT_CAP` (4,000 output tokens) and a response that stops there
 with a half-written `create_file` used to go straight to "try a smaller or
