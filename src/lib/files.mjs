@@ -20,6 +20,13 @@ import {
   searchZipEntries,
 } from "./sections.mjs";
 export { direct } from "./web.mjs";
+// Vercel rejects a request body over about 4.5 MB before our code runs, so the
+// 5 MB ceiling this route used to advertise was unreachable: a 4.8 MB upload
+// failed at the platform with no useful message. 4.4 MB leaves room for
+// headers. Anything larger has to be read locally (text, PDF, DOCX, ZIP up to
+// 50 MB) or supplied as a public link.
+export const MAX_UPLOAD_BYTES = 4_400_000;
+export const MAX_UPLOAD_LABEL = "4.4 MB";
 const exec = promisify(execFile);
 export function openai(path, data) {
   const key = process.env.OPENAI_API_KEY;

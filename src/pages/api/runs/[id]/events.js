@@ -2,7 +2,7 @@ import { withErrors } from "../../../../lib/errors.mjs";
 import { allowed } from "../../../../lib/access.mjs";
 import { invalid, handle } from "../../../../lib/http.mjs";
 import {
-  getRun,
+  loadRun,
   runLabel,
   nextRunEvents,
   waitForRun,
@@ -10,9 +10,9 @@ import {
 export const config = { api: { bodyParser: false }, maxDuration: 60 };
 // Unknown runs are NOT terminal: the shell subscribes before the chat
 // POST has created the run (big tasks prepare attachments first), and
-// the run may also live on another warm instance (in-memory store).
-// Wait briefly for the run to appear, then answer a plain 404 so the
-// shell falls back to snapshot polling with its own grace window
+// the run may also live on another warm instance, reachable through the
+// shared run store. Wait briefly for the run to appear, then answer a plain
+// 404 so the shell falls back to snapshot polling with its own grace window
 // instead of locking the run into a bogus Failed state.
 const runWaitMs = () => {
   const parsed = Number(process.env.NEXUS_RUN_WAIT_MS);
@@ -28,7 +28,7 @@ async function handler(req, res) {
 async function streamRun(req, res) {
   const startedAt = Date.now();
   const id = typeof req.query?.id === "string" ? req.query.id : "";
-  let run = getRun(id);
+  let run = await loadRun(id);
   if (!run)
     run = await waitForRun(id, {
       timeoutMs: runWaitMs(),

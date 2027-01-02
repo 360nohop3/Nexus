@@ -1,4 +1,5 @@
 import { timingSafeEqual } from "node:crypto";
+import { clientIP } from "./http.mjs";
 // Production must never run open: every API route behind allowed()
 // spends provider money (Arena chat/models, media, uploads, provider
 // proxies, connector tokens), so without a configured key they are
@@ -15,6 +16,28 @@ const isProduction = () =>
 // from publishing an app that spends the owner's provider credits.
 const isPublic = () => (process.env.NEXUS_PUBLIC || "").trim() === "1";
 let announced = false;
+
+// A wrong password used to cost nothing: the key is one shared secret, so a
+// script could guess against it for as long as it liked. Failures are counted
+// per client address in a fixed window, and the limiter answers before the 401
+// so a locked-out caller is told to wait instead of being invited to retry.
+const FAIL_WINDOW_MS = 60000;
+const FAIL_LIMIT = 10;
+const failures = new Map(); // ip -> {count, reset}
+function failureCount(ip, now = Date.now()) {
+  const row = failures.get(ip);
+  return row && now < row.reset ? row.count : 0;
+}
+function noteFailure(ip, now = Date.now()) {
+  const row = failures.get(ip);
+  if (!row || now >= row.reset) failures.set(ip, { count: 1, reset: now + FAIL_WINDOW_MS });
+  else row.count += 1;
+  if (failures.size > 5000) {
+    for (const [key, value] of failures) if (now >= value.reset) failures.delete(key);
+    while (failures.size > 5000) failures.delete(failures.keys().next().value);
+  }
+}
+export const resetAccessFailures = () => failures.clear(); // tests
 
 export function allowed(req, res) {
   const key = process.env.NEXUS_ACCESS_KEY;
@@ -52,12 +75,23 @@ export function allowed(req, res) {
     expected = Buffer.from(
       "Basic " + Buffer.from("nexus:" + key).toString("base64"),
     );
+  const ip = clientIP(req);
   if (
     supplied.length === expected.length &&
     timingSafeEqual(supplied, expected)
-  )
+  ) {
+    failures.delete(ip); // a good password clears the window
     return true;
+  }
+  if (failureCount(ip) >= FAIL_LIMIT) {
+    res.setHeader("Retry-After", String(FAIL_WINDOW_MS / 1000));
+    res.status(429).json({
+      error: "Too many wrong passwords. Wait a minute before trying again.",
+    });
+    return false;
+  }
   res.setHeader("WWW-Authenticate", 'Basic realm="NEXUS"');
+  noteFailure(ip);
   res.status(401).json({ error: "NEXUS access required." });
   return false;
 }

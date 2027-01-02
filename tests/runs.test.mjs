@@ -254,5 +254,5 @@ test("client wiring: runId, remote flip, resume poller, server cancel", () => {
   assert.match(chatSrc, /pushRunEvent\(run, event\)/);
   assert.match(chatSrc, /if \(run\) return;/);
   const sw = fs.readFileSync("public/sw.js", "utf8");
-  assert.match(sw, /nexus-shell-v50-whole-file-reads-00VuX3g/);
+  assert.match(sw, /nexus-shell-v51-twelve-fixes-VYsrpE/);
 });

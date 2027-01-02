@@ -29,9 +29,14 @@ export function validateMessages(messages) {
       clean.push({ role: message.role, content: message.content });
       continue;
     }
+    // A number, boolean or object is not a message at all. It used to fall
+    // through to the array branch and be answered with "Images can only be
+    // attached to your latest message.", which described a problem the caller
+    // never had.
+    if (!Array.isArray(message.content))
+      return bad("Message text must be a string.");
     const last = index === messages.length - 1;
     if (
-      !Array.isArray(message.content) ||
       message.role !== "user" ||
       !last ||
       message.content.length < 2 ||

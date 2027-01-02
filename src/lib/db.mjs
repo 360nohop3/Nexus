@@ -101,6 +101,29 @@ CREATE TABLE IF NOT EXISTS nexus_autoapprove (
   enabled boolean NOT NULL,
   PRIMARY KEY (user_id, connector)
 );
+-- Streamed chat runs live here so a resume or a cancel can land on any
+-- instance, not only the one streaming the turn (see lib/runs.mjs).
+CREATE TABLE IF NOT EXISTS nexus_runs (
+  id text PRIMARY KEY,
+  status text NOT NULL DEFAULT 'running',
+  text text NOT NULL DEFAULT '',
+  usage jsonb,
+  error text,
+  aborted boolean NOT NULL DEFAULT false,
+  awaiting jsonb,
+  artifacts jsonb NOT NULL DEFAULT '[]'::jsonb,
+  seq integer NOT NULL DEFAULT 0,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  ended_at timestamptz,
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS nexus_run_events (
+  run_id text NOT NULL,
+  seq integer NOT NULL,
+  body jsonb NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (run_id, seq)
+);
 CREATE TABLE IF NOT EXISTS nexus_workspaces (
   user_id uuid PRIMARY KEY REFERENCES nexus_users(id) ON DELETE CASCADE,
   version integer NOT NULL DEFAULT 0,

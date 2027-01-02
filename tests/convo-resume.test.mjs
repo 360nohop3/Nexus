@@ -106,8 +106,11 @@ test("restored markup gets its own id space, so copies cannot collide", () => {
 test("the page saves, restores and resumes the conversation", () => {
   // save: widget markup is dropped, the spec stays, the cut lands between tags
   assert.match(page, /html:pgPackHtml\(\)/);
-  assert.match(page, /clone\.querySelectorAll\('\[data-nxw-spec\]'\)\.forEach\(card=>\{ card\.innerHTML=''; \}\)/);
-  assert.match(page, /const cut=html\.lastIndexOf\('<'\)/);
+  assert.match(page, /root\.querySelectorAll\('\[data-nxw-spec\]'\)\.forEach\(card=>\{ card\.innerHTML=''; \}\)/);
+  // the stored copy keeps the NEWEST messages that fit, not the oldest bytes
+  assert.match(page, /function pgPackNodes\(nodes,max=PG_PACK_MAX\)/);
+  assert.match(page, /for\(let i=nodes\.length-1;i>=0;i--\)/);
+  assert.match(page, /if\(keep\.length && total\+piece\.length>max\) break;/);
   // restore: one path, ids normalised, context and widgets brought back
   assert.match(page, /thread\.innerHTML=freshChartIds\(c\.html\)/);
   assert.match(page, /pgMsgs=Array\.isArray\(c\.msgs\)\?c\.msgs\.slice\(\):\[\]/);

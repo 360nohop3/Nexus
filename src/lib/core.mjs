@@ -591,6 +591,16 @@ export async function turn(payload, tools, model, emit, available = new Map()) {
   const skillText = connectorSkillsText(tools.map((t) => t.spec.function.name));
   if (skillText) messages[0].content += skillText;
   messages[0].content += widgetPrompt();
+  // Reasoning depth, as the shell's Instant / Think / Deep pill asks for it.
+  // No provider flag carries this, so it is stated in the system prompt — the
+  // one lever that is honoured by every model.
+  const MODE_BRIEF = {
+    Instant:
+      "\nDepth: answer immediately and briefly. Lead with the result; no preamble, no restating the question, no listed alternatives unless asked.",
+    Deep:
+      "\nDepth: work this through before answering. Check the arithmetic, the code paths and the assumptions; consider at least one alternative and say why you rejected it; then give the answer. Take the space you need.",
+  };
+  if (MODE_BRIEF[payload.mode]) messages[0].content += MODE_BRIEF[payload.mode];
   const target = archiveEdit ? undefined : intent(query);
   if (
     target === "create_file" &&
