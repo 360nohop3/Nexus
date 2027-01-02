@@ -1793,13 +1793,40 @@ function markApprovalUsed(jti) {
 }
 
 // Single-use that survives the instance that minted the token: when the
-// accounts database exists, the jti is claimed there, so a confirmation
-// cannot be replayed on another serverless instance or after a deploy
-// inside its five-minute life. The per-instance Set stays as the fallback
-// when there is no database, and a database error degrades to it with a
-// log line rather than refusing the owner's own click — the token holder
-// is the access-key holder, who could simply ask Nexus again.
+// accounts database exists, the jti is claimed there atomically — one
+// insert-or-nothing — before anything executes, so a confirmation cannot be
+// replayed on another serverless instance or after a deploy inside its
+// five-minute life. Three outcomes matter:
+//   claimed      the row is ours, the write may run
+//   reused       another use already holds it, refuse
+//   unrecorded   the store answered and refused us, so refuse the write:
+//                executing without the record is exactly what a replay needs
+// A store that cannot be reached at all is different: every database feature
+// is down, and refusing would lock the owner out of their own click, so that
+// one case degrades to the per-instance set with a log line (the token holder
+// is the access-key holder, who can simply ask Nexus again).
+const TRANSPORT_ERROR =
+  /ECONNREFUSED|ECONNRESET|ETIMEDOUT|EHOSTUNREACH|ENETUNREACH|ENOTFOUND|EAI_AGAIN|timeout exceeded when trying to connect|Connection terminated|connect ECONN/i;
+const unreachable = (err) =>
+  TRANSPORT_ERROR.test(`${err?.code || ""} ${err?.message || ""}`);
+
+let approvalUseStore = null;
+export function setApprovalUseStore(store) {
+  approvalUseStore = store || null; // tests
+}
+
 async function claimApprovalUse(jti) {
+  if (approvalUseStore) {
+    try {
+      if (!approvalUseStore.enabled()) return "unavailable";
+      const outcome = await approvalUseStore.claim(String(jti));
+      return outcome === "reused" ? "reused" : "claimed";
+    } catch (err) {
+      console.warn(`[approvals] durable single-use refused: ${err?.message || err}`);
+      // an injected store is authoritative: it said no
+      return "unrecorded";
+    }
+  }
   let db;
   try {
     db = await import("./db.mjs");
@@ -1821,7 +1848,7 @@ async function claimApprovalUse(jti) {
     return rows.length ? "claimed" : "reused";
   } catch (err) {
     console.warn(`[approvals] durable single-use unavailable: ${err?.message || err}`);
-    return "unavailable";
+    return unreachable(err) ? "unavailable" : "unrecorded";
   }
 }
 
@@ -2018,8 +2045,15 @@ async function consumeTokenApproval(token, decision) {
     const r = bad(ALREADY);
     if (r) return r;
   }
-  if ((await claimApprovalUse(intent.jti)) === "reused") {
+  const claim = await claimApprovalUse(intent.jti);
+  if (claim === "reused") {
     const r = bad(ALREADY);
+    if (r) return r;
+  }
+  if (claim === "unrecorded" && decision !== "reject") {
+    const r = bad(
+      "Nexus could not record this confirmation, so the action did not run. Nothing was changed — try again in a moment.",
+    );
     if (r) return r;
   }
   markApprovalUsed(intent.jti); // single-use, even if execution fails

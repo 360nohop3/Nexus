@@ -58,11 +58,16 @@ test("failed logins are rate limited before the 401", () => {
   assert.equal(locked.statusCode, 429);
   assert.equal(locked.headers["retry-after"], "60");
   assert.match(locked.body.error, /Too many wrong passwords/);
-  // The right password is not queued behind the limiter: it is checked first,
-  // and presenting it clears the window for that address.
+  // The lockout is checked before the password is compared, so a guess cannot
+  // be tested cheaply while the address is held — even a correct one waits.
   const good = response();
-  assert.equal(allowed(request(key), good), true);
-  assert.equal(response().statusCode, 200);
+  assert.equal(allowed(request(key), good), false);
+  assert.equal(good.statusCode, 429);
+  assert.match(good.body.error, /Too many wrong passwords/);
+  // and nothing about that attempt extended or cleared the window
+  const stillLocked = response();
+  assert.equal(allowed(request("wrong"), stillLocked), false);
+  assert.equal(stillLocked.statusCode, 429);
 
   // A different client address is unaffected.
   const other = response();

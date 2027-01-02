@@ -63,8 +63,8 @@ test("a supporting browser keeps the button", () => {
   assert.equal(mic.hidden, false);
 });
 
-async function closeVoiceWith({ said = "", interim = "", error = "" } = {}) {
-  const input = { value: "" };
+async function closeVoiceWith({ said = "", interim = "", error = "", draft = "" } = {}) {
+  const input = { value: draft };
   const grown = [];
   const toasts = [];
   const deps = {
@@ -117,4 +117,17 @@ test("a refused microphone says so and types nothing", async () => {
   });
   assert.equal(input.value, "");
   assert.deepEqual(toasts, ["Microphone permission was refused."]);
+});
+
+test("dictation is added to the draft, not poured over it", async () => {
+  const { input } = await closeVoiceWith({
+    said: "and check the logs",
+    draft: "Summarise this week",
+  });
+  assert.equal(input.value, "Summarise this week and check the logs");
+});
+
+test("a draft ending in a newline keeps the transcript on its own line", async () => {
+  const { input } = await closeVoiceWith({ said: "second line", draft: "first line\n" });
+  assert.equal(input.value, "first line\nsecond line");
 });

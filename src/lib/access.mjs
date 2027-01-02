@@ -76,19 +76,21 @@ export function allowed(req, res) {
       "Basic " + Buffer.from("nexus:" + key).toString("base64"),
     );
   const ip = clientIP(req);
-  if (
-    supplied.length === expected.length &&
-    timingSafeEqual(supplied, expected)
-  ) {
-    failures.delete(ip); // a good password clears the window
-    return true;
-  }
+  // The lockout comes first: while an address is held, nothing about the
+  // password is compared or learned, so a guess cannot be tested cheaply.
   if (failureCount(ip) >= FAIL_LIMIT) {
     res.setHeader("Retry-After", String(FAIL_WINDOW_MS / 1000));
     res.status(429).json({
       error: "Too many wrong passwords. Wait a minute before trying again.",
     });
     return false;
+  }
+  if (
+    supplied.length === expected.length &&
+    timingSafeEqual(supplied, expected)
+  ) {
+    failures.delete(ip); // a good password clears the window
+    return true;
   }
   res.setHeader("WWW-Authenticate", 'Basic realm="NEXUS"');
   noteFailure(ip);

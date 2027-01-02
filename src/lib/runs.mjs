@@ -49,12 +49,15 @@ function makeSqlStore() {
   const run = (text, params) =>
     dbQuery(text, params).then((result) => result.rows);
   return {
+    // The conflict branch deliberately leaves `aborted` alone: a cancel that
+    // another instance wrote must survive this instance creating or retrying
+    // the row.
     create: (id) =>
       run(
         `INSERT INTO nexus_runs (id, status, text, seq, aborted, artifacts, awaiting)
          VALUES ($1, 'running', '', 0, false, '[]'::jsonb, NULL)
          ON CONFLICT (id) DO UPDATE SET status = 'running', text = '',
-           usage = NULL, error = NULL, aborted = false, awaiting = NULL,
+           usage = NULL, error = NULL, awaiting = NULL,
            artifacts = '[]'::jsonb, seq = 0, ended_at = NULL,
            updated_at = now(), created_at = now()`,
         [id],
@@ -72,10 +75,14 @@ function makeSqlStore() {
             ],
           )
         : Promise.resolve(),
+    // aborted is OR-ed with the stored value: the instance streaming the turn
+    // holds false locally and would otherwise clear a cancel set elsewhere.
     saveRun: (state) =>
       run(
         `UPDATE nexus_runs SET seq = $2, status = $3, text = $4,
-           usage = $5::jsonb, error = $6, aborted = $7, awaiting = $8::jsonb,
+           usage = $5::jsonb, error = $6,
+           aborted = nexus_runs.aborted OR $7,
+           awaiting = $8::jsonb,
            artifacts = $9::jsonb, ended_at = $10, updated_at = now()
          WHERE id = $1`,
         [
@@ -128,6 +135,25 @@ function makeSqlStore() {
       run(`UPDATE nexus_runs SET aborted = true, updated_at = now() WHERE id = $1`, [
         id,
       ]),
+    // Events first: they carry no lifetime of their own, so they must go with
+    // the run they belong to or they would accumulate forever.
+    prune: async (cutoffMs) => {
+      const at = new Date(Number(cutoffMs) || Date.now()).toISOString();
+      const events = await run(
+        `DELETE FROM nexus_run_events WHERE run_id IN (
+           SELECT id FROM nexus_runs
+            WHERE COALESCE(ended_at, updated_at) < $1::timestamptz)
+         RETURNING run_id`,
+        [at],
+      );
+      const rows = await run(
+        `DELETE FROM nexus_runs
+          WHERE COALESCE(ended_at, updated_at) < $1::timestamptz
+         RETURNING id`,
+        [at],
+      );
+      return events.length + rows.length;
+    },
   };
 }
 
@@ -166,7 +192,23 @@ export function createRun(id) {
   };
   store.set(id, run);
   persist(run);
+  sweepShared();
   return run;
+}
+
+/* Expired runs must leave the database too, or every run ever streamed would
+   sit in it for good. One sweep a minute is plenty; it rides on createRun so no
+   timer is needed. */
+let lastSharedSweep = 0;
+const SWEEP_SHARED_MS = 60 * 1000;
+function sweepShared(now = Date.now()) {
+  const adapter = sharedStore();
+  if (!adapter || typeof adapter.prune !== "function") return;
+  if (now - lastSharedSweep < SWEEP_SHARED_MS) return;
+  lastSharedSweep = now;
+  Promise.resolve()
+    .then(() => adapter.prune(now - RUN_TTL_MS))
+    .catch(() => {});
 }
 
 /* One timer per run, at most one write every 250 ms: deltas arrive far faster
@@ -174,6 +216,10 @@ export function createRun(id) {
 const PERSIST_MS = 250;
 function persist(run) {
   if (!sharedStore()) return;
+  if (run.flushing) {
+    run.flushAgain = true;
+    return;
+  }
   if (run.persistTimer) return;
   run.persistTimer = setTimeout(() => {
     run.persistTimer = null;
@@ -182,9 +228,31 @@ function persist(run) {
   if (typeof run.persistTimer?.unref === "function") run.persistTimer.unref();
 }
 
+/* One flush per run at a time. Two overlapping passes could hand the same
+   events to the store twice and, worse, land an older snapshot after a newer
+   one — the row would then show less text than the run had produced. A pass
+   that arrives while another is running just asks for one more pass at the
+   end, which drains everything pushed in the meantime. */
 async function flush(run) {
+  if (run.flushing) {
+    run.flushAgain = true;
+    return;
+  }
   const adapter = sharedStore();
   if (!adapter) return;
+  run.flushing = true;
+  try {
+    await writeRun(run, adapter);
+  } finally {
+    run.flushing = false;
+  }
+  if (run.flushAgain) {
+    run.flushAgain = false;
+    await flush(run);
+  }
+}
+
+async function writeRun(run, adapter) {
   const queued = run.pendingEvents || (run.pendingEvents = []);
   const batch = queued.slice(0);
   try {
@@ -192,15 +260,25 @@ async function flush(run) {
       await adapter.create(run.id);
       run.persisted = true;
     }
+    // A cancel may have been written by another instance; the instance that is
+    // actually generating has to notice it, because only it can stop the turn.
+    if (typeof adapter.read === "function") {
+      const row = await adapter.read(run.id);
+      if (row?.aborted && !run.aborted) {
+        run.aborted = true;
+        wake(run);
+      }
+    }
     if (batch.length) await adapter.appendEvents(run.id, batch);
     await adapter.saveRun(snapshotState(run));
     // only the rows this pass wrote leave the queue; anything pushed during the
     // await is still here for the next one
     queued.splice(0, batch.length);
   } catch {
-    // a shared-store failure must not take the live turn down with it; the row
-    // is re-created and the same events are retried with a growing pause
-    run.persisted = false;
+    // A shared-store failure must not take the live turn down with it; the same
+    // events are retried with a growing pause. `persisted` is only ever set
+    // after a successful create, so a failed create retries on its own and a
+    // failed write later does not re-create the row (which would clear it).
     run.persistTries = (run.persistTries || 0) + 1;
     if (run.persistTries <= 10 && !run.persistTimer) {
       const wait = Math.min(PERSIST_MS * 2 ** run.persistTries, 5000);
@@ -302,9 +380,10 @@ export function pushRunEvent(run, event) {
 
 /* Applying an event is separated from assigning its sequence number so a run
    resynced from shared storage lands with the sequence it was written under. */
-function applyEvent(run, seq, event, applyText = true) {
+function applyEvent(run, seq, event, { text = true, artifacts = true } = {}) {
   if (!event || typeof event !== "object") return;
-  if (applyText && typeof event.delta === "string") run.text += event.delta;
+  if (text && typeof event.delta === "string") run.text += event.delta;
+  if (!artifacts && event.artifact) return;
   if (event.artifact && typeof event.artifact === "object") {
     // Artifacts ride the snapshot, not the event stream: the shell
     // merges streamed events into its persisted run state, and base64
@@ -338,6 +417,25 @@ function applyEvent(run, seq, event, applyText = true) {
   if (run.events.length > MAX_EVENTS)
     run.events.splice(0, run.events.length - MAX_EVENTS);
   wake(run);
+}
+
+/* Artifacts arrive twice on purpose: once inside the row snapshot and once as
+   an event. Whichever list is already here wins, and the difference is merged
+   by sequence number so a file is never counted twice. */
+function mergeArtifacts(run, incoming) {
+  if (!Array.isArray(incoming) || !incoming.length) return;
+  const seen = new Set(run.artifacts.map((a) => a.seq));
+  let added = false;
+  for (const artifact of incoming) {
+    if (!artifact || seen.has(artifact.seq)) continue;
+    run.artifacts.push({ ...artifact });
+    seen.add(artifact.seq);
+    added = true;
+  }
+  if (!added) return;
+  run.artifacts.sort((a, b) => (a.seq || 0) - (b.seq || 0));
+  if (run.artifacts.length > MAX_ARTIFACTS)
+    run.artifacts.splice(0, run.artifacts.length - MAX_ARTIFACTS);
 }
 
 /* ── reads across instances ─────────────────────────────────────────── */
@@ -378,8 +476,11 @@ export async function loadRun(id) {
   const run = hydrate(row);
   try {
     const rows = await adapter.events(id, 0);
-    // the row already carries the text those deltas produced
-    for (const { seq, event } of rows) applyEvent(run, seq, event, false);
+    // The row already carries the text those deltas produced and the artifacts
+    // those artifact events announced; replay only what is missing from it.
+    for (const { seq, event } of rows)
+      applyEvent(run, seq, event, { text: false, artifacts: false });
+    mergeArtifacts(run, row.artifacts);
   } catch {
     // events are optional here; the snapshot above is already usable
   }
@@ -394,11 +495,13 @@ async function resync(run) {
   try {
     const rows = await adapter.events(run.id, run.seq);
     for (const { seq, event } of rows) {
-      applyEvent(run, seq, event);
+      // artifacts come from the row below, exactly once
+      applyEvent(run, seq, event, { artifacts: false });
       if (seq > run.seq) run.seq = seq;
     }
     const row = await adapter.read(run.id);
     if (!row) return;
+    mergeArtifacts(run, row.artifacts);
     if (row.text && row.text.length > run.text.length) run.text = row.text;
     if (row.status && row.status !== "running" && run.status === "running") {
       run.status = row.status;

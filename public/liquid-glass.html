@@ -1644,7 +1644,14 @@ async function closeVoice(keep=true){
   await spring(voice._get(),0,v=>{if(id===voiceRun)voice._set(v)},{k:220,d:26});
   if(id!==voiceRun)return;
   updaters.delete(voiceTick);voiceDrops.forEach(d=>drops.delete(d));voice.style.display='none';app.classList.remove('dim');
-  if(keep&&heard){ input.value=heard; grow(); }
+  /* Dictation adds to what is already typed: replacing the draft would throw
+     away a half-written message for anyone who reached for the mic mid-sentence. */
+  if(keep&&heard){
+    const draft=String(input.value||'').replace(/\s+$/,'');
+    const join=/\n$/.test(String(input.value||''))?'\n':' ';
+    input.value=draft?draft+join+heard:heard;
+    grow();
+  }
   else if(keep&&lastSpeechError){ toast(lastSpeechError,'var(--amber)'); }
   const c=centre($('#bMic'));ripple(c.x,c.y,.9);
 }
