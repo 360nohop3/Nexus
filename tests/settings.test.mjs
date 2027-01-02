@@ -13,7 +13,12 @@ test("socket by default, only explicit proxies trusted", () => {
   delete process.env.NEXUS_TRUST_PROXY;
   assert.equal(clientIP(req), "127.0.0.1");
   process.env.NEXUS_TRUST_PROXY = "1";
-  assert.equal(clientIP(req), "1.2.3.4");
+  // The trusted proxy appends the address it saw, so only the rightmost entry
+  // is its evidence; everything left of it came from the caller and can be
+  // forged. This assertion used to expect the first value — the bug.
+  assert.equal(clientIP(req), "5.6.7.8");
+  req.headers["x-forwarded-for"] = "9.9.9.9, 5.6.7.8";
+  assert.equal(clientIP(req), "5.6.7.8", "a spoofed left entry changes nothing");
   process.env.VERCEL = "1";
   assert.equal(clientIP(req), "::1");
   delete req.headers["x-vercel-forwarded-for"];

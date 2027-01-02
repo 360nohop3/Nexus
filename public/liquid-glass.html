@@ -48,7 +48,6 @@ svg.i{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.7;stro
 .logo{width:14px;height:14px;border-radius:50% 50% 50% 2px;transform:rotate(-45deg);background:conic-gradient(from 90deg,var(--cyan),var(--violet),var(--coral),var(--amber),var(--cyan));flex:none}
 .spacer{flex:1;pointer-events:none!important}
 .cluster{display:flex;border-radius:23px;padding:2px;flex:none}
-.cluster .demo{width:auto;border-radius:21px;padding:0 13px;font-weight:650;font-size:13px}
 .ib[aria-pressed="true"]{background:var(--fg);color:#0a0d20}
 body[data-theme="day"] .ib[aria-pressed="true"]{color:#fff}
 @media(max-width:370px){.title b{display:none}.title{padding:0 14px}.top{gap:6px;padding-left:8px;padding-right:8px}}
@@ -328,7 +327,6 @@ body[data-theme="day"]{--shadow:none}
 #bLens,.hint{display:none!important}
 .logo{background:var(--fg);border-radius:4px;width:11px;height:11px;transform:rotate(45deg)}
 .title b{font-weight:600;letter-spacing:0}
-.cluster .demo{font-weight:500}
 .eyebrow,.note,#vtext{font-style:normal}
 .eyebrow{font-size:15px}
 .note{font-size:14px}
@@ -359,7 +357,6 @@ body.nogl[data-theme="day"].amoled{background-image:linear-gradient(#e6e6e6 1px,
 body[data-theme="day"] #home .qa{background:#fff}
 #home .qa span{font-size:13.5px;font-weight:450}
 #home .qa svg{width:16px;height:16px}
-.cluster .demo{font-size:12px;color:var(--fg2)}
 body:not(.chat) #bMode{display:none}
 #tp{position:fixed;z-index:8;display:none;width:176px;height:104px;border-radius:24px;overflow:hidden;box-shadow:inset 0 0 0 1px var(--line),0 12px 32px rgba(0,0,0,.28)}
 #tp button{display:flex;align-items:center;gap:10px;width:164px;height:44px;margin:6px 6px 0;padding:0 12px;border-radius:18px;font-size:14px;font-weight:500;opacity:0;transform:translateY(-8px);transition:opacity .15s,transform .3s var(--sp)}
@@ -371,7 +368,7 @@ body:not(.chat) #bMode{display:none}
 #tp em{margin-left:auto;font-style:normal;opacity:0}
 #tp [aria-checked="true"]{background:var(--soft)}
 #tp [aria-checked="true"] em{opacity:1}
-#bHome,#bDemo{display:none}
+#bHome{display:none}
 body.nogl.amoled{animation:none}
 </style>
 <style>
@@ -504,7 +501,6 @@ button:focus-visible{outline:2px solid var(--fg2);outline-offset:2px}
     <div class="cluster boot" data-r="23" data-t=".22">
       <button class="ib" id="bLens" aria-label="Lens test" aria-pressed="false" title="Lens test"><svg class="i"><use href="#i-grid"/></svg></button>
       <button class="ib" id="bTheme" aria-label="Switch theme" title="Black / White"><svg class="i"><use href="#i-sun"/></svg></button>
-      <button class="ib demo" id="bDemo">Demo</button>
     </div>
   </header>
 
@@ -1265,19 +1261,6 @@ const ONLINE_STEP=/web search|search|fetch|url|read|download|upload|github|verce
 const stepHead=label=>ONLINE_STEP.test(String(label))
   ? '<span class="sigcap" aria-hidden="true"><i></i><i></i><i></i></span>'
   : '<span class="bead"><i></i></span>';
-async function tools(box,steps,ep){
-  const node=el(`<div class="tools rise">${steps.map(s=>`<div class="step">${stepHead(s)}<span>${s}</span><small>queued</small></div>`).join('')}</div>`);
-  box.append(node);
-  const list=$$('.step',node);
-  for(let i=0;i<list.length;i++){
-    const s=list[i],bead=$('.bead',s);
-    s.classList.add('on');$('small',s).textContent='working';
-    if(i){const dy=list[i-1].offsetTop-s.offsetTop;spring(dy,0,(y,v)=>{const k=clamp(Math.abs(v)/600,0,.5);bead.style.transform=`translateY(${y}px) scale(${1-k*.4},${1+k})`},{k:150,d:15})}
-    await pause(850+Math.random()*500,ep);
-    s.classList.replace('on','done');$('small',s).textContent=(0.3+Math.random()*1.4).toFixed(1)+' s';
-    spring(0,0,v=>bead.style.scale=1+v*.3,{k:500,d:10,v:14});
-  }
-}
 /* Honest waiting state. The old version drew a water tank filling with bubbles
    and a percentage it made up — it showed up on every slow reply and kept
    "filling" even after the words had started. Now: a hairline that travels, the
@@ -1323,183 +1306,17 @@ async function stream(box,text,ep,tag='p'){
 }
 function note(box,t){box.append(el(`<div class="note rise">${t}</div>`))}
 
-const CODE=`<span class="c">// retry the signup call instead of dropping it</span>
-<span class="k">export async function</span> <span class="f">createAccount</span>(form) {
-  <span class="k">for</span> (<span class="k">let</span> i = <span class="n">0</span>; i !== <span class="n">3</span>; i++) {
-    <span class="k">const</span> res = <span class="k">await</span> <span class="f">post</span>(<span class="s">'/api/signup'</span>, form);
-    <span class="k">if</span> (res.ok) <span class="k">return</span> res.<span class="f">json</span>();
-    <span class="k">await</span> <span class="f">sleep</span>(<span class="n">250</span> * <span class="n">2</span> ** i);
-  }
-  <span class="k">throw new</span> <span class="f">Error</span>(<span class="s">'signup_unavailable'</span>);
-}`;
-function codeBlock(box){box.append(el(`<div class="code rise"><header><span>lib/signup.ts</span><button class="mini" data-copy="code"><svg class="i" style="width:14px;height:14px"><use href="#i-copy"/></svg>Copy</button></header><pre><code>${CODE}</code></pre></div>`))}
-function table(box){
-  const rows=[['Mon','4,812','612','12.7','up'],['Tue','4,690','598','12.8','up'],['Wed','4,903','371','7.6','dn'],['Thu','5,010','356','7.1','dn'],['Fri','4,755','388','8.2','dn']];
-  box.append(el(`<div class="tbl rise"><table><thead><tr><th>Day</th><th>Visits</th><th>Signups</th><th>Rate</th></tr></thead><tbody>${rows.map(r=>`<tr><td>${r[0]}</td><td>${r[1]}</td><td>${r[2]}</td><td class="${r[4]}">${r[4]==='up'?'▲':'▼'} ${r[3]}%</td></tr>`).join('')}</tbody></table></div>`));
-}
 function files(box,list){box.append(el(`<div class="chips rise">${list.map(f=>chip(f)).join('')}</div>`))}
 function actions(box){box.append(el(`<div class="actions rise"><button class="ib" data-act="copy" aria-label="Copy reply"><svg class="i"><use href="#i-copy"/></svg></button><button class="ib" data-act="retry" aria-label="Try again"><svg class="i"><use href="#i-retry"/></svg></button><button class="ib" data-act="like" aria-label="Like" aria-pressed="false"><svg class="i"><use href="#i-heart"/></svg></button></div>`))}
 
-function approval(box,ep,auto){
-  const node=el(`<div class="approve rise"><h4>Allow commit?</h4><div class="files">main ← fix/signup-retry<br>lib/signup.ts <span class="up">+9</span> <span class="dn">−2</span><br>“Retry signup on transient 503s”</div><div class="row"><button class="btn" data-no>Not yet</button><button class="btn go" data-yes>Allow commit</button></div></div>`);
-  box.append(node);
-  return new Promise((res,rej)=>{
-    let done=false;
-    const finish=ok=>{
-      if(done)return;done=true;
-      if(ep!==epoch)return rej(CANCEL);
-      const row=$('.row',node);
-      row.innerHTML=`<div class="status rise">${ok?'Committed as <b>a41f9c2</b>. Deploying preview.':'Held back. Nothing was changed.'}</div>`;
-      if(ok)success('Commit pushed to GitHub',node);else toast('Commit not made','var(--amber)');
-      res(ok);
-    };
-    $('[data-yes]',node).onclick=()=>finish(true);
-    $('[data-no]',node).onclick=()=>finish(false);
-    if(auto)setTimeout(()=>{if(done||ep!==epoch)return;const y=$('[data-yes]',node);spring(0,0,v=>y.style.scale=1-v*.08,{k:400,d:10,v:14});setTimeout(()=>finish(true),350)},2400);
-  });
-}
-
-/* procedural artwork used as the generated result */
-function paint(x,w,h,seed){
-  const hue=[0,35,-55,150][seed%4];
-  const c=(hu,s,l,a=1)=>`hsla(${(hu+hue+360)%360},${s}%,${l}%,${a})`;
-  let g=x.createLinearGradient(0,0,0,h);g.addColorStop(0,c(232,60,13));g.addColorStop(.45,c(265,55,38));g.addColorStop(.68,c(352,88,66));g.addColorStop(.82,c(36,100,68));
-  x.fillStyle=g;x.fillRect(0,0,w,h);
-  for(let i=0;i<90;i++){x.fillStyle=`rgba(255,255,255,${.2+(i%7)/10})`;x.fillRect((i*137.5)%w,(i*71.3)%(h*.38),1.5,1.5)}
-  g=x.createRadialGradient(w*.64,h*.6,0,w*.64,h*.6,h*.3);g.addColorStop(0,c(45,100,88));g.addColorStop(.35,c(35,100,70,.8));g.addColorStop(1,c(10,100,60,0));
-  x.fillStyle=g;x.fillRect(0,0,w,h);
-  [[.66,c(285,38,33),18,.011],[.74,c(255,44,23),26,.008],[.84,c(232,52,12),20,.014]].forEach(([y,col,a,f],n)=>{
-    x.fillStyle=col;x.beginPath();x.moveTo(0,h);
-    for(let i=0;i<=w;i+=4)x.lineTo(i,h*y+Math.sin(i*f+n*2+seed)*a+Math.sin(i*f*2.7+n)*a*.4);
-    x.lineTo(w,h);x.fill();
-  });
-  for(let i=0;i<14;i++){x.fillStyle=c(38,100,72,.55-i*.03);x.fillRect(w*.64-60+Math.sin(i*2.2)*22+i*2,h*.86+i*6,120-i*6,2)}
-  // a floating glass drop with an inverted view
-  const ox=w*.34,oy=h*.45,r=h*.17;
-  x.save();x.beginPath();x.arc(ox,oy,r,0,7);x.clip();
-  x.translate(ox,oy);x.scale(-1.35,-1.35);x.drawImage(x.canvas,ox-r,oy,r*2,r*2,-r,-r,r*2,r*2);x.restore();
-  g=x.createRadialGradient(ox,oy,r*.6,ox,oy,r);g.addColorStop(0,'rgba(255,255,255,0)');g.addColorStop(1,'rgba(200,235,255,.45)');
-  x.fillStyle=g;x.beginPath();x.arc(ox,oy,r,0,7);x.fill();
-  x.strokeStyle='rgba(255,255,255,.9)';x.lineWidth=2;x.beginPath();x.arc(ox,oy,r,0,7);x.stroke();
-  x.lineWidth=7;x.lineCap='round';x.beginPath();x.arc(ox,oy,r*.78,3.5,4.4);x.stroke();
-}
-async function imageGen(box,ep){
-  const node=el(`<div class="imgcard rise"><div class="frame"><canvas width="640" height="480" role="img" aria-label="Generated artwork: a glass drop floating over dusk hills"></canvas><canvas width="160" height="120"></canvas></div><div class="cap"><span>Generating image…</span></div></div>`);
-  box.append(node);
-  const [art,veil]=$$('canvas',node),v=veil.getContext('2d'),a=art.getContext('2d');
-  let seed=Math.floor(Math.random()*4);
-  const swirl=t=>{
-    v.globalCompositeOperation='source-over';v.fillStyle='#0d1030';v.fillRect(0,0,160,120);
-    v.globalCompositeOperation='lighter';
-    ['79,227,255','255,111,125','155,123,255','255,189,74','79,227,255','155,123,255'].forEach((c,i)=>{
-      const ang=t*(1.1+i*.17)+i*1.05,rad=18+26*Math.sin(t*.7+i);
-      const x=80+Math.cos(ang)*rad*1.3,y=60+Math.sin(ang)*rad;
-      const g=v.createRadialGradient(x,y,0,x,y,46);g.addColorStop(0,`rgba(${c},.85)`);g.addColorStop(1,`rgba(${c},0)`);
-      v.fillStyle=g;v.fillRect(0,0,160,120);
-    });
-  };
-  async function generate(){
-    let t=0;veil.style.cssText='';const tick=dt=>{t+=calm?dt*.2:dt;swirl(t)};tick.temp=true;tick(0);updaters.add(tick);
-    $('.cap',node).innerHTML='<span>Generating image…</span>';
-    try{
-      await pause(600,ep);paint(a,640,480,seed);
-      await pause(2400,ep);
-      await spring(0,1,p=>{const m=`radial-gradient(circle at 50% 50%,transparent ${p*108-8}%,#000 ${p*108}%)`;veil.style.webkitMaskImage=veil.style.maskImage=m},{k:22,d:9});
-      veil.style.opacity=0;veil.style.pointerEvents='none';
-    }finally{updaters.delete(tick)}
-    $('.cap',node).innerHTML=`<span>Glass drop at dusk</span><span style="display:flex;gap:6px"><button class="mini" data-remix>Remix</button><button class="mini" data-save>Save</button></span>`;
-    $('[data-remix]',node).onclick=()=>run(async()=>{seed++;await generate()});
-    $('[data-save]',node).onclick=e=>success('Saved to Files (demo)',e.currentTarget);
-  }
-  await generate();
-}
-
-/* ───────── scripted conversations ───────── */
+/* The live chat module fills this in further down; nothing else may answer. */
+let converse=null;
 const PROMPTS={
   research:'Research how teams cut signup drop-off this year.',
   data:'Why did signups dip last week?',
   code:'Write a retry for our signup call and commit it.',
   doc:'Create a one-page launch brief for the signup fix.'
 };
-const SCRIPTS={
-  async research(box,ep){
-    note(box,'I should weigh recent case studies over opinion pieces.');
-    await tools(box,['Searching the web','Reading 14 sources','Cross-checking claims'],ep);
-    await stream(box,'Three patterns keep coming up',ep,'h3');
-    await stream(box,'The strongest results came from *fewer *fields at the first step, then *social *sign-in, then saving progress when the network fails. Teams that fixed silent errors recovered the most, because those users had already decided to join.',ep);
-    files(box,['signup-research.pdf','sources.md']);
-  },
-  async data(box,ep){
-    note(box,'The drop starts on a Wednesday. That smells like a deploy, not seasonality.');
-    await tools(box,['Reading signups.csv','Querying the database','Matching against deploys'],ep);
-    await stream(box,'Visits held steady, but conversion *fell *by *five *points starting Wednesday, right after release 2.14.',ep);
-    table(box);
-    await stream(box,'About 1 in 9 signup requests returned a 503 and the form never retried. That explains most of the gap.',ep);
-    files(box,['signups.csv','funnel-chart.png']);
-  },
-  async code(box,ep,auto){
-    note(box,'Retry only transient failures, and back off so we don’t pile on.');
-    await tools(box,['Opening lib/signup.ts','Running 42 tests'],ep);
-    await stream(box,'Here is a small change with exponential backoff. All 42 tests pass.',ep);
-    codeBlock(box);
-    const ok=await approval(box,ep,auto);
-    if(ok){await tools(box,['Pushing to GitHub','Vercel preview build'],ep);await stream(box,'Preview is live. Signups are going through again.',ep)}
-    else await stream(box,'No problem. The diff stays here until you are ready.',ep);
-  },
-  async doc(box,ep){
-    note(box,'One page, plain words, one picture.');
-    await tools(box,['Gathering context','Drafting the brief'],ep);
-    await stream(box,'Signup that never lets go',ep,'h3');
-    await stream(box,'When the network stumbles, we now retry quietly and keep every field filled. We expect to win back roughly 230 signups a day. Here is a cover image for it.',ep);
-    await imageGen(box,ep);
-    files(box,['launch-brief.pdf','cover.png']);
-  },
-  async generic(box,ep){
-    note(box,'A short, honest answer will serve best here.');
-    await stream(box,'This is a visual prototype, so my reply is scripted. In the real workspace I would read your files and connected tools, then answer with sources, tables or code as needed.',ep);
-    await stream(box,'Try *Demo to trigger any state, or tap a quick action from home.',ep);
-  }
-};
-const pick=t=>/research|find|search/i.test(t)?'research':/data|why|signup.*dip|analy|chart/i.test(t)?'data':/code|commit|retry|bug/i.test(t)?'code':/doc|brief|image|visual|draw|create/i.test(t)?'doc':'generic';
-
-async function converse(text,kind,{auto=false}={}){
-  const ep=epoch;
-  const list=$$('#tray [data-file]').map(c=>c.dataset.file);$('#tray').innerHTML='';input.value='';grow();
-  await sendBubble(text,list);
-  if(ep!==epoch)throw CANCEL;
-  await pause(350,ep);
-  const box=aiCard();
-  const mode=$('#bMode span').textContent;
-  await thinking(box,mode==='Instant'?900:mode==='Deep'?4600:2600,ep);
-  await SCRIPTS[kind||pick(text)](box,ep,auto);
-  actions(box);
-}
-
-async function typeIn(text,ep){
-  input.value='';
-  for(const ch of text){input.value+=ch;grow();input.scrollTop=1e4;await pause(calm?0:22,ep)}
-}
-async function autoplay(){
-  closeSheet();toHome();const ep=epoch;
-  await pause(1200,ep);
-  await typeIn('Why did signups dip last week? Check our data.',ep);
-  await attach('signups.csv');if(ep!==epoch)throw CANCEL;
-  await pause(500,ep);
-  await converse(input.value,'data');
-  await pause(900,ep);
-  await typeIn('Fix it and commit the change.',ep);await pause(300,ep);
-  const text=input.value;input.value='';grow();
-  await sendBubble(text,[]);
-  let box=aiCard();
-  await thinking(box,1800,ep);
-  await buffering(box,ep,2400);
-  await SCRIPTS.code(box,ep,true);actions(box);
-  await pause(1200,ep);
-  await typeIn('Now make a launch brief with a cover image.',ep);await pause(300,ep);
-  await converse(input.value,'doc');
-  success('Auto-play complete',composer);
-}
-
 composer.addEventListener('submit',e=>{
   e.preventDefault();
   if(window.pgCommitEdit) window.pgCommitEdit();
@@ -1507,9 +1324,20 @@ composer.addEventListener('submit',e=>{
   const text=input.value.trim()||($('#tray').children.length?'Take a look at this.':'');
   if(!text){ spring(0,0,x=>composer.style.translate=x+'px 0',{k:700,d:14,v:260});input.focus();toast('Type a message first','var(--amber)');return }
   input.blur();
-  run(()=>converse(text));
+  // Only the live chat module can answer. If it is not loaded there is nothing
+  // honest to say but so — the scripted fallback this replaced invented replies.
+  if(typeof converse==='function') run(()=>converse(text));
+  else toast('Chat is not ready yet — reload the page.','var(--amber)');
 });
-$$('.qa').forEach(b=>b.onclick=()=>run(()=>converse(PROMPTS[b.dataset.q],b.dataset.q)));
+/* A chip fills the composer with its prompt and sends it for real. It used to
+   play a scripted answer, which read as a working assistant that had not
+   actually done anything. */
+$$('.qa').forEach(b=>b.onclick=()=>{
+  const q=PROMPTS[b.dataset.q]; if(!q)return;
+  input.value=q; grow(); input.focus();
+  if(composer.requestSubmit) composer.requestSubmit();
+  else composer.dispatchEvent(new Event('submit',{cancelable:true,bubbles:true}));
+});
 if($('#bEditCancel')) $('#bEditCancel').onclick=()=>window.pgCancelEdit&&window.pgCancelEdit();
 
 thread.addEventListener('click',e=>{
@@ -1522,7 +1350,7 @@ thread.addEventListener('click',e=>{
   else if(t.hasAttribute('data-regen')){e.preventDefault();if(window.pgRegenerate)window.pgRegenerate(t.closest('.user'))}
   else if(t.dataset.copy){navigator.clipboard?.writeText($('pre',t.closest('.code')).textContent).catch(()=>{});success('Code copied',t)}
   else if(t.dataset.act==='copy'){navigator.clipboard?.writeText(t.closest('.ai').innerText).catch(()=>{});success('Reply copied',t)}
-  else if(t.dataset.act==='retry'){const box=aiCard(),ep=epoch;run(async()=>{await thinking(box,1800,ep);await stream(box,'Another pass: the short version is that the signup form gave up too early. A quiet retry fixes it.',ep);actions(box)})}
+  else if(t.dataset.act==='retry'){e.preventDefault();if(window.pgRegenerate)window.pgRegenerate(t.closest('.user'))}
   else if(t.dataset.act==='like'){const on=t.getAttribute('aria-pressed')!=='true';t.setAttribute('aria-pressed',on);$('svg',t).style.fill=on?'var(--coral)':'none';$('svg',t).style.stroke=on?'var(--coral)':'';t.style.background='transparent';if(on){const c=centre(t);ripple(c.x,c.y,.6)}}
   else if(t.dataset.file){attach(t.dataset.file)}
 });
@@ -1534,7 +1362,6 @@ let sheetOpen=false,sheetState=null;
 const TARGETS={
   drawer:()=>({x:8,y:8,w:Math.min(350,W()-48),h:H()-16,r:32}),
   settings:()=>{const w=Math.min(440,W()-16),h=Math.min(580,H()-70);return{x:(W()-w)/2,y:W()>700?(H()-h)/2:H()-h-8,w,h,r:34}},
-  demo:()=>{const w=Math.min(320,W()-20),h=Math.min(560,H()-80);return{x:Math.max(10,Math.min(W()-w-10,(W()+980)/2-w-10)),y:66,w,h,r:30}},
   menu:(src,h)=>{const s=centre(src),w=Math.min(262,W()-20);return{x:clamp(s.x-w*.4,10,W()-w-10),y:Math.max(66,s.y-s.h/2-h-10),w,h,r:26}}
 };
 function renderSheet(src,target,p){
@@ -1605,35 +1432,13 @@ $('#bModel').onclick=e=>{const b=e.currentTarget;menu(b,'Model',[['Prism','Sharp
 $('#bAttach').onclick=e=>menu(e.currentTarget,'Add to message',[['signups.csv','From your workspace · 84 KB'],['launch-brief.pdf','Document · 2 pages'],['screenshot.png','Latest screenshot'],['signup.ts','From GitHub']],null,n=>attach(n));
 
 /* drawer: history, files, connectors */
-const HISTORY=[['Today',[['Signup dip investigation','data'],['Retry logic for checkout','code']]],['This week',[['Onboarding research','research'],['Q3 launch brief','doc']]]];
-const FILES=[['signups.csv','84 KB · edited 2 h ago'],['launch-brief.pdf','1.2 MB · yesterday'],['cover.png','640 × 480 · yesterday'],['signup.ts','From acme/web'],['research-notes.md','12 KB · Monday']];
-const CONN=[['GitHub','acme/web · 3 repos','M9 19c-4 1.5-4-2-6-2m12 5v-3.5c0-1 .1-1.400-.5-2 2.8-.3 5.5-1.400 5.500-6a4.600 4.600 0 00-1.300-3.200 4.200 4.200 0 00-.1-3.200s-1.100-.3-3.500 1.300a12 12 0 00-6.200 0C6.500 3.800 5.400 4.100 5.400 4.100a4.200 4.200 0 00-.1 3.200A4.600 4.600 0 004 10.500c0 4.600 2.700 5.700 5.500 6-.6.600-.6 1.200-.5 2V22',true],
-  ['Vercel','Deploys and previews','M12 4l9 16H3z',true],['Netlify','Static sites and forms','M12 2l10 10-10 10L2 12zM7 12h10M12 7v10',false],['Postgres database','Read-only analytics','M4 6c0-4 16-4 16 0s-16 4-16 0v12c0 4 16 4 16 0V6M4 12c0 4 16 4 16 0',false]];
-let tab=0;
 function drawerHTML(){
   return `<h2>Workspace</h2><div class="tabs" role="tablist"><i style="width:calc((100% - 16px)/3)"></i>${['History','Files','Connectors'].map((t,i)=>`<button role="tab" data-tab="${i}">${t}</button>`).join('')}</div><div id="pane"></div>
   <button class="item" data-new><svg class="i"><use href="#i-plus"/></svg><div><b>New conversation</b></div></button>
   <button class="item" data-settings><svg class="i"><use href="#i-gear"/></svg><div><b>Settings</b></div></button>`;
 }
-function pane(){
-  const ind=$('.tabs i',inner);ind.style.transform=`translateX(calc(${tab*100}% + ${tab*4}px))`;
-  $$('[data-tab]',inner).forEach((b,i)=>b.setAttribute('aria-selected',i===tab));
-  const p=$('#pane',inner);
-  if(tab===0){
-    p.innerHTML=HISTORY.map(([g,l])=>`<h5>${g}</h5>${l.map(([n,k])=>`<button class="item rise" data-h="${k}"><div><b>${n}</b><small>${PROMPTS[k]}</small></div></button>`).join('')}`).join('');
-    $$('[data-h]',p).forEach(b=>b.onclick=()=>{closeSheet();loadChat(b.dataset.h)});
-  }else if(tab===1){
-    p.innerHTML=`<h5>Tap a file to attach it</h5>`+FILES.map(([n,s])=>{const x=n.split('.').pop();return `<button class="item rise" data-f="${n}"><i class="ext ${x}">${x.toUpperCase()}</i><div><b>${n}</b><small>${s}</small></div></button>`}).join('');
-    $$('[data-f]',p).forEach(b=>b.onclick=async()=>{await closeSheet();attach(b.dataset.f)});
-  }else{
-    p.innerHTML=`<h5>Connectors</h5>`+CONN.map((c,i)=>`<div class="item rise"><svg class="i" viewBox="0 0 24 24"><path d="${c[2]}"/></svg><div><b>${c[0]}</b><small>${c[1]}</small></div><button class="mini" data-c="${i}" aria-pressed="${c[3]}">${c[3]?'✓ Linked':'Connect'}</button></div>`).join('');
-    $$('[data-c]',p).forEach(b=>b.onclick=async()=>{
-      const c=CONN[b.dataset.c];
-      if(c[3]){c[3]=false;b.textContent='Connect';toast(c[0]+' disconnected','var(--amber)');return}
-      b.textContent='Linking…';b.disabled=true;await wait(1100);c[3]=true;b.disabled=false;b.textContent='✓ Linked';success(c[0]+' connected',b);
-    });
-  }
-}
+/* the tabs are rendered by the live workspace sheet further down */
+let pane=()=>{};
 function openDrawer(t=tab){
   tab=t;
   openSheet($('#bMenu'),'drawer',drawerHTML(),()=>{
@@ -1642,16 +1447,6 @@ function openDrawer(t=tab){
     $('[data-settings]',inner).onclick=()=>openSettings($('#bMenu'));
     pane();
   });
-}
-function loadChat(kind){
-  epoch++;thread.innerHTML='';drops.clear();updaters.forEach(u=>{if(u.temp)updaters.delete(u)});toChat();
-  thread.append(el(`<div class="user rise" data-g="content" data-r="22" data-t=".32" data-k="8">${PROMPTS[kind]}</div>`));
-  const box=aiCard();
-  if(kind==='data'){box.append(el('<p>Conversion fell five points after release 2.14. A missing retry on 503s was the main cause.</p>'));table(box);files(box,['signups.csv'])}
-  if(kind==='code'){box.append(el('<p>Added exponential backoff to the signup call. All tests passed.</p>'));codeBlock(box)}
-  if(kind==='research'){box.append(el('<p>Fewer first-step fields, social sign-in and saved progress had the biggest effect in the sources reviewed.</p>'));files(box,['signup-research.pdf','sources.md'])}
-  if(kind==='doc'){box.append(el('<h3>Signup that never lets go</h3>'));box.append(el('<p>A quiet retry keeps every field filled when the network stumbles.</p>'));files(box,['launch-brief.pdf','cover.png'])}
-  actions(box);
 }
 $('#bMenu').onclick=()=>openDrawer();
 $('#bHome').onclick=()=>{if(body.classList.contains('chat'))toHome();else{headline();const c=centre($('#bHome'));ripple(c.x,c.y,.7)}};
@@ -1665,12 +1460,13 @@ function openSettings(src){
    <h5>Glass</h5>
    <label class="range">Refraction strength<input type="range" id="sBend" min="0" max="1.8" step=".05" value="${fxState.bend}"></label>
    <label class="range">Specular light<input type="range" id="sLight" min="0" max="1.8" step=".05" value="${fxState.light}"></label>
-   <h5>Workspace</h5>${sw('sAsk','Ask before committing','Show an approval card first',true)}
+   <h5>Workspace</h5>${sw('sAsk','Ask before committing','Always show the approval card, even for connectors set to auto-approve',pgAskFirst())}
    <button class="btn wide" id="sDone" style="margin-top:10px">Done</button>`,()=>{
     const toggle=(id,fn)=>{const b=$('#'+id,inner);b.onclick=()=>{const on=b.getAttribute('aria-checked')!=='true';b.setAttribute('aria-checked',on);fn(on,b)}};
     toggle('sDay',(on,b)=>setTheme(on?1:0,b));
     toggle('sCalm',on=>{calm=on;body.classList.toggle('calm',on)});
-    toggle('sAsk',on=>toast(on?'I will ask before committing':'Demo still asks, to keep you safe'));
+    toggle('sAsk',(on)=>{ pgSetAskFirst(on);
+      toast(on?'Every write waits for your click.':'Connectors set to auto-approve will run writes without asking.','var(--amber)'); });
     $('#sBend',inner).oninput=e=>fxState.bend=+e.target.value;
     $('#sLight',inner).oninput=e=>fxState.light=+e.target.value;
     $('#sDone',inner).onclick=closeSheet;
@@ -1764,10 +1560,21 @@ $('#bLens').onclick=()=>setLens(!body.classList.contains('lenson'));
 /* ───────── voice: the mic swells into a blob ───────── */
 const voice=$('#voice'),orb=$('#orb'),wave=$('#wave'),vtext=$('#vtext');
 let voiceOpen=false,voiceRun=0,voiceTick=null,voiceDrops=[];
-const HEARD='Summarise this week’s signups and tell me what changed.';
+/* Real dictation. This used to type out a fixed sentence ("Summarise this
+   week's signups…") and paste it into the composer, so the mic produced text
+   nobody had said. Where the browser has no speech recognition the button is
+   removed instead of pretending. */
+const SpeechRec=window.SpeechRecognition||window.webkitSpeechRecognition;
+let recognizer=null, saidFinal='', heardInterim='', lastSpeechError='';
+if(!SpeechRec){
+  const mic=$('#bMic');
+  if(mic){ mic.style.display='none'; mic.hidden=true; mic.setAttribute('aria-hidden','true'); }
+}
 async function openVoice(){
   if(voiceOpen)return;
+  if(!SpeechRec){ toast('This browser cannot transcribe speech. Type instead.','var(--amber)'); return; }
   closeSheet();voiceOpen=true;const id=++voiceRun;
+  saidFinal='';heardInterim='';lastSpeechError='';
   const from=centre($('#bMic'));let p=0,t=0;
   voice.style.display='block';app.classList.add('dim');vtext.textContent='Listening…';
   voiceDrops.forEach(d=>drops.delete(d));
@@ -1795,56 +1602,65 @@ async function openVoice(){
   voiceOpen=true;
   voice._set=v=>p=v;voice._get=()=>p;
   spring(0,1,v=>{if(id===voiceRun)p=v},{k:120,d:12});
-  await wait(1500);
-  const words=HEARD.split(' ');
-  for(let i=1;i<=words.length;i++){if(id!==voiceRun||!voiceOpen)return;vtext.textContent=words.slice(0,i).join(' ');await wait(230)}
+  const showTranscript=()=>{
+    const text=(saidFinal+' '+heardInterim).trim();
+    if(text)vtext.textContent=text;
+  };
+  try{
+    const rec=new SpeechRec();
+    recognizer=rec;
+    rec.lang=navigator.language||'en-US';
+    rec.interimResults=true;
+    rec.continuous=true;
+    rec.onresult=event=>{
+      if(id!==voiceRun)return;
+      for(let i=event.resultIndex;i<event.results.length;i++){
+        const result=event.results[i];
+        const piece=(result[0]&&result[0].transcript||'').trim();
+        if(!piece)continue;
+        if(result.isFinal){ saidFinal=(saidFinal+' '+piece).trim(); heardInterim=''; }
+        else heardInterim=piece;
+      }
+      showTranscript();
+    };
+    rec.onerror=event=>{
+      lastSpeechError=event&&event.error==='not-allowed'
+        ? 'Microphone permission was refused.'
+        : 'Speech recognition stopped.';
+    };
+    rec.onend=()=>{ if(voiceOpen&&id===voiceRun) closeVoice(true); };
+    rec.start();
+  }catch(error){
+    lastSpeechError='Speech recognition could not start.';
+  }
 }
 async function closeVoice(keep=true){
   if(!voiceOpen)return;
   voiceOpen=false;const id=++voiceRun;
-  const heard=vtext.textContent;
+  try{ recognizer&&recognizer.stop(); }catch{}
+  recognizer=null;
+  const heard=(saidFinal+' '+heardInterim).trim();
+  heardInterim='';
   await spring(voice._get(),0,v=>{if(id===voiceRun)voice._set(v)},{k:220,d:26});
   if(id!==voiceRun)return;
   updaters.delete(voiceTick);voiceDrops.forEach(d=>drops.delete(d));voice.style.display='none';app.classList.remove('dim');
-  if(keep&&heard!=='Listening…'){input.value=heard;grow()}
+  /* Dictation adds to what is already typed: replacing the draft would throw
+     away a half-written message for anyone who reached for the mic mid-sentence. */
+  if(keep&&heard){
+    const draft=String(input.value||'').replace(/\s+$/,'');
+    const join=/\n$/.test(String(input.value||''))?'\n':' ';
+    input.value=draft?draft+join+heard:heard;
+    grow();
+  }
+  else if(keep&&lastSpeechError){ toast(lastSpeechError,'var(--amber)'); }
   const c=centre($('#bMic'));ripple(c.x,c.y,.9);
 }
 $('#bMic').onclick=openVoice;
 $('#vstop').onclick=()=>closeVoice(true);
 
-/* ───────── demo panel ───────── */
-const DEMOS={
-  'Send message':async()=>{await sendBubble('Drop me into the thread.',[])},
-  'Thinking':async ep=>{await thinking(aiCard(),5600,ep)},
-  'Tool use':async ep=>{await tools(aiCard(),['Searching the web','Reading repository','Querying database','Composing answer'],ep)},
-  'Streaming reply':async ep=>{const b=aiCard();await stream(b,'Words gather like condensation',ep,'h3');await stream(b,'Each small group forms out of the mist, sharpens, and settles into place while a little drop of light leads the way across the line.',ep);actions(b)},
-  'Slow network':async ep=>{const b=aiCard();await buffering(b,ep);await stream(b,'Thanks for waiting. Everything arrived.',ep)},
-  'Image generation':async ep=>{await imageGen(aiCard(),ep)},
-  'Voice':async()=>openVoice(),
-  'Attach file':async()=>attach(['launch-brief.pdf','screenshot.png','signups.csv','signup.ts'].find(n=>!$(`#tray [data-file="${n}"]`))||'notes.md'),
-  'Approval card':async ep=>{const b=aiCard();codeBlock(b);await approval(b,ep,false)},
-  'Table and files':async()=>{const b=aiCard();table(b);files(b,['signups.csv','funnel-chart.png','launch-brief.pdf'])},
-  'Success':async()=>success('Saved. Smooth as water.',composer),
-  'Error':async()=>fail(),
-  'Replay intro':async()=>{toHome(false);intro()},
-  'Switch theme':async()=>setTheme(theme.to?0:1,$('#bTheme')),
-  'Lens test':async()=>setLens(!body.classList.contains('lenson')),
-  'Connectors':async()=>openDrawer(2),
-  'Settings':async()=>openSettings($('#bDemo')),
-  'Reset':async()=>{setLens(false);toHome()}
-};
-$('#bDemo').onclick=e=>openSheet(e.currentTarget,'demo',`<h2>Demo</h2><button class="btn go wide" data-auto>▶ Auto-play a conversation</button><div class="grid2">${Object.keys(DEMOS).map(k=>`<button data-d="${k}">${k}</button>`).join('')}</div>`,()=>{
-  $('[data-auto]',inner).onclick=()=>run(autoplay);
-  $$('[data-d]',inner).forEach(b=>b.onclick=async()=>{
-    const k=b.dataset.d;
-    if(k!=='Connectors'&&k!=='Settings')await closeSheet();
-    run(()=>DEMOS[k](epoch));
-  });
-});
-
 /* ───────── AI busy state ───────── */
 const track=fn=>async(...a)=>{fxState.busy++;try{return await fn(...a)}finally{fxState.busy--;fxState.until=performance.now()+500}};
-thinking=track(thinking); tools=track(tools); buffering=track(buffering); stream=track(stream); imageGen=track(imageGen);
+thinking=track(thinking); buffering=track(buffering); stream=track(stream);
 
 /* ───────── opening: one drop falls, splashes, splits ───────── */
 let introId=0;
@@ -1909,6 +1725,15 @@ let pgSignIn={github:false,google:false,redirectUri:'/api/auth/google/callback',
 const pgAutoLocal=(()=>{ try{ return JSON.parse(localStorage.getItem('nexus-premium-autoapprove')||'{}'); }catch{ return {}; } })();
 function pgSaveAutoLocal(){ try{ localStorage.setItem('nexus-premium-autoapprove',JSON.stringify(pgAutoLocal)); }catch{} }
 function pgAutoOn(id){ if(typeof pgServerAuto[id]==='boolean') return pgServerAuto[id]; return !!pgAutoLocal[id]; }
+/* "Ask before committing" is a hard override: while it is on, an auto-approved
+   connector still waits for the click. It used to only show a toast, which made
+   the switch a lie. On unless the person turns it off. */
+let pgAskFirstOn=(()=>{ try{ return localStorage.getItem('nexus-premium-ask-first')!=='0'; }catch{ return true; } })();
+const pgAskFirst=()=>pgAskFirstOn;
+function pgSetAskFirst(on){
+  pgAskFirstOn=!!on;
+  try{ localStorage.setItem('nexus-premium-ask-first',on?'1':'0'); }catch{}
+}
 async function pgLoadAccount(){
   try{
     const r=await pgApiFetch('/api/auth/me',{headers:{'X-Nexus':'1'}});
@@ -2116,24 +1941,36 @@ function pgLoadConvos(){
     if(Array.isArray(v)) pgConvos=v.filter(c=>c&&typeof c.html==='string'&&Array.isArray(c.msgs)).slice(0,50);
   }catch{ pgConvos=[]; }
 }
+const PG_PACK_MAX=120000;
+/* Keep the NEWEST whole messages that fit the storage budget. Slicing the
+   string kept the oldest cards and threw away the reply the person was actually
+   reading, and it could cut one card in half. Whole top-level nodes only, from
+   the end backwards. */
+function pgPackNodes(nodes,max=PG_PACK_MAX){
+  const keep=[]; let total=0;
+  for(let i=nodes.length-1;i>=0;i--){
+    const node=nodes[i];
+    const holder=document.createElement('div');
+    holder.append(node.cloneNode ? node.cloneNode(true) : node);
+    const piece=holder.innerHTML;
+    if(keep.length && total+piece.length>max) break;
+    keep.unshift(piece); total+=piece.length; total+=0;
+  }
+  return keep.join('');
+}
 function pgPackHtml(){
   /* Widgets carry their own spec, so the stored copy drops their markup: charts
      are most of the bytes, a frozen <svg> is stale the moment the palette or the
      card width changes, and a restored picture has no working expand button. */
-  let html='';
+  let root;
   try{
-    const clone=thread.cloneNode(true);
-    clone.querySelectorAll('[data-nxw-spec]').forEach(card=>{ card.innerHTML=''; });
-    html=clone.innerHTML;
-  }catch{ html=thread.innerHTML; }
-  if(html.length>120000){
-    // cut between tags, never through one: half an attribute used to parse into
-    // a broken card (and half an <svg> into a black blob)
-    html=html.slice(0,120000);
-    const cut=html.lastIndexOf('<');
-    if(cut>0) html=html.slice(0,cut);
-  }
-  return html;
+    root=thread.cloneNode(true);
+    root.querySelectorAll('[data-nxw-spec]').forEach(card=>{ card.innerHTML=''; });
+  }catch{ root=null; }
+  if(!root) return pgPackNodes([...thread.childNodes]);
+  const kids=[...root.childNodes];
+  if(root.innerHTML.length<=PG_PACK_MAX) return root.innerHTML;
+  return pgPackNodes(kids);
 }
 function pgSaveConvo(title){
   try{ sessionStorage.removeItem('nxFresh'); }catch{} // there is a real chat again
@@ -2429,7 +2266,7 @@ function pgPickFiles(){
   inp.onchange=async()=>{
     const files=[...inp.files]; inp.remove();
     for(const f of files){
-      if(f.size>5*1024*1024){ toast(f.name+' is over the 5 MB upload limit','var(--amber)'); continue; }
+      if(f.size>4400000){ toast(f.name+' is over the 4.4 MB upload limit — the platform rejects bodies over 4.5 MB. Attach a text, PDF, DOCX or ZIP file up to 50 MB, or a public link.','var(--amber)'); continue; }
       toast('Reading '+f.name+'…');
       try{
         const text=await pgUpload(f);
@@ -2674,7 +2511,7 @@ function pgApprovalLive(box,ap){
   };
   $('[data-yes]',node).onclick=()=>decide('approve');
   $('[data-no]',node).onclick=()=>decide('reject');
-  if(ap.connector&&ap.autoApprovable!==false&&pgAutoOn(ap.connector)){
+  if(ap.connector&&ap.autoApprovable!==false&&!pgAskFirst()&&pgAutoOn(ap.connector)){
     const st=$('.status',node);
     st.style.display=''; st.textContent='Auto-approve is on for this connector — running…';
     setTimeout(()=>decide('approve'),700);
@@ -2744,8 +2581,23 @@ async function pgJobLive(box,job,ep){
   if(node.isConnected) node.textContent='Still running — it will appear here when it lands.';
 }
 
+const PG_SEND_MAX=40000;
+/* One message may hold 44,000 characters server-side, so a single long reply
+   used to make the next turn fail with "Invalid message history" even though the
+   whole conversation was well under the total budget. The visible text stays
+   exactly as it is: only the copy sent back to the model is capped, head and
+   tail, with a marker that says how much was left out. */
+function pgCapForApi(text,max=PG_SEND_MAX){
+  const value=String(text==null?'':text);
+  if(value.length<=max) return value;
+  const room=Math.max(0,max-180);
+  const head=Math.floor(room*0.6), tail=room-head;
+  return value.slice(0,head)
+    +`\n\n[… ${value.length-head-tail} characters of this message were not sent back to the model: one message may hold ${max}. The full text is still on screen.]\n\n`
+    +value.slice(-tail);
+}
 function pgTrimMsgs(){
-  let msgs=pgMsgs.slice(-12);
+  let msgs=pgMsgs.slice(-12).map(m=>({...m,content:pgCapForApi(m.content)}));
   let total=msgs.reduce((a,m)=>a+String(m.content||'').length,0);
   while(msgs.length>2&&total>85000){ total-=String(msgs.shift().content||'').length; }
   return msgs;

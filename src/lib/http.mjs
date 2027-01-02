@@ -2,13 +2,21 @@ import { isIP } from "node:net";
 import { fail } from "./errors.mjs";
 export function clientIP(req) {
   const h = req.headers || {};
-  const raw =
-    process.env.VERCEL === "1"
-      ? h["x-vercel-forwarded-for"]
-      : process.env.NEXUS_TRUST_PROXY === "1"
-        ? h["x-forwarded-for"]
-        : null;
-  const ip = typeof raw === "string" ? raw.split(",")[0].trim() : "";
+  const onVercel = process.env.VERCEL === "1";
+  const raw = onVercel
+    ? h["x-vercel-forwarded-for"]
+    : process.env.NEXUS_TRUST_PROXY === "1"
+      ? h["x-forwarded-for"]
+      : null;
+  const chain =
+    typeof raw === "string"
+      ? raw.split(",").map((value) => value.trim()).filter(Boolean)
+      : [];
+  // Vercel overwrites x-vercel-forwarded-for at the edge, so its first entry is
+  // the client. A generic trusted proxy *appends* the address it saw to an
+  // X-Forwarded-For header the caller controls: everything to the left of its
+  // own entry can be invented, so only the rightmost value is worth trusting.
+  const ip = onVercel ? chain[0] || "" : chain.at(-1) || "";
   return isIP(ip) ? ip : req.socket?.remoteAddress || "local";
 }
 const buckets = new Map();

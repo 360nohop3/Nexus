@@ -2,7 +2,12 @@ import { withErrors } from "../../../lib/errors.mjs";
 import { invalid } from "../../../lib/http.mjs";
 import { limited } from "../../../lib/http.mjs";
 import { allowed } from "../../../lib/access.mjs";
-import { extract, retrieve } from "../../../lib/files.mjs";
+import {
+  extract,
+  retrieve,
+  MAX_UPLOAD_BYTES,
+  MAX_UPLOAD_LABEL,
+} from "../../../lib/files.mjs";
 export const config = { api: { bodyParser: false } };
 async function upload(req, res) {
   if (!allowed(req, res)) return;
@@ -20,8 +25,10 @@ async function upload(req, res) {
     let size = 0;
     for await (const c of req) {
       size += c.length;
-      if (size > 5000000)
-        return res.status(413).json({ error: "Maximum upload size: 5 MB" });
+      if (size > MAX_UPLOAD_BYTES)
+        return res.status(413).json({
+          error: `Maximum upload size: ${MAX_UPLOAD_LABEL}. The platform rejects request bodies over 4.5 MB, so this limit cannot be raised; text, PDF, DOCX and ZIP files up to 50 MB are read in your browser instead.`,
+        });
       chunks.push(c);
     }
     const text = await extract(

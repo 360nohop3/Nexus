@@ -1373,7 +1373,7 @@ window.nexusFiles = async (files, get, query) => {
     const localModule = await import("/zip-browser.mjs");
     const needsLocal = (f) =>
       !f.image &&
-      (f.size > 5000000 ||
+      (f.size > 4400000 ||
         TEXT_EXTENSIONS.includes(f.name.toLowerCase().split(".").pop()) ||
         /\.(pdf|docx|zip)$/i.test(f.name));
     // A locally-read file is always re-read: the prompt may name a line or
@@ -1384,7 +1384,7 @@ window.nexusFiles = async (files, get, query) => {
     if (
       files.some((f) => needs(f) && !needsLocal(f)) &&
       !confirm(
-        "Process these attachments on the server? Files up to 5 MB are read there and may be sent to OpenAI and temporary vector storage if configured. Text and ZIP files up to 50 MB are processed locally in your browser.",
+        "Process these attachments on the server? Files up to 4.4 MB are read there and may be sent to OpenAI and temporary vector storage if configured. Text and ZIP files up to 50 MB are processed locally in your browser.",
       )
     )
       throw Error("File processing cancelled.");
@@ -1427,7 +1427,7 @@ window.nexusFiles = async (files, get, query) => {
         });
         if (r.status === 413)
           throw Error(
-            "Server upload exceeds 5 MB. Text and ZIP files up to 50 MB are handled locally; other file types need a public direct URL or a smaller upload.",
+            "Server upload exceeds 4.4 MB (the platform rejects bodies over 4.5 MB). Text and ZIP files up to 50 MB are handled locally; other file types need a public direct URL or a smaller upload.",
           );
         const data = await r.json();
         if (!r.ok) throw Error(data.error);

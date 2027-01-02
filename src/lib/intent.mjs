@@ -9,11 +9,18 @@ export function intent(text) {
     // request was treated as plain chat (small output budget, no file retry).
     .replace(/^(?:can|could|will|would)\s+you\s+/, "");
   if (
-    /\?|\b(?:how to|how do|commands?|tutorial|explain|format|example of|instructions for)\b/.test(
+    /\?|\b(?:how to|how do|what (?:does|do|is|are)|what's|commands?|tutorial|explain|format|example of|instructions for|meaning of|difference between)\b/.test(
       q,
     )
   )
     return;
+  // "don't deploy it", "do not commit yet" and "never push to github" mention
+  // the verb without asking for it. The verb has to be unnegated for a pattern
+  // below to count, and a negated verb never becomes an action request.
+  const denies = (verb) =>
+    new RegExp(
+      `\\b(?:don['\u2019]?t|do not|does not|never|no need to|without|avoid)\\b[^,.;!?\\n]{0,24}\\b(?:${verb})\\b`,
+    ).test(q);
   if (
     /^(?:(?:make|create|build|give me|package|bundle|export|put|crea|crée|haz)(?: me)? (?:an? |un |the |this |these |my )?(?:zip|archive)\b|zip (?:these|those|the|my|all) files\b|(?:put|bundle|package|export) .{1,160} (?:in|into|as) (?:a |an )?(?:zip|archive)\b)/.test(
       q,
@@ -28,18 +35,29 @@ export function intent(text) {
   )
     return "commit_zip_to_github";
   if (
+    !denies("commit|push|upload|save") &&
     /\b(?:commit|push|upload|save)\b.{0,60}\bgithub\b|\bgithub\b.{0,60}\b(?:commit|push|upload|save)\b|\bput\b.{0,40}\bon github\b|\bto my (?:github )?repo(?:sitory)?\b/.test(
       q,
     )
   )
     return "commit_to_github";
-  if (/\bdeploy\b.{0,60}\bvercel\b|\bvercel\b.{0,60}\bdeploy(?:ment)?\b/.test(q))
+  if (
+    !denies("deploy") &&
+    /\bdeploy\b.{0,60}\bvercel\b|\bvercel\b.{0,60}\bdeploy(?:ment)?\b/.test(q)
+  )
     return "deploy_to_vercel";
-  if (/\bdeploy\b.{0,60}\bnetlify\b|\bnetlify\b.{0,60}\bdeploy(?:ment)?\b/.test(q))
+  if (
+    !denies("deploy") &&
+    /\bdeploy\b.{0,60}\bnetlify\b|\bnetlify\b.{0,60}\bdeploy(?:ment)?\b/.test(q)
+  )
     return "deploy_to_netlify";
-  if (/\bdeploy\b.{0,60}\brender\b|\brender\b.{0,60}\bdeploy(?:ment)?\b/.test(q))
+  if (
+    !denies("deploy") &&
+    /\bdeploy\b.{0,60}\brender\b|\brender\b.{0,60}\bdeploy(?:ment)?\b/.test(q)
+  )
     return "deploy_to_render";
   if (
+    !denies("commit|push|upload|save") &&
     /\b(?:commit|push|upload|save)\b.{0,60}\bgitlab\b|\bgitlab\b.{0,60}\b(?:commit|push|upload|save)\b|\bput\b.{0,40}\bon gitlab\b/.test(
       q,
     )

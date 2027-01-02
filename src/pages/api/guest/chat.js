@@ -57,6 +57,14 @@ async function chatTurn(req, res) {
   if (!auth) return;
   const body = req.body || {};
   const { model, messages, temperature, top_p, max_tokens } = body;
+  // The reasoning-depth pill sends Instant / Think / Deep. It used to be read
+  // nowhere, so the control changed the waiting animation and nothing else. It
+  // is now a real instruction to the model (see MODE_BRIEF in core.mjs) and,
+  // for the two ends of the scale, a default temperature. An explicit
+  // temperature from the client always wins.
+  const MODES = new Set(["Instant", "Think", "Deep"]);
+  const mode = MODES.has(body.mode) ? body.mode : null;
+  const modeTemperature = mode === "Instant" ? 0.4 : mode === "Deep" ? 0.5 : undefined;
   if (typeof model !== "string" || !model.trim() || model.length > 200)
     return res.status(400).json({ error: "Choose a valid model." });
   const checked = validateMessages(messages);
@@ -142,7 +150,10 @@ async function chatTurn(req, res) {
         fileTask ? OUTPUT_CAP : max_tokens || OUTPUT_CAP,
         OUTPUT_CAP,
       ),
-      ...(temperature == null ? {} : { temperature }),
+      ...(mode ? { mode } : {}),
+      ...(temperature == null
+        ? modeTemperature == null ? {} : { temperature: modeTemperature }
+        : { temperature }),
       ...(top_p == null ? {} : { top_p }),
     };
     if (streaming) res.setHeader("Content-Type", "application/x-ndjson");

@@ -417,8 +417,27 @@ and that paper/dark really switch in CSS.
 - Streaming NDJSON over `/api/guest/chat`, with durable runs (`/api/runs/:id`)
   so a reply keeps generating when you leave the page, and `/events` re-attaches.
 - Stop cancels on the server, not just in the tab.
+- Runs are mirrored to `nexus_runs` / `nexus_run_events` whenever the account
+  database is configured, so a resume or a cancel works on any instance rather
+  than only the one streaming the turn. The instance that is generating polls
+  the shared `aborted` flag on every write and stops the turn; a write never
+  clears the flag (`aborted = nexus_runs.aborted OR $n`). One flush runs per
+  run at a time, so an older snapshot can never land after a newer one, and
+  rows older than the 15-minute TTL are deleted (events first) on the next
+  create. Without a database the store is one process's memory, and the
+  shell's 15-second wait covers the gap.
 - Sessions are per-browser; accounts (Phase 2) switch on with `DATABASE_URL` +
   `NEXUS_SESSION_SECRET`.
+- Failed access-key logins are limited per client address (10 in 60 s, then 429
+  with `Retry-After`), the lockout is checked before the password is compared,
+  and `clientIP` believes the rightmost `X-Forwarded-For` entry behind
+  `NEXUS_TRUST_PROXY=1` — the one the trusted proxy appended.
+- A signed confirmation claims its `jti` in `nexus_approval_uses` atomically
+  before the write runs; a store that refuses the claim blocks the write
+  (`unrecorded`), while an unreachable database degrades to the per-instance
+  set with a log line.
+- Uploads stop at 4.4 MB on both sides, under Vercel's ~4.5 MB request-body
+  ceiling; larger files are read in the browser up to 50 MB.
 
 ---
 
@@ -428,5 +447,5 @@ Every surface above talks to a real route, and every route to a real provider.
 The two things deliberately *not* built are listed in `docs/PENDING.md`:
 computer use (section J) and anything that needs a key we do not have (section G).
 
-Tests: **476 pass / 1 skip / 0 fail** (`npm test`), plus lint, `tsc --noEmit`
+Tests: **644 pass / 1 skip / 0 fail** (`npm test`), plus lint, `tsc --noEmit`
 and `next build` clean.
